@@ -10,7 +10,7 @@ import (
 type mockRepository struct {
 	createFn         func(context.Context, *PreferredCleaners) error
 	deleteFn         func(context.Context, uint, uint) error
-	listByClientIDFn func(context.Context, uint) ([]PreferredCleaners, error)
+	listByClientIDFn func(context.Context, uint) ([]PreferredCleanerSummary, error)
 	existsFn         func(context.Context, uint, uint) (bool, error)
 }
 
@@ -40,7 +40,7 @@ func (m *mockRepository) Delete(
 func (m *mockRepository) ListByClientID(
 	ctx context.Context,
 	clientID uint,
-) ([]PreferredCleaners, error) {
+) ([]PreferredCleanerSummary, error) {
 	if m.listByClientIDFn != nil {
 		return m.listByClientIDFn(ctx, clientID)
 	}
@@ -519,11 +519,13 @@ func TestService_Create_RepositoryError(t *testing.T) {
 }
 
 func TestService_ListMine_Success(t *testing.T) {
+	now := time.Now()
+
 	repo := &mockRepository{
 		listByClientIDFn: func(
 			ctx context.Context,
 			clientID uint,
-		) ([]PreferredCleaners, error) {
+		) ([]PreferredCleanerSummary, error) {
 			if clientID != 5 {
 				t.Fatalf(
 					"expected client ID 5, got %d",
@@ -531,16 +533,36 @@ func TestService_ListMine_Success(t *testing.T) {
 				)
 			}
 
-			return []PreferredCleaners{
+			return []PreferredCleanerSummary{
 				{
-					ID:        1,
-					ClientID:  5,
-					CleanerID: 8,
+					ID:                 1,
+					CleanerID:          8,
+					FullName:           "Jane Smith",
+					City:               "London",
+					Region:             "Greater London",
+					AvailabilityStatus: "available_immediately",
+					YearsExperience:    4,
+					ServicesOffered:    "domestic,end_of_tenancy",
+					JobsCompleted:      27,
+					ReliabilityScore:   94,
+					Badge:              "trusted",
+					IsVerified:         true,
+					PreferredSince:     now,
 				},
 				{
-					ID:        2,
-					ClientID:  5,
-					CleanerID: 9,
+					ID:                 2,
+					CleanerID:          9,
+					FullName:           "Alex Brown",
+					City:               "London",
+					Region:             "Greater London",
+					AvailabilityStatus: "weekends_only",
+					YearsExperience:    2,
+					ServicesOffered:    "domestic",
+					JobsCompleted:      11,
+					ReliabilityScore:   88,
+					Badge:              "reliable",
+					IsVerified:         false,
+					PreferredSince:     now.Add(-time.Hour),
 				},
 			}, nil
 		},
@@ -560,6 +582,46 @@ func TestService_ListMine_Success(t *testing.T) {
 		t.Fatalf(
 			"expected 2 cleaners, got %d",
 			len(cleaners),
+		)
+	}
+
+	if cleaners[0].CleanerID != 8 {
+		t.Fatalf(
+			"expected cleaner ID 8, got %d",
+			cleaners[0].CleanerID,
+		)
+	}
+
+	if cleaners[0].FullName != "Jane Smith" {
+		t.Fatalf(
+			"expected Jane Smith, got %q",
+			cleaners[0].FullName,
+		)
+	}
+
+	if cleaners[0].ReliabilityScore != 94 {
+		t.Fatalf(
+			"expected reliability score 94, got %d",
+			cleaners[0].ReliabilityScore,
+		)
+	}
+
+	if !cleaners[0].IsVerified {
+		t.Fatal("expected first cleaner to be verified")
+	}
+
+	if !cleaners[0].PreferredSince.Equal(now) {
+		t.Fatalf(
+			"expected preferred_since %v, got %v",
+			now,
+			cleaners[0].PreferredSince,
+		)
+	}
+
+	if cleaners[1].CleanerID != 9 {
+		t.Fatalf(
+			"expected cleaner ID 9, got %d",
+			cleaners[1].CleanerID,
 		)
 	}
 }
@@ -597,7 +659,7 @@ func TestService_ListMine_RepositoryError(t *testing.T) {
 		listByClientIDFn: func(
 			context.Context,
 			uint,
-		) ([]PreferredCleaners, error) {
+		) ([]PreferredCleanerSummary, error) {
 			return nil, expectedErr
 		},
 	}
@@ -708,6 +770,33 @@ func TestService_Remove_InvalidInput(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestService_Remove_NotFound(t *testing.T) {
+	repo := &mockRepository{
+		deleteFn: func(
+			context.Context,
+			uint,
+			uint,
+		) error {
+			return ErrPreferredCleanerNotFound
+		},
+	}
+
+	service := NewService(repo, nil)
+
+	err := service.Remove(
+		context.Background(),
+		5,
+		999,
+	)
+
+	if !errors.Is(err, ErrPreferredCleanerNotFound) {
+		t.Fatalf(
+			"expected ErrPreferredCleanerNotFound, got %v",
+			err,
+		)
 	}
 }
 

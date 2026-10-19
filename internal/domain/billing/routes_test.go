@@ -17,6 +17,8 @@ func TestRegisterRoutes_AllBillingRoutesRegistered(
 		NewService(
 			&MockRepository{},
 			StripeConfig{},
+			nil,
+			nil,
 		),
 	)
 
@@ -98,6 +100,8 @@ func TestRegisterRoutes_BillingRoutesRequireAuthentication(
 		NewService(
 			&MockRepository{},
 			StripeConfig{},
+			nil,
+			nil,
 		),
 	)
 
@@ -172,6 +176,8 @@ func TestRegisterRoutes_WebhookIsPublic(
 		NewService(
 			&MockRepository{},
 			StripeConfig{},
+			nil,
+			nil,
 		),
 	)
 
@@ -232,6 +238,8 @@ func TestRegisterRoutes_UnsupportedMethodsNotRegistered(
 		NewService(
 			&MockRepository{},
 			StripeConfig{},
+			nil,
+			nil,
 		),
 	)
 

@@ -89,8 +89,8 @@ func TestRegisterRoutes_ListMine(t *testing.T) {
 		listByClientIDFn: func(
 			context.Context,
 			uint,
-		) ([]PreferredCleaners, error) {
-			return []PreferredCleaners{}, nil
+		) ([]PreferredCleanerSummary, error) {
+			return []PreferredCleanerSummary{}, nil
 		},
 	}
 

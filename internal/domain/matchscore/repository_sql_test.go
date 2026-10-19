@@ -193,6 +193,11 @@ func TestSQLRepository_ListCandidates_Success(
 			"cleaner_name",
 			"job_type",
 			"job_location",
+			"job_latitude",
+			"job_longitude",
+			"cleaner_latitude",
+			"cleaner_longitude",
+			"travel_radius_miles",
 			"cleaner_location",
 			"cleaner_postcode_area",
 			"services_offered",
@@ -224,6 +229,11 @@ func TestSQLRepository_ListCandidates_Success(
 		4.9,
 		25,
 		"Elite Cleaner",
+		51.5061, // Job latitude
+		-0.0181, // Job longitude
+		51.5061, // Cleaner latitude
+		-0.0181, // Cleaner longitude
+		15,      // Travel radius in miles
 	)
 
 	mock.

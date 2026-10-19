@@ -18,7 +18,10 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 	}
 }
 
-func (r *SQLRepository) Create(ctx context.Context, application *Application) error {
+func (r *SQLRepository) Create(
+	ctx context.Context,
+	application *Application,
+) error {
 	query := `
 		INSERT INTO applications (
 			job_id,
@@ -30,7 +33,7 @@ func (r *SQLRepository) Create(ctx context.Context, application *Application) er
 			updated_at
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING id	
+		RETURNING id
 	`
 
 	now := time.Now()
@@ -52,7 +55,10 @@ func (r *SQLRepository) Create(ctx context.Context, application *Application) er
 	).Scan(&application.ID)
 
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "duplicate key") {
+		if strings.Contains(
+			strings.ToLower(err.Error()),
+			"duplicate key",
+		) {
 			return ErrAlreadyApplied
 		}
 
@@ -62,31 +68,40 @@ func (r *SQLRepository) Create(ctx context.Context, application *Application) er
 	return nil
 }
 
-func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Application, error) {
+func (r *SQLRepository) GetByID(
+	ctx context.Context,
+	id uint,
+) (*Application, error) {
 	query := `
 		SELECT
-			id, 
+			id,
 			job_id,
 			cleaner_id,
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
 		WHERE id = $1
-		LIMIT 1	
+		LIMIT 1
 	`
 
 	var application Application
 
-	err := r.db.QueryRowContext(ctx, query, id).Scan(
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		id,
+	).Scan(
 		&application.ID,
 		&application.JobID,
 		&application.CleanerID,
 		&application.CoverMessage,
 		&application.ProposedRate,
 		&application.Status,
+		&application.ViewedAt,
 		&application.CreatedAt,
 		&application.UpdatedAt,
 	)
@@ -102,7 +117,10 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Application, err
 	return &application, nil
 }
 
-func (r *SQLRepository) ListByJobID(ctx context.Context, jobID uint) ([]Application, error) {
+func (r *SQLRepository) ListByJobID(
+	ctx context.Context,
+	jobID uint,
+) ([]Application, error) {
 	query := `
 		SELECT
 			id,
@@ -111,14 +129,19 @@ func (r *SQLRepository) ListByJobID(ctx context.Context, jobID uint) ([]Applicat
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
 		WHERE job_id = $1
-		ORDER BY created_at DESC	
+		ORDER BY created_at DESC
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, jobID)
+	rows, err := r.db.QueryContext(
+		ctx,
+		query,
+		jobID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +160,7 @@ func (r *SQLRepository) ListByJobID(ctx context.Context, jobID uint) ([]Applicat
 			&application.CoverMessage,
 			&application.ProposedRate,
 			&application.Status,
+			&application.ViewedAt,
 			&application.CreatedAt,
 			&application.UpdatedAt,
 		)
@@ -145,7 +169,10 @@ func (r *SQLRepository) ListByJobID(ctx context.Context, jobID uint) ([]Applicat
 			return nil, err
 		}
 
-		applications = append(applications, application)
+		applications = append(
+			applications,
+			application,
+		)
 	}
 
 	if err := rows.Err(); err != nil {
@@ -155,7 +182,10 @@ func (r *SQLRepository) ListByJobID(ctx context.Context, jobID uint) ([]Applicat
 	return applications, nil
 }
 
-func (r *SQLRepository) ListByCleanerID(ctx context.Context, cleanerID uint) ([]Application, error) {
+func (r *SQLRepository) ListByCleanerID(
+	ctx context.Context,
+	cleanerID uint,
+) ([]Application, error) {
 	query := `
 		SELECT
 			id,
@@ -164,14 +194,19 @@ func (r *SQLRepository) ListByCleanerID(ctx context.Context, cleanerID uint) ([]
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
 		WHERE cleaner_id = $1
-		ORDER BY created_at DESC	
+		ORDER BY created_at DESC
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, cleanerID)
+	rows, err := r.db.QueryContext(
+		ctx,
+		query,
+		cleanerID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -190,6 +225,7 @@ func (r *SQLRepository) ListByCleanerID(ctx context.Context, cleanerID uint) ([]
 			&application.CoverMessage,
 			&application.ProposedRate,
 			&application.Status,
+			&application.ViewedAt,
 			&application.CreatedAt,
 			&application.UpdatedAt,
 		)
@@ -198,7 +234,10 @@ func (r *SQLRepository) ListByCleanerID(ctx context.Context, cleanerID uint) ([]
 			return nil, err
 		}
 
-		applications = append(applications, application)
+		applications = append(
+			applications,
+			application,
+		)
 	}
 
 	if err := rows.Err(); err != nil {
@@ -208,14 +247,26 @@ func (r *SQLRepository) ListByCleanerID(ctx context.Context, cleanerID uint) ([]
 	return applications, nil
 }
 
-func (r *SQLRepository) UpdateStatus(ctx context.Context, id uint, status string) error {
+func (r *SQLRepository) UpdateStatus(
+	ctx context.Context,
+	id uint,
+	status string,
+) error {
 	query := `
 		UPDATE applications
-		SET status = $1, updated_at = $2
+		SET
+			status = $1,
+			updated_at = $2
 		WHERE id = $3
 	`
 
-	result, err := r.db.ExecContext(ctx, query, status, time.Now(), id)
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		status,
+		time.Now(),
+		id,
+	)
 	if err != nil {
 		return err
 	}
@@ -232,7 +283,53 @@ func (r *SQLRepository) UpdateStatus(ctx context.Context, id uint, status string
 	return nil
 }
 
-func (r *SQLRepository) GetJobClientID(ctx context.Context, jobID uint) (uint, error) {
+func (r *SQLRepository) MarkViewed(
+	ctx context.Context,
+	id uint,
+) error {
+	if id == 0 {
+		return ErrInvalidInput
+	}
+
+	query := `
+		UPDATE applications
+		SET
+			viewed_at = COALESCE(viewed_at, $1),
+			updated_at = CASE
+				WHEN viewed_at IS NULL THEN $1
+				ELSE updated_at
+			END
+		WHERE id = $2
+	`
+
+	now := time.Now()
+
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		now,
+		id,
+	)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrApplicationNotFound
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) GetJobClientID(
+	ctx context.Context,
+	jobID uint,
+) (uint, error) {
 	query := `
 		SELECT client_id
 		FROM jobs
@@ -242,7 +339,12 @@ func (r *SQLRepository) GetJobClientID(ctx context.Context, jobID uint) (uint, e
 
 	var clientID uint
 
-	err := r.db.QueryRowContext(ctx, query, jobID).Scan(&clientID)
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		jobID,
+	).Scan(&clientID)
+
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrInvalidInput
 	}
@@ -254,17 +356,54 @@ func (r *SQLRepository) GetJobClientID(ctx context.Context, jobID uint) (uint, e
 	return clientID, nil
 }
 
-func (r *SQLRepository) GetJobTitle(ctx context.Context, jobID uint) (string, error) {
+func (r *SQLRepository) GetJobStatus(
+	ctx context.Context,
+	jobID uint,
+) (string, error) {
+	query := `
+		SELECT status
+		FROM jobs
+		WHERE id = $1
+		LIMIT 1
+	`
+
+	var status string
+
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		jobID,
+	).Scan(&status)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrInvalidInput
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	return status, nil
+}
+
+func (r *SQLRepository) GetJobTitle(
+	ctx context.Context,
+	jobID uint,
+) (string, error) {
 	query := `
 		SELECT title
 		FROM jobs
-		WHERE id = $1 
+		WHERE id = $1
 		LIMIT 1
 	`
 
 	var title string
 
-	err := r.db.QueryRowContext(ctx, query, jobID).Scan(&title)
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		jobID,
+	).Scan(&title)
 	if err != nil {
 		return "", err
 	}
@@ -272,17 +411,24 @@ func (r *SQLRepository) GetJobTitle(ctx context.Context, jobID uint) (string, er
 	return title, nil
 }
 
-func (r *SQLRepository) GetUserEmail(ctx context.Context, userID uint) (string, error) {
+func (r *SQLRepository) GetUserEmail(
+	ctx context.Context,
+	userID uint,
+) (string, error) {
 	query := `
 		SELECT email
 		FROM users
-		WHERE id = $1 
+		WHERE id = $1
 		LIMIT 1
 	`
 
 	var email string
 
-	err := r.db.QueryRowContext(ctx, query, userID).Scan(&email)
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		userID,
+	).Scan(&email)
 	if err != nil {
 		return "", err
 	}
@@ -290,6 +436,12 @@ func (r *SQLRepository) GetUserEmail(ctx context.Context, userID uint) (string, 
 	return email, nil
 }
 
-func (r *SQLRepository) GetCleanerEmailByID(ctx context.Context, cleanerID uint) (string, error) {
-	return r.GetUserEmail(ctx, cleanerID)
+func (r *SQLRepository) GetCleanerEmailByID(
+	ctx context.Context,
+	cleanerID uint,
+) (string, error) {
+	return r.GetUserEmail(
+		ctx,
+		cleanerID,
+	)
 }

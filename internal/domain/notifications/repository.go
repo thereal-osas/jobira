@@ -9,4 +9,5 @@ type Repository interface {
 	MarkAsRead(ctx context.Context, id uint, userID uint) error
 	CountUnreadByUserID(ctx context.Context, userID uint) (int, error)
 	MarkAllAsRead(ctx context.Context, userID uint) error
+	CreateOnce(ctx context.Context, notification *Notification, dedupeKey string) (bool, error)
 }

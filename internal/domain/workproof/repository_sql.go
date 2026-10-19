@@ -25,10 +25,10 @@ func (r *SQLRepository) GetBooking(ctx context.Context, bookingID uint) (*Bookin
 			job_id,
 			client_id,
 			cleaner_id,
-			status,
+			status
 		FROM bookings
-		WHERE id = $1 
-		LIMIT 1 	
+		WHERE id = $1
+		LIMIT 1
 	`
 
 	var booking BookingSnapshot
@@ -72,10 +72,10 @@ func (r *SQLRepository) Create(ctx context.Context, proof *WorkProof) error {
 		)
 		VALUES (
 			$1, $2, $3, $4, $5, NOW()
-		)	
-		RETURNING 
+		)
+		RETURNING
 			id,
-			created_at	
+			created_at
 	`
 
 	return r.db.QueryRowContext(
@@ -94,8 +94,8 @@ func (r *SQLRepository) Create(ctx context.Context, proof *WorkProof) error {
 
 func (r *SQLRepository) GetByID(ctx context.Context, proofID uint) (*WorkProof, error) {
 	query := `
-		SELECT 
-			id, 
+		SELECT
+			id,
 			booking_id,
 			cleaner_id,
 			proof_type,
@@ -103,8 +103,8 @@ func (r *SQLRepository) GetByID(ctx context.Context, proofID uint) (*WorkProof, 
 			caption,
 			created_at
 		FROM work_proofs
-		WHERE id = $1 
-		LIMIT 1			
+		WHERE id = $1
+		LIMIT 1
 	`
 
 	var proof WorkProof
@@ -140,7 +140,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, proofID uint) (*WorkProof, 
 
 func (r *SQLRepository) ListByBookingID(ctx context.Context, bookingID uint) ([]WorkProof, error) {
 	query := `
-		SELECT 
+		SELECT
 			id,
 			booking_id,
 			cleaner_id,
@@ -149,8 +149,8 @@ func (r *SQLRepository) ListByBookingID(ctx context.Context, bookingID uint) ([]
 			caption,
 			created_at
 		FROM work_proofs
-		WHERE booking_id = $1 
-		ORDER BY created_at ASC 	
+		WHERE booking_id = $1
+		ORDER BY created_at ASC
 	`
 
 	rows, err := r.db.QueryContext(
@@ -201,7 +201,7 @@ func (r *SQLRepository) CountByBookingAndType(ctx context.Context, bookingID uin
 	query := `
 		SELECT COUNT(*)
 		FROM work_proofs
-		WHERE booking_id = $1 
+		WHERE booking_id = $1
 		AND proof_type = $2
 	`
 
@@ -225,8 +225,8 @@ func (r *SQLRepository) CountByBookingAndType(ctx context.Context, bookingID uin
 func (r *SQLRepository) Delete(ctx context.Context, proofID uint, cleanerID uint) error {
 	query := `
 		DELETE FROM work_proofs
-		WHERE id = $1 
-		AND cleaner_id = $2	
+		WHERE id = $1
+		AND cleaner_id = $2
 	`
 
 	result, err := r.db.ExecContext(
@@ -251,30 +251,32 @@ func (r *SQLRepository) Delete(ctx context.Context, proofID uint, cleanerID uint
 	return nil
 
 }
-
-func (r *SQLRepository) GetVerifiedWorkSummary(ctx context.Context, cleanerID uint) (*VerifiedWorkSummary, error) {
+func (r *SQLRepository) GetVerifiedWorkSummary(
+	ctx context.Context,
+	cleanerID uint,
+) (*VerifiedWorkSummary, error) {
 	query := `
-		SELECT 
-			$1,
+		SELECT
+			CAST($1 AS BIGINT),
 
 			COUNT(
 				DISTINCT CASE
 					WHEN EXISTS (
-						SELECT 1 
+						SELECT 1
 						FROM work_proofs before_proof
 						WHERE before_proof.booking_id = wp.booking_id
-						AND before_proof.cleaner_id = $1 
-						AND before_proof.proof_type = 'before'
+							AND before_proof.cleaner_id = CAST($1 AS BIGINT)
+							AND before_proof.proof_type = 'before'
 					)
 					AND EXISTS (
-						SELECT 1 
+						SELECT 1
 						FROM work_proofs after_proof
-						WHERE after_proof.booking_id = wp.booking_id 
-						AND after_proof.cleaner_id = $1
-						AND after_proof.proof_type = 'after'
-					)	
-					THEN wp.booking_id 
-				END 		
+						WHERE after_proof.booking_id = wp.booking_id
+							AND after_proof.cleaner_id = CAST($1 AS BIGINT)
+							AND after_proof.proof_type = 'after'
+					)
+					THEN wp.booking_id
+				END
 			),
 
 			COUNT(*) FILTER (
@@ -282,17 +284,13 @@ func (r *SQLRepository) GetVerifiedWorkSummary(ctx context.Context, cleanerID ui
 			),
 
 			COUNT(*) FILTER (
-				WHERE wp.proof_type = 'before'
-			),
-
-			COUNT(*)FILTER (
 				WHERE wp.proof_type = 'after'
 			),
 
 			COUNT(*)
 
 		FROM work_proofs wp
-		WHERE wp.cleaner_id = $1	
+		WHERE wp.cleaner_id = CAST($1 AS BIGINT)
 	`
 
 	var summary VerifiedWorkSummary
@@ -308,6 +306,7 @@ func (r *SQLRepository) GetVerifiedWorkSummary(ctx context.Context, cleanerID ui
 		&summary.AfterPhotos,
 		&summary.TotalPhotos,
 	)
+
 	if err != nil {
 		return nil, err
 	}

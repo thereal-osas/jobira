@@ -471,9 +471,7 @@ func TestSQLRepository_MarkCheckoutSessionComplete_Success(
 
 }
 
-func TestSQLRepository_MarkCheckoutSessionComplete_Duplicate(
-	t *testing.T,
-) {
+func TestSQLRepository_MarkCheckoutSessionComplete_Duplicate(t *testing.T) {
 	repo, mock := newBillingRepositoryTest(t)
 
 	mock.ExpectExec(
@@ -485,18 +483,24 @@ func TestSQLRepository_MarkCheckoutSessionComplete_Duplicate(
 			sqlmock.AnyArg(),
 			"cs_123",
 		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 0),
-		)
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	mock.ExpectQuery(
-		`(?s)SELECT status.*FROM billing_checkout_sessions.*WHERE stripe_session_id = \$1`,
+		`(?s)SELECT.*status.*stripe_customer_id.*stripe_subscription_id.*FROM billing_checkout_sessions`,
 	).
 		WithArgs("cs_123").
 		WillReturnRows(
 			sqlmock.NewRows(
-				[]string{"status"},
-			).AddRow("completed"),
+				[]string{
+					"status",
+					"stripe_customer_id",
+					"stripe_subscription_id",
+				},
+			).AddRow(
+				"completed",
+				"cus_123",
+				"sub_123",
+			),
 		)
 
 	completed, err := repo.MarkCheckoutSessionComplete(
@@ -512,6 +516,73 @@ func TestSQLRepository_MarkCheckoutSessionComplete_Duplicate(
 
 	if completed {
 		t.Fatal("expected duplicate checkout to return false")
+	}
+}
+
+func TestSQLRepository_MarkCheckoutSessionComplete_MismatchedIDs(t *testing.T) {
+	tests := []struct {
+		name                 string
+		storedCustomerID     string
+		storedSubscriptionID string
+	}{
+		{
+			name:                 "different customer",
+			storedCustomerID:     "cus_other",
+			storedSubscriptionID: "sub_123",
+		},
+		{
+			name:                 "different subscription",
+			storedCustomerID:     "cus_123",
+			storedSubscriptionID: "sub_other",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, mock := newBillingRepositoryTest(t)
+
+			mock.ExpectExec(
+				`(?s)UPDATE billing_checkout_sessions.*WHERE stripe_session_id = \$4`,
+			).
+				WithArgs(
+					"cus_123",
+					"sub_123",
+					sqlmock.AnyArg(),
+					"cs_123",
+				).
+				WillReturnResult(sqlmock.NewResult(0, 0))
+
+			mock.ExpectQuery(
+				`(?s)SELECT.*status.*stripe_customer_id.*stripe_subscription_id.*FROM billing_checkout_sessions`,
+			).
+				WithArgs("cs_123").
+				WillReturnRows(
+					sqlmock.NewRows([]string{
+						"status",
+						"stripe_customer_id",
+						"stripe_subscription_id",
+					}).AddRow(
+						"completed",
+						tt.storedCustomerID,
+						tt.storedSubscriptionID,
+					),
+				)
+
+			completed, err := repo.MarkCheckoutSessionComplete(
+				context.Background(),
+				"cs_123",
+				"cus_123",
+				"sub_123",
+			)
+
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+
+			if completed {
+				t.Fatal("mismatched checkout must not be completed")
+			}
+		})
 	}
 }
 
@@ -591,63 +662,56 @@ func TestSQLRepository_MarkCheckoutSessionComplete_Error(
 	}
 }
 
-func TestSQLRepository_ActivateUserSubscription_UpdateSuccess(
-	t *testing.T,
-) {
+func TestSQLRepository_ActivateUserSubscription_UpdateSuccess(t *testing.T) {
 	repo, mock := newBillingRepositoryTest(t)
 
-	periodStart := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	periodEnd := periodStart.AddDate(0, 1, 0)
+	start := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
 
 	mock.ExpectExec(
-		`(?s)UPDATE user_subscriptions.*stripe_subscription_id = \$2.*WHERE user_id = \$6`,
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT \(user_id\).*DO UPDATE`,
 	).
 		WithArgs(
+			uint(5),
 			uint(2),
 			"sub_123",
-			periodStart,
-			periodEnd,
+			start,
+			end,
 			sqlmock.AnyArg(),
-			uint(5),
 		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 1),
-		)
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	err := repo.ActivateUserSubscription(
 		context.Background(),
 		5,
 		2,
 		"sub_123",
-		periodStart,
-		periodEnd,
+		start,
+		end,
 	)
-
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
-func TestSQLRepository_ActivateUserSubscription_UpdateError(
-	t *testing.T,
-) {
+func TestSQLRepository_ActivateUserSubscription_UpdateError(t *testing.T) {
 	repo, mock := newBillingRepositoryTest(t)
 
-	periodStart := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	periodEnd := periodStart.AddDate(0, 1, 0)
+	start := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
 
-	dbErr := errors.New("update failed")
+	dbErr := errors.New("upsert failed")
 
 	mock.ExpectExec(
-		`(?s)UPDATE user_subscriptions`,
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT`,
 	).
 		WithArgs(
+			uint(5),
 			uint(2),
 			"sub_123",
-			periodStart,
-			periodEnd,
+			start,
+			end,
 			sqlmock.AnyArg(),
-			uint(5),
 		).
 		WillReturnError(dbErr)
 
@@ -656,67 +720,446 @@ func TestSQLRepository_ActivateUserSubscription_UpdateError(
 		5,
 		2,
 		"sub_123",
-		periodStart,
-		periodEnd,
+		start,
+		end,
 	)
-
 	if !errors.Is(err, dbErr) {
-		t.Fatalf(
-			"expected update error got %v",
-			err,
-		)
+		t.Fatalf("expected database error, got %v", err)
 	}
 }
 
-func TestSQLRepository_ActivateUserSubscription_InsertFallback(
-	t *testing.T,
-) {
+func TestSQLRepository_ActivateUserSubscription_InsertFallback(t *testing.T) {
 	repo, mock := newBillingRepositoryTest(t)
 
-	periodStart := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	periodEnd := periodStart.AddDate(0, 1, 0)
+	start := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
 
 	mock.ExpectExec(
-		`(?s)UPDATE user_subscriptions`,
-	).
-		WithArgs(
-			uint(2),
-			"sub_123",
-			periodStart,
-			periodEnd,
-			sqlmock.AnyArg(),
-			uint(5),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 0),
-		)
-
-	mock.ExpectExec(
-		`(?s)INSERT INTO user_subscriptions.*VALUES`,
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT`,
 	).
 		WithArgs(
 			uint(5),
 			uint(2),
 			"sub_123",
-			periodStart,
-			periodEnd,
+			start,
+			end,
 			sqlmock.AnyArg(),
 		).
-		WillReturnResult(
-			sqlmock.NewResult(1, 1),
-		)
+		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err := repo.ActivateUserSubscription(
 		context.Background(),
 		5,
 		2,
 		"sub_123",
-		periodStart,
-		periodEnd,
+		start,
+		end,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestSQLRepository_ActivateUserSubscription_ConflictRejected(t *testing.T) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	start := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
+
+	mock.ExpectExec(
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT`,
+	).
+		WithArgs(
+			uint(5),
+			uint(2),
+			"sub_123",
+			start,
+			end,
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := repo.ActivateUserSubscription(
+		context.Background(),
+		5,
+		2,
+		"sub_123",
+		start,
+		end,
+	)
+	if !errors.Is(err, ErrSubscriptionNotFound) {
+		t.Fatalf("expected conflict rejection, got %v", err)
+	}
+}
+
+func TestSQLRepository_ActivateUserSubscription_InvalidPeriod(t *testing.T) {
+	repo, _ := newBillingRepositoryTest(t)
+
+	start := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+
+	err := repo.ActivateUserSubscription(
+		context.Background(),
+		5,
+		2,
+		"sub_123",
+		start,
+		start,
+	)
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected invalid input, got %v", err)
+	}
+}
+
+func TestSQLRepository_ActivateUserSubscription_ResubscribeAfterCancellation(
+	t *testing.T,
+) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	start := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
+
+	mock.ExpectExec(
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT \(user_id\).*DO UPDATE.*IS DISTINCT FROM.*status IN.*'cancelled'`,
+	).
+		WithArgs(
+			uint(19),
+			uint(13),
+			"sub_new_456",
+			start,
+			end,
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	err := repo.ActivateUserSubscription(
+		context.Background(),
+		19,
+		13,
+		"sub_new_456",
+		start,
+		end,
+	)
+	if err != nil {
+		t.Fatalf("expected resubscription to succeed, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ActivateUserSubscription_ActiveSubscriptionConflict(
+	t *testing.T,
+) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	start := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
+
+	mock.ExpectExec(
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT \(user_id\)`,
+	).
+		WithArgs(
+			uint(19),
+			uint(13),
+			"sub_different_789",
+			start,
+			end,
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := repo.ActivateUserSubscription(
+		context.Background(),
+		19,
+		13,
+		"sub_different_789",
+		start,
+		end,
+	)
+
+	if !errors.Is(err, ErrSubscriptionNotFound) {
+		t.Fatalf(
+			"expected ErrSubscriptionNotFound for conflicting subscription, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ActivateUserSubscription_StalePeriodRejected(
+	t *testing.T,
+) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	start := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
+
+	mock.ExpectExec(
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT \(user_id\)`,
+	).
+		WithArgs(
+			uint(19),
+			uint(13),
+			"sub_old_123",
+			start,
+			end,
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := repo.ActivateUserSubscription(
+		context.Background(),
+		19,
+		13,
+		"sub_old_123",
+		start,
+		end,
+	)
+
+	if !errors.Is(err, ErrSubscriptionNotFound) {
+		t.Fatalf(
+			"expected stale period to be rejected, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ActivateUserSubscription_CancelledReplayRejected(
+	t *testing.T,
+) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	start := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
+
+	mock.ExpectExec(
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT \(user_id\).*user_subscriptions.status = 'active'`,
+	).
+		WithArgs(
+			uint(19),
+			uint(13),
+			"sub_old_123",
+			start,
+			end,
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := repo.ActivateUserSubscription(
+		context.Background(),
+		19,
+		13,
+		"sub_old_123",
+		start,
+		end,
+	)
+
+	if !errors.Is(err, ErrSubscriptionNotFound) {
+		t.Fatalf(
+			"expected cancelled replay rejection, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReplaceUserSubscriptionFromCheckout_Success(
+	t *testing.T,
+) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	start := time.Date(
+		2026,
+		10,
+		13,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	end := start.AddDate(1, 0, 0)
+
+	mock.ExpectExec(
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT \(user_id\).*DO UPDATE SET.*plan_id = EXCLUDED.plan_id.*status = 'active'.*stripe_subscription_id = EXCLUDED.stripe_subscription_id`,
+	).
+		WithArgs(
+			uint(19),
+			uint(13),
+			"sub_annual_456",
+			start,
+			end,
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(
+			sqlmock.NewResult(1, 1),
+		)
+
+	err := repo.ReplaceUserSubscriptionFromCheckout(
+		context.Background(),
+		19,
+		13,
+		"sub_annual_456",
+		start,
+		end,
 	)
 
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf(
+			"expected checkout replacement to succeed, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReplaceUserSubscriptionFromCheckout_InvalidInput(
+	t *testing.T,
+) {
+	repo, _ := newBillingRepositoryTest(t)
+
+	start := time.Date(
+		2026,
+		10,
+		13,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	end := start.AddDate(1, 0, 0)
+
+	tests := []struct {
+		name           string
+		userID         uint
+		planID         uint
+		subscriptionID string
+		start          time.Time
+		end            time.Time
+	}{
+		{
+			name:           "missing user",
+			userID:         0,
+			planID:         13,
+			subscriptionID: "sub_123",
+			start:          start,
+			end:            end,
+		},
+		{
+			name:           "missing plan",
+			userID:         19,
+			planID:         0,
+			subscriptionID: "sub_123",
+			start:          start,
+			end:            end,
+		},
+		{
+			name:           "missing subscription",
+			userID:         19,
+			planID:         13,
+			subscriptionID: "",
+			start:          start,
+			end:            end,
+		},
+		{
+			name:           "invalid period",
+			userID:         19,
+			planID:         13,
+			subscriptionID: "sub_123",
+			start:          start,
+			end:            start,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := repo.ReplaceUserSubscriptionFromCheckout(
+				context.Background(),
+				tt.userID,
+				tt.planID,
+				tt.subscriptionID,
+				tt.start,
+				tt.end,
+			)
+
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf(
+					"expected ErrInvalidInput, got %v",
+					err,
+				)
+			}
+		})
+	}
+}
+
+func TestSQLRepository_ReplaceUserSubscriptionFromCheckout_DatabaseError(
+	t *testing.T,
+) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	start := time.Date(
+		2026,
+		10,
+		13,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	end := start.AddDate(1, 0, 0)
+
+	dbErr := errors.New("database failed")
+
+	mock.ExpectExec(
+		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT \(user_id\)`,
+	).
+		WithArgs(
+			uint(19),
+			uint(13),
+			"sub_annual_456",
+			start,
+			end,
+			sqlmock.AnyArg(),
+		).
+		WillReturnError(dbErr)
+
+	err := repo.ReplaceUserSubscriptionFromCheckout(
+		context.Background(),
+		19,
+		13,
+		"sub_annual_456",
+		start,
+		end,
+	)
+
+	if !errors.Is(err, dbErr) {
+		t.Fatalf(
+			"expected database error, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -1369,6 +1812,325 @@ func TestSQLRepository_MarkCheckoutSessionExpired_Error(t *testing.T) {
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_GetCheckoutSessionByStripeSessionID_Success(t *testing.T) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
+
+	mock.ExpectQuery(
+		`(?s)SELECT.*FROM billing_checkout_sessions.*WHERE stripe_session_id = \$1`,
+	).
+		WithArgs("cs_123").
+		WillReturnRows(
+			sqlmock.NewRows([]string{
+				"id",
+				"user_id",
+				"plan_id",
+				"stripe_session_id",
+				"stripe_customer_id",
+				"stripe_subscription_id",
+				"status",
+				"created_at",
+				"updated_at",
+			}).AddRow(
+				1,
+				5,
+				2,
+				"cs_123",
+				"cus_123",
+				"sub_123",
+				"pending",
+				now,
+				now,
+			),
+		)
+
+	record, err := repo.GetCheckoutSessionByStripeSessionID(
+		context.Background(),
+		"cs_123",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if record == nil || record.UserID != 5 || record.PlanID != 2 {
+		t.Fatalf("unexpected checkout record: %+v", record)
+	}
+}
+
+func TestSQLRepository_GetCheckoutSessionByStripeSessionID_NotFound(t *testing.T) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	mock.ExpectQuery(
+		`(?s)SELECT.*FROM billing_checkout_sessions.*WHERE stripe_session_id = \$1`,
+	).
+		WithArgs("cs_missing").
+		WillReturnError(sql.ErrNoRows)
+
+	_, err := repo.GetCheckoutSessionByStripeSessionID(
+		context.Background(),
+		"cs_missing",
+	)
+
+	if !errors.Is(err, ErrCheckoutSessionNotFound) {
+		t.Fatalf("expected ErrCheckoutSessionNotFound, got %v", err)
+	}
+}
+
+func TestSQLRepository_UpdateUserSubscriptionRenewalByStripeIDs(t *testing.T) {
+	periodStart := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	periodEnd := periodStart.AddDate(0, 1, 0)
+	laterPeriodEnd := periodEnd.AddDate(0, 1, 0)
+
+	const updateQuery = `UPDATE user_subscriptions
+		SET
+			status = 'active',
+			current_period_start = $1,
+			current_period_end = $2,
+			updated_at = $3
+		WHERE stripe_subscription_id = $4
+		  AND status IN ('active', 'past_due', 'trialing')
+		  AND user_id = (
+			SELECT user_id
+			FROM billing_customers
+			WHERE stripe_customer_id = $5
+			LIMIT 1
+		  )
+		  AND (
+			current_period_end IS NULL
+			OR current_period_end <= $2
+		  )`
+
+	const lookupQuery = `SELECT current_period_end
+		FROM user_subscriptions
+		WHERE stripe_subscription_id = $1
+		  AND user_id = (
+			SELECT user_id
+			FROM billing_customers
+			WHERE stripe_customer_id = $2
+			LIMIT 1
+		  )`
+
+	tests := []struct {
+		name           string
+		subscriptionID string
+		end            time.Time
+		rowsAffected   int64
+		lookupRows     *sqlmock.Rows
+		wantErr        error
+	}{
+		{
+			name:           "past due payment recovered",
+			subscriptionID: "sub_123",
+			end:            periodEnd,
+			rowsAffected:   1,
+		},
+		{
+			name:           "active subscription renewed",
+			subscriptionID: "sub_123",
+			end:            laterPeriodEnd,
+			rowsAffected:   1,
+		},
+		{
+			name:           "cancelled subscription rejected",
+			subscriptionID: "sub_123",
+			end:            periodEnd,
+			rowsAffected:   0,
+			lookupRows: sqlmock.NewRows([]string{
+				"current_period_end",
+			}).AddRow(periodEnd),
+			wantErr: ErrSubscriptionNotFound,
+		},
+		{
+			name:           "stale billing period rejected",
+			subscriptionID: "sub_123",
+			end:            periodEnd,
+			rowsAffected:   0,
+			lookupRows: sqlmock.NewRows([]string{
+				"current_period_end",
+			}).AddRow(laterPeriodEnd),
+			wantErr: ErrStaleSubscriptionPeriod,
+		},
+		{
+			name:           "old subscription invoice rejected",
+			subscriptionID: "sub_old",
+			end:            periodEnd,
+			rowsAffected:   0,
+			lookupRows: sqlmock.NewRows([]string{
+				"current_period_end",
+			}),
+			wantErr: ErrSubscriptionNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+
+			repo := NewSQLRepository(db)
+
+			mock.ExpectExec(regexp.QuoteMeta(updateQuery)).
+				WithArgs(
+					periodStart,
+					tt.end,
+					sqlmock.AnyArg(),
+					tt.subscriptionID,
+					"cus_123",
+				).
+				WillReturnResult(
+					sqlmock.NewResult(0, tt.rowsAffected),
+				)
+
+			if tt.lookupRows != nil {
+				mock.ExpectQuery(regexp.QuoteMeta(lookupQuery)).
+					WithArgs(tt.subscriptionID, "cus_123").
+					WillReturnRows(tt.lookupRows)
+			}
+
+			err = repo.UpdateUserSubscriptionRenewalByStripeIDs(
+				context.Background(),
+				"cus_123",
+				tt.subscriptionID,
+				periodStart,
+				tt.end,
+			)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf(
+						"expected %v, got %v",
+						tt.wantErr,
+						err,
+					)
+				}
+			} else if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("unmet SQL expectations: %v", err)
+			}
+		})
+	}
+}
+
+func TestSQLRepository_UpdateUserSubscriptionCancellationByStripeIDs(t *testing.T) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	cancelAt := time.Date(
+		2026,
+		11,
+		14,
+		16,
+		40,
+		36,
+		0,
+		time.UTC,
+	)
+
+	mock.ExpectExec(
+		regexp.QuoteMeta(`
+			UPDATE user_subscriptions
+			SET
+				status = $1,
+				cancel_at = $2,
+				updated_at = $3
+			WHERE stripe_subscription_id = $4
+			  AND user_id = (
+				SELECT user_id
+				FROM billing_customers
+				WHERE stripe_customer_id = $5
+				LIMIT 1
+			  )
+		`),
+	).
+		WithArgs(
+			"active",
+			cancelAt,
+			sqlmock.AnyArg(),
+			"sub_123",
+			"cus_123",
+		).
+		WillReturnResult(
+			sqlmock.NewResult(0, 1),
+		)
+
+	err := repo.UpdateUserSubscriptionCancellationByStripeIDs(
+		context.Background(),
+		"cus_123",
+		"sub_123",
+		"active",
+		&cancelAt,
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestSQLRepository_UpdateUserSubscriptionCancellationByStripeIDs_NotFound(
+	t *testing.T,
+) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	cancelAt := time.Date(
+		2026,
+		11,
+		14,
+		16,
+		40,
+		36,
+		0,
+		time.UTC,
+	)
+
+	mock.ExpectExec(
+		regexp.QuoteMeta(`
+			UPDATE user_subscriptions
+			SET
+				status = $1,
+				cancel_at = $2,
+				updated_at = $3
+			WHERE stripe_subscription_id = $4
+			  AND user_id = (
+				SELECT user_id
+				FROM billing_customers
+				WHERE stripe_customer_id = $5
+				LIMIT 1
+			  )
+		`),
+	).
+		WithArgs(
+			"active",
+			cancelAt,
+			sqlmock.AnyArg(),
+			"sub_missing",
+			"cus_123",
+		).
+		WillReturnResult(
+			sqlmock.NewResult(0, 0),
+		)
+
+	err := repo.UpdateUserSubscriptionCancellationByStripeIDs(
+		context.Background(),
+		"cus_123",
+		"sub_missing",
+		"active",
+		&cancelAt,
+	)
+
+	if !errors.Is(err, ErrSubscriptionNotFound) {
+		t.Fatalf(
+			"expected ErrSubscriptionNotFound, got %v",
+			err,
+		)
 	}
 }
 

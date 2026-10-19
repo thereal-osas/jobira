@@ -3,11 +3,12 @@ package auth
 import "time"
 
 type User struct {
-	ID           uint      `json:"id"`
-	FullName     string    `json:"full_name"`
-	Email        string    `json:"email"`
-	PasswordHash string    `json:"_"`
-	Role         string    `json:"role"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID            uint      `json:"id"`
+	FullName      string    `json:"full_name"`
+	Email         string    `json:"email"`
+	PasswordHash  string    `json:"_"`
+	Role          string    `json:"role"`
+	AccountStatus string    `json:"account_status"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }

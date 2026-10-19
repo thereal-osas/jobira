@@ -15,7 +15,7 @@ func NewService(repo Repository) *Service {
 	}
 }
 
-func (s *Service) Record(ctx context.Context, applicationID uint, status string, actorUserID uint, note string,) error {
+func (s *Service) Record(ctx context.Context, applicationID uint, status string, actorUserID uint, note string) error {
 	status = strings.TrimSpace(status)
 	note = strings.TrimSpace(note)
 
@@ -31,9 +31,9 @@ func (s *Service) Record(ctx context.Context, applicationID uint, status string,
 
 	event := &Event{
 		ApplicationID: applicationID,
-		Status: status,
-		ActorUserID: &actorID,
-		Note: note,
+		Status:        status,
+		ActorUserID:   &actorID,
+		Note:          note,
 	}
 
 	return s.repo.Create(ctx, event)
@@ -97,15 +97,16 @@ func (s *Service) GetTimeline(
 
 func isAllowedStatus(status string) bool {
 	switch status {
-	case "pending", 
+	case "pending",
 		"shortlisted",
 		"invited",
 		"accepted",
 		"rejected",
 		"completed",
-		"cancelled":
+		"cancelled",
+		"withdrawn":
 		return true
 	default:
-		return false		
+		return false
 	}
 }

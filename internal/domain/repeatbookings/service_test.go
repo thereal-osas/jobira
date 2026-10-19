@@ -694,12 +694,11 @@ func TestService_BookingAgain_Success(t *testing.T) {
 		context.Background(),
 		10,
 		5,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-			Message:        "Please bring the same equipment.",
-		},
+		futureBookingAgainRequest(
+			"Please bring the same equipment.",
+		),
 	)
+
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -724,6 +723,21 @@ func TestService_BookingAgain_Success(t *testing.T) {
 	}
 }
 
+func futureBookingAgainRequest(message string) BookingAgainRequest {
+	scheduledAt := time.Now().
+		UTC().
+		Add(48 * time.Hour).
+		Truncate(time.Second)
+
+	scheduledEndAt := scheduledAt.Add(2 * time.Hour)
+
+	return BookingAgainRequest{
+		ScheduledAt:    scheduledAt.Format(time.RFC3339),
+		ScheduledEndAt: scheduledEndAt.Format(time.RFC3339),
+		Message:        message,
+	}
+}
+
 func TestService_BookingAgain_InvalidInput(t *testing.T) {
 	service := NewService(
 		&mockRepository{},
@@ -742,19 +756,13 @@ func TestService_BookingAgain_InvalidInput(t *testing.T) {
 			name:              "zero original booking ID",
 			originalBookingID: 0,
 			clientID:          5,
-			req: BookingAgainRequest{
-				ScheduledAt:    "2026-09-10T10:00:00Z",
-				ScheduledEndAt: "2026-09-10T12:00:00Z",
-			},
+			req:               futureBookingAgainRequest(""),
 		},
 		{
 			name:              "zero client ID",
 			originalBookingID: 10,
 			clientID:          0,
-			req: BookingAgainRequest{
-				ScheduledAt:    "2026-09-10T10:00:00Z",
-				ScheduledEndAt: "2026-09-10T12:00:00Z",
-			},
+			req:               futureBookingAgainRequest(""),
 		},
 		{
 			name:              "missing scheduled time",
@@ -817,10 +825,7 @@ func TestService_BookingAgain_GetOriginBookingError(t *testing.T) {
 		context.Background(),
 		10,
 		5,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-		},
+		futureBookingAgainRequest(""),
 	)
 
 	if request != nil {
@@ -853,10 +858,7 @@ func TestService_BookingAgain_ForbiddenClient(t *testing.T) {
 		context.Background(),
 		10,
 		99,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-		},
+		futureBookingAgainRequest(""),
 	)
 
 	if request != nil {
@@ -889,10 +891,7 @@ func TestService_BookingAgain_InvalidOriginalStatus(t *testing.T) {
 		context.Background(),
 		10,
 		5,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-		},
+		futureBookingAgainRequest(""),
 	)
 
 	if request != nil {
@@ -907,36 +906,36 @@ func TestService_BookingAgain_InvalidOriginalStatus(t *testing.T) {
 func TestService_BookingAgain_TransactionError(t *testing.T) {
 	expectedErr := errors.New("transaction failed")
 
-repo := &mockRepository{
-	getOriginBookingFn: func(
-		ctx context.Context,
-		bookingID uint,
-	) (*BookingSnapshot, error) {
-		return &BookingSnapshot{
-			ID:        10,
-			JobID:     7,
-			ClientID:  5,
-			CleanerID: 8,
-			Status:    "completed",
-		}, nil
-	},
+	repo := &mockRepository{
+		getOriginBookingFn: func(
+			ctx context.Context,
+			bookingID uint,
+		) (*BookingSnapshot, error) {
+			return &BookingSnapshot{
+				ID:        10,
+				JobID:     7,
+				ClientID:  5,
+				CleanerID: 8,
+				Status:    "completed",
+			}, nil
+		},
 
-	createRepeatBookingsFn: func(
-		ctx context.Context,
-		booking *BookingSnapshot,
-		scheduledAt time.Time,
-		scheduledEndAt time.Time,
-	) (uint, error) {
-		return 40, nil
-	},
+		createRepeatBookingsFn: func(
+			ctx context.Context,
+			booking *BookingSnapshot,
+			scheduledAt time.Time,
+			scheduledEndAt time.Time,
+		) (uint, error) {
+			return 40, nil
+		},
 
-	createBookAgainRequestFn: func(
-		ctx context.Context,
-		request *RepeatBookingRequest,
-	) error {
-		return expectedErr
-	},
-}
+		createBookAgainRequestFn: func(
+			ctx context.Context,
+			request *RepeatBookingRequest,
+		) error {
+			return expectedErr
+		},
+	}
 
 	service := NewService(repo, nil, nil, nil)
 
@@ -944,10 +943,7 @@ repo := &mockRepository{
 		context.Background(),
 		10,
 		5,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-		},
+		futureBookingAgainRequest(""),
 	)
 
 	if request != nil {

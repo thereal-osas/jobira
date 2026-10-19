@@ -14,7 +14,7 @@ import (
 func closeBookingQuery() string {
 	return regexp.QuoteMeta(`
 		UPDATE bookings
-		SET 
+		SET
 			status = 'closed',
 			closure_status = 'client_confirmed',
 			client_confirmed_completion = true,
@@ -33,10 +33,10 @@ func createReviewQuery() string {
 		INSERT INTO reviews (
 			booking_id,
 			job_id,
-			cleaner_id, 
+			cleaner_id,
 			client_id,
-			rating, 
-			comment, 
+			rating,
+			comment,
 			created_at,
 			updated_at
 		)
@@ -72,10 +72,10 @@ func createTimelineQuery() string {
 	return regexp.QuoteMeta(`
 		INSERT INTO booking_status_history(
 			booking_id,
-			changed_by, 
-			from_status, 
-			to_status, 
-			notes, 
+			changed_by,
+			from_status,
+			to_status,
+			note,
 			created_at
 		)
 		VALUES ($1, $2, $3, 'closed', $4, $5)
@@ -85,7 +85,7 @@ func createTimelineQuery() string {
 func createNotificationQuery() string {
 	return regexp.QuoteMeta(`
 		INSERT INTO notifications (
-			user_id, 
+			user_id,
 			title,
 			message,
 			type,
@@ -186,10 +186,10 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
 			INSERT INTO bookings (
-				job_id, 
+				job_id,
 				application_id,
 				client_id,
-				cleaner_id, 
+				cleaner_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,
@@ -256,10 +256,10 @@ func TestSQLRepository_Create_Duplicate(t *testing.T) {
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
 		INSERT INTO bookings (
-			job_id, 
+			job_id,
 			application_id,
 			client_id,
-			cleaner_id, 
+			cleaner_id,
 			status,
 			scheduled_at,
 			scheduled_end_at,
@@ -301,10 +301,10 @@ func TestSQLRepository_Create_DatabaseError(t *testing.T) {
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
 		INSERT INTO bookings (
-			job_id, 
+			job_id,
 			application_id,
 			client_id,
-			cleaner_id, 
+			cleaner_id,
 			status,
 			scheduled_at,
 			scheduled_end_at,
@@ -331,7 +331,6 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 	repo, mock, _ := newRepositoryMock(t)
 
 	ctx := context.Background()
-
 	now := time.Now()
 
 	rows := sqlmock.NewRows([]string{
@@ -343,15 +342,30 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		"status",
 		"scheduled_at",
 		"scheduled_end_at",
+		"reminder_24h_sent_at",
+		"reminder_2h_sent_at",
 		"completed_at",
 		"cancelled_at",
 		"cancellation_reason",
+		"cancelled_by",
+
+		"no_show_status",
+		"no_show_reported_by",
+		"no_show_reported_at",
+		"no_show_reason",
+		"no_show_response",
+		"no_show_responded_at",
+		"no_show_reviewed_by",
+		"no_show_reviewed_at",
+		"no_show_review_note",
+
 		"closed_at",
 		"closure_status",
 		"closure_comment",
 		"client_confirmed_completion",
 		"client_would_hire_again",
 		"client_rating",
+
 		"created_at",
 		"updated_at",
 	}).AddRow(
@@ -363,46 +377,75 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		"completed",          // status
 		now,                  // scheduled_at
 		now.Add(2*time.Hour), // scheduled_end_at
+		nil,                  // reminder_24h_sent_at
+		nil,                  // reminder_2h_sent_at
 		now,                  // completed_at
 		nil,                  // cancelled_at
 		"",                   // cancellation_reason
-		now,                  // closed_at
-		"client_confirmed",   // closure_status
-		"Great work",         // closure_comment
-		true,                 // client_confirmed_completion
-		true,                 // client_would_hire_again
-		5,                    // client_rating
-		now,                  // created_at
-		now,                  // updated_at
+		nil,                  // cancelled_by
+
+		"none", // no_show_status
+		nil,    // no_show_reported_by
+		nil,    // no_show_reported_at
+		"",     // no_show_reason
+		"",     // no_show_response
+		nil,    // no_show_responded_at
+		nil,    // no_show_reviewed_by
+		nil,    // no_show_reviewed_at
+		"",     // no_show_review_note
+
+		now,                // closed_at
+		"client_confirmed", // closure_status
+		"Great work",       // closure_comment
+		true,               // client_confirmed_completion
+		true,               // client_would_hire_again
+		5,                  // client_rating
+
+		now, // created_at
+		now, // updated_at
 	)
+
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
-		SELECT 
-			id,
-			job_id,
-			application_id, 
-			client_id,
-			cleaner_id,
-			status,
-			scheduled_at,
-			scheduled_end_at,
-			completed_at,
-			cancelled_at,
-			COALESCE(cancellation_reason, ''),
+			SELECT
+				id,
+				job_id,
+				application_id,
+				client_id,
+				cleaner_id,
+				status,
+				scheduled_at,
+				scheduled_end_at,
+				reminder_24h_sent_at,
+				reminder_2h_sent_at,
+				completed_at,
+				cancelled_at,
+				COALESCE(cancellation_reason, ''),
+				cancelled_by,
 
-			closed_at,
-			COALESCE(closure_status, ''), 
-			COALESCE(closure_comment, ''), 
-			client_confirmed_completion,
-			client_would_hire_again,
-			client_rating,
+				COALESCE(no_show_status, 'none'),
+				no_show_reported_by,
+				no_show_reported_at,
+				COALESCE(no_show_reason, ''),
+				COALESCE(no_show_response, ''),
+				no_show_responded_at,
+				no_show_reviewed_by,
+				no_show_reviewed_at,
+				COALESCE(no_show_review_note, ''),
 
-			created_at,
-			updated_at
-		FROM bookings
-		WHERE id = $1 
-		LIMIT 1
-	`)).
+				closed_at,
+				COALESCE(closure_status, ''),
+				COALESCE(closure_comment, ''),
+				client_confirmed_completion,
+				client_would_hire_again,
+				client_rating,
+
+				created_at,
+				updated_at
+			FROM bookings
+			WHERE id = $1
+			LIMIT 1
+		`)).
 		WithArgs(uint(1)).
 		WillReturnRows(rows)
 
@@ -431,6 +474,14 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		t.Fatal("expected application id")
 	}
 
+	if booking.NoShowStatus != "none" {
+		t.Fatalf("expected no-show status none, got %q", booking.NoShowStatus)
+	}
+
+	if booking.CancelledBy != nil {
+		t.Fatal("expected cancelled_by to be nil")
+	}
+
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
@@ -443,32 +494,45 @@ func TestSQLRepository_GetByID_NotFound(t *testing.T) {
 
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
-		SELECT 
-			id,
-			job_id,
-			application_id, 
-			client_id,
-			cleaner_id,
-			status,
-			scheduled_at,
-			scheduled_end_at,
-			completed_at,
-			cancelled_at,
-			COALESCE(cancellation_reason, ''),
+			SELECT
+				id,
+				job_id,
+				application_id,
+				client_id,
+				cleaner_id,
+				status,
+				scheduled_at,
+				scheduled_end_at,
+				reminder_24h_sent_at,
+				reminder_2h_sent_at,
+				completed_at,
+				cancelled_at,
+				COALESCE(cancellation_reason, ''),
+				cancelled_by,
 
-			closed_at,
-			COALESCE(closure_status, ''), 
-			COALESCE(closure_comment, ''), 
-			client_confirmed_completion,
-			client_would_hire_again,
-			client_rating,
+				COALESCE(no_show_status, 'none'),
+				no_show_reported_by,
+				no_show_reported_at,
+				COALESCE(no_show_reason, ''),
+				COALESCE(no_show_response, ''),
+				no_show_responded_at,
+				no_show_reviewed_by,
+				no_show_reviewed_at,
+				COALESCE(no_show_review_note, ''),
 
-			created_at,
-			updated_at
-		FROM bookings
-		WHERE id = $1 
-		LIMIT 1
-	`)).
+				closed_at,
+				COALESCE(closure_status, ''),
+				COALESCE(closure_comment, ''),
+				client_confirmed_completion,
+				client_would_hire_again,
+				client_rating,
+
+				created_at,
+				updated_at
+			FROM bookings
+			WHERE id = $1
+			LIMIT 1
+		`)).
 		WithArgs(uint(99)).
 		WillReturnError(sql.ErrNoRows)
 
@@ -491,37 +555,49 @@ func TestSQLRepository_GetByID_DatabaseError(t *testing.T) {
 	repo, mock, _ := newRepositoryMock(t)
 
 	ctx := context.Background()
-
 	expected := errors.New("database error")
 
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
-		SELECT 
-			id,
-			job_id,
-			application_id, 
-			client_id,
-			cleaner_id,
-			status,
-			scheduled_at,
-			scheduled_end_at,
-			completed_at,
-			cancelled_at,
-			COALESCE(cancellation_reason, ''),
+			SELECT
+				id,
+				job_id,
+				application_id,
+				client_id,
+				cleaner_id,
+				status,
+				scheduled_at,
+				scheduled_end_at,
+				reminder_24h_sent_at,
+				reminder_2h_sent_at,
+				completed_at,
+				cancelled_at,
+				COALESCE(cancellation_reason, ''),
+				cancelled_by,
 
-			closed_at,
-			COALESCE(closure_status, ''), 
-			COALESCE(closure_comment, ''), 
-			client_confirmed_completion,
-			client_would_hire_again,
-			client_rating,
+				COALESCE(no_show_status, 'none'),
+				no_show_reported_by,
+				no_show_reported_at,
+				COALESCE(no_show_reason, ''),
+				COALESCE(no_show_response, ''),
+				no_show_responded_at,
+				no_show_reviewed_by,
+				no_show_reviewed_at,
+				COALESCE(no_show_review_note, ''),
 
-			created_at,
-			updated_at
-		FROM bookings
-		WHERE id = $1 
-		LIMIT 1
-	`)).
+				closed_at,
+				COALESCE(closure_status, ''),
+				COALESCE(closure_comment, ''),
+				client_confirmed_completion,
+				client_would_hire_again,
+				client_rating,
+
+				created_at,
+				updated_at
+			FROM bookings
+			WHERE id = $1
+			LIMIT 1
+		`)).
 		WithArgs(uint(1)).
 		WillReturnError(expected)
 
@@ -550,9 +626,30 @@ func listBookingColumnNames() []string {
 		"status",
 		"scheduled_at",
 		"scheduled_end_at",
+		"reminder_24h_sent_at",
+		"reminder_2h_sent_at",
 		"completed_at",
 		"cancelled_at",
 		"cancellation_reason",
+		"cancelled_by",
+
+		"no_show_status",
+		"no_show_reported_by",
+		"no_show_reported_at",
+		"no_show_reason",
+		"no_show_response",
+		"no_show_responded_at",
+		"no_show_reviewed_by",
+		"no_show_reviewed_at",
+		"no_show_review_note",
+
+		"closed_at",
+		"closure_status",
+		"closure_comment",
+		"client_confirmed_completion",
+		"client_would_hire_again",
+		"client_rating",
+
 		"created_at",
 		"updated_at",
 	}
@@ -574,11 +671,32 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 			20,
 			30,
 			"confirmed",
-			now,                  // scheduled_at
-			now.Add(2*time.Hour), // scheduled_end_at
-			nil,                  // completed_at
-			nil,                  // cancelled_at
+			now,
+			now.Add(2*time.Hour),
+			nil, // reminder_24h_sent_at
+			nil, // reminder_2h_sent_at
+			nil, // completed_at
+			nil, // cancelled_at
 			"",
+			nil,
+
+			"none",
+			nil,
+			nil,
+			"",
+			"",
+			nil,
+			nil,
+			nil,
+			"",
+
+			nil,   // closed_at
+			"",    // closure_status
+			"",    // closure_comment
+			false, // client_confirmed_completion
+			nil,   // client_would_hire_again
+			nil,   // client_rating
+
 			now,
 			now,
 		).
@@ -589,11 +707,32 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 			20,
 			31,
 			"completed",
-			nil, // scheduled_at
-			nil, // scheduled_end_at
+			nil,
+			nil,
+			nil, // reminder_24h_sent_at
+			nil, // reminder_2h_sent_at
 			now, // completed_at
 			nil, // cancelled_at
 			"",
+			nil,
+
+			"none",
+			nil,
+			nil,
+			"",
+			"",
+			nil,
+			nil,
+			nil,
+			"",
+
+			now,                // closed_at
+			"client_confirmed", // closure_status
+			"Great service",    // closure_comment
+			true,               // client_confirmed_completion
+			true,               // client_would_hire_again
+			5,                  // client_rating
+
 			now,
 			now,
 		)
@@ -609,14 +748,35 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 				status,
 				scheduled_at,
 				scheduled_end_at,
+				reminder_24h_sent_at,
+				reminder_2h_sent_at,
 				completed_at,
 				cancelled_at,
 				COALESCE(cancellation_reason, ''),
+				cancelled_by,
+
+				COALESCE(no_show_status, 'none'),
+				no_show_reported_by,
+				no_show_reported_at,
+				COALESCE(no_show_reason, ''),
+				COALESCE(no_show_response, ''),
+				no_show_responded_at,
+				no_show_reviewed_by,
+				no_show_reviewed_at,
+				COALESCE(no_show_review_note, ''),
+
+				closed_at,
+				COALESCE(closure_status, ''),
+				COALESCE(closure_comment, ''),
+				client_confirmed_completion,
+				client_would_hire_again,
+				client_rating,
+
 				created_at,
 				updated_at
 			FROM bookings
-			WHERE client_id = $1 
-			OR cleaner_id = $1 
+			WHERE client_id = $1
+			OR cleaner_id = $1
 			ORDER BY created_at DESC
 		`)).
 		WithArgs(uint(20)).
@@ -639,12 +799,26 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 		t.Fatal("expected first booking scheduled time")
 	}
 
+	if bookings[0].NoShowStatus != "none" {
+		t.Fatalf(
+			"expected first booking no-show status none, got %q",
+			bookings[0].NoShowStatus,
+		)
+	}
+
 	if bookings[1].CompletedAt == nil {
 		t.Fatal("expected second booking completed time")
 	}
 
 	if bookings[1].ApplicationID != nil {
 		t.Fatal("expected second booking application id to be nil")
+	}
+
+	if bookings[1].NoShowStatus != "none" {
+		t.Fatalf(
+			"expected second booking no-show status none, got %q",
+			bookings[1].NoShowStatus,
+		)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -666,14 +840,35 @@ func TestSQLRepository_ListByUserID_Empty(t *testing.T) {
 				status,
 				scheduled_at,
 				scheduled_end_at,
+				reminder_24h_sent_at,
+				reminder_2h_sent_at,
 				completed_at,
 				cancelled_at,
 				COALESCE(cancellation_reason, ''),
+				cancelled_by,
+
+				COALESCE(no_show_status, 'none'),
+				no_show_reported_by,
+				no_show_reported_at,
+				COALESCE(no_show_reason, ''),
+				COALESCE(no_show_response, ''),
+				no_show_responded_at,
+				no_show_reviewed_by,
+				no_show_reviewed_at,
+				COALESCE(no_show_review_note, ''),
+
+				closed_at,
+				COALESCE(closure_status, ''),
+				COALESCE(closure_comment, ''),
+				client_confirmed_completion,
+				client_would_hire_again,
+				client_rating,
+
 				created_at,
 				updated_at
 			FROM bookings
-			WHERE client_id = $1 
-			OR cleaner_id = $1 
+			WHERE client_id = $1
+			OR cleaner_id = $1
 			ORDER BY created_at DESC
 		`)).
 		WithArgs(uint(99)).
@@ -711,14 +906,35 @@ func TestSQLRepository_ListByUserID_QueryError(t *testing.T) {
 				status,
 				scheduled_at,
 				scheduled_end_at,
+				reminder_24h_sent_at,
+				reminder_2h_sent_at,
 				completed_at,
 				cancelled_at,
 				COALESCE(cancellation_reason, ''),
+				cancelled_by,
+
+				COALESCE(no_show_status, 'none'),
+				no_show_reported_by,
+				no_show_reported_at,
+				COALESCE(no_show_reason, ''),
+				COALESCE(no_show_response, ''),
+				no_show_responded_at,
+				no_show_reviewed_by,
+				no_show_reviewed_at,
+				COALESCE(no_show_review_note, ''),
+
+				closed_at,
+				COALESCE(closure_status, ''),
+				COALESCE(closure_comment, ''),
+				client_confirmed_completion,
+				client_would_hire_again,
+				client_rating,
+
 				created_at,
 				updated_at
 			FROM bookings
-			WHERE client_id = $1 
-			OR cleaner_id = $1 
+			WHERE client_id = $1
+			OR cleaner_id = $1
 			ORDER BY created_at DESC
 		`)).
 		WithArgs(uint(20)).
@@ -753,9 +969,30 @@ func TestSQLRepository_ListByUserID_ScanError(t *testing.T) {
 		"confirmed",
 		nil, // scheduled_at
 		nil, // scheduled_end_at
+		nil, // reminder_24h_sent_at
+		nil, // reminder_2h_sent_at
 		nil, // completed_at
 		nil, // cancelled_at
 		"",
+		nil,
+
+		"none",
+		nil,
+		nil,
+		"",
+		"",
+		nil,
+		nil,
+		nil,
+		"",
+
+		nil,   // closed_at
+		"",    // closure_status
+		"",    // closure_comment
+		false, // client_confirmed_completion
+		nil,   // client_would_hire_again
+		nil,   // client_rating
+
 		time.Now(),
 		time.Now(),
 	)
@@ -771,14 +1008,35 @@ func TestSQLRepository_ListByUserID_ScanError(t *testing.T) {
 				status,
 				scheduled_at,
 				scheduled_end_at,
+				reminder_24h_sent_at,
+				reminder_2h_sent_at,
 				completed_at,
 				cancelled_at,
 				COALESCE(cancellation_reason, ''),
+				cancelled_by,
+
+				COALESCE(no_show_status, 'none'),
+				no_show_reported_by,
+				no_show_reported_at,
+				COALESCE(no_show_reason, ''),
+				COALESCE(no_show_response, ''),
+				no_show_responded_at,
+				no_show_reviewed_by,
+				no_show_reviewed_at,
+				COALESCE(no_show_review_note, ''),
+
+				closed_at,
+				COALESCE(closure_status, ''),
+				COALESCE(closure_comment, ''),
+				client_confirmed_completion,
+				client_would_hire_again,
+				client_rating,
+
 				created_at,
 				updated_at
 			FROM bookings
-			WHERE client_id = $1 
-			OR cleaner_id = $1 
+			WHERE client_id = $1
+			OR cleaner_id = $1
 			ORDER BY created_at DESC
 		`)).
 		WithArgs(uint(20)).
@@ -816,9 +1074,30 @@ func TestSQLRepository_ListByUserID_RowsError(t *testing.T) {
 			"confirmed",
 			nil, // scheduled_at
 			nil, // scheduled_end_at
+			nil, // reminder_24h_sent_at
+			nil, // reminder_2h_sent_at
 			nil, // completed_at
 			nil, // cancelled_at
 			"",
+			nil,
+
+			"none",
+			nil,
+			nil,
+			"",
+			"",
+			nil,
+			nil,
+			nil,
+			"",
+
+			nil,   // closed_at
+			"",    // closure_status
+			"",    // closure_comment
+			false, // client_confirmed_completion
+			nil,   // client_would_hire_again
+			nil,   // client_rating
+
 			time.Now(),
 			time.Now(),
 		).
@@ -835,14 +1114,35 @@ func TestSQLRepository_ListByUserID_RowsError(t *testing.T) {
 				status,
 				scheduled_at,
 				scheduled_end_at,
+				reminder_24h_sent_at,
+				reminder_2h_sent_at,
 				completed_at,
 				cancelled_at,
 				COALESCE(cancellation_reason, ''),
+				cancelled_by,
+
+				COALESCE(no_show_status, 'none'),
+				no_show_reported_by,
+				no_show_reported_at,
+				COALESCE(no_show_reason, ''),
+				COALESCE(no_show_response, ''),
+				no_show_responded_at,
+				no_show_reviewed_by,
+				no_show_reviewed_at,
+				COALESCE(no_show_review_note, ''),
+
+				closed_at,
+				COALESCE(closure_status, ''),
+				COALESCE(closure_comment, ''),
+				client_confirmed_completion,
+				client_would_hire_again,
+				client_rating,
+
 				created_at,
 				updated_at
 			FROM bookings
-			WHERE client_id = $1 
-			OR cleaner_id = $1 
+			WHERE client_id = $1
+			OR cleaner_id = $1
 			ORDER BY created_at DESC
 		`)).
 		WithArgs(uint(20)).
@@ -862,15 +1162,14 @@ func TestSQLRepository_ListByUserID_RowsError(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
 func TestSQLRepository_UpdateStatus_Success(t *testing.T) {
 	repo, mock, _ := newRepositoryMock(t)
 
 	mock.
 		ExpectExec(regexp.QuoteMeta(`
 			UPDATE bookings
-			SET status = $1, 
-				updated_at = $2 
+			SET status = $1,
+				updated_at = $2
 			WHERE id = $3
 		`)).
 		WithArgs("confirmed", sqlmock.AnyArg(), uint(1)).
@@ -892,8 +1191,8 @@ func TestSQLRepository_UpdateStatus_NotFound(t *testing.T) {
 	mock.
 		ExpectExec(regexp.QuoteMeta(`
 			UPDATE bookings
-			SET status = $1, 
-				updated_at = $2 
+			SET status = $1,
+				updated_at = $2
 			WHERE id = $3
 		`)).
 		WithArgs("confirmed", sqlmock.AnyArg(), uint(99)).
@@ -918,8 +1217,8 @@ func TestSQLRepository_UpdateStatus_ExecError(t *testing.T) {
 	mock.
 		ExpectExec(regexp.QuoteMeta(`
 			UPDATE bookings
-			SET status = $1, 
-				updated_at = $2 
+			SET status = $1,
+				updated_at = $2
 			WHERE id = $3
 		`)).
 		WithArgs("confirmed", sqlmock.AnyArg(), uint(1)).
@@ -944,8 +1243,8 @@ func TestSQLRepository_UpdateStatus_RowsAffectedError(t *testing.T) {
 	mock.
 		ExpectExec(regexp.QuoteMeta(`
 			UPDATE bookings
-			SET status = $1, 
-				updated_at = $2 
+			SET status = $1,
+				updated_at = $2
 			WHERE id = $3
 		`)).
 		WithArgs("confirmed", sqlmock.AnyArg(), uint(1)).
@@ -2260,5 +2559,792 @@ func TestSQLRepository_HasScheduleConflict_Error(t *testing.T) {
 			expectedErr,
 			err,
 		)
+	}
+}
+
+func TestSQLRepository_ReportNoShow_Success(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = 'reported',
+				no_show_reported_by = $1,
+				no_show_reported_at = $2,
+				no_show_reason = $3,
+
+				no_show_response = NULL,
+				no_show_responded_at = NULL,
+				no_show_reviewed_by = NULL,
+				no_show_reviewed_at = NULL,
+				no_show_review_note = NULL,
+
+				updated_at = $4
+			WHERE id = $5
+			  AND COALESCE(no_show_status, 'none') = 'none'
+		`)).
+		WithArgs(
+			uint(20),
+			sqlmock.AnyArg(),
+			"Cleaner has not arrived",
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	err := repo.ReportNoShow(
+		context.Background(),
+		10,
+		20,
+		"  Cleaner has not arrived  ",
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReportNoShow_AlreadyReported(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = 'reported',
+				no_show_reported_by = $1,
+				no_show_reported_at = $2,
+				no_show_reason = $3,
+
+				no_show_response = NULL,
+				no_show_responded_at = NULL,
+				no_show_reviewed_by = NULL,
+				no_show_reviewed_at = NULL,
+				no_show_review_note = NULL,
+
+				updated_at = $4
+			WHERE id = $5
+			  AND COALESCE(no_show_status, 'none') = 'none'
+		`)).
+		WithArgs(
+			uint(20),
+			sqlmock.AnyArg(),
+			"Cleaner did not arrive",
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := repo.ReportNoShow(
+		context.Background(),
+		10,
+		20,
+		"Cleaner did not arrive",
+	)
+
+	if !errors.Is(err, ErrNoShowAlreadyReported) {
+		t.Fatalf(
+			"expected ErrNoShowAlreadyReported, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReportNoShow_DatabaseError(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	expected := errors.New("database error")
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = 'reported',
+				no_show_reported_by = $1,
+				no_show_reported_at = $2,
+				no_show_reason = $3,
+
+				no_show_response = NULL,
+				no_show_responded_at = NULL,
+				no_show_reviewed_by = NULL,
+				no_show_reviewed_at = NULL,
+				no_show_review_note = NULL,
+
+				updated_at = $4
+			WHERE id = $5
+			  AND COALESCE(no_show_status, 'none') = 'none'
+		`)).
+		WithArgs(
+			uint(20),
+			sqlmock.AnyArg(),
+			"Cleaner did not arrive",
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnError(expected)
+
+	err := repo.ReportNoShow(
+		context.Background(),
+		10,
+		20,
+		"Cleaner did not arrive",
+	)
+
+	if !errors.Is(err, expected) {
+		t.Fatalf("expected %v, got %v", expected, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReportNoShow_InvalidInput(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	tests := []struct {
+		name       string
+		bookingID  uint
+		reportedBy uint
+		reason     string
+	}{
+		{
+			name:       "missing booking id",
+			bookingID:  0,
+			reportedBy: 20,
+			reason:     "Cleaner did not arrive",
+		},
+		{
+			name:       "missing reporter",
+			bookingID:  10,
+			reportedBy: 0,
+			reason:     "Cleaner did not arrive",
+		},
+		{
+			name:       "blank reason",
+			bookingID:  10,
+			reportedBy: 20,
+			reason:     "   ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := repo.ReportNoShow(
+				context.Background(),
+				tt.bookingID,
+				tt.reportedBy,
+				tt.reason,
+			)
+
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+		})
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_RespondToNoShow_Success(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = 'disputed',
+				no_show_response = $1,
+				no_show_responded_at = $2,
+				updated_at = $3
+			WHERE id = $4
+			  AND no_show_status = 'reported'
+			  AND no_show_responded_at IS NULL
+		`)).
+		WithArgs(
+			"I arrived and contacted the client",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	err := repo.RespondToNoShow(
+		context.Background(),
+		10,
+		"  I arrived and contacted the client  ",
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_RespondToNoShow_ResponseExists(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = 'disputed',
+				no_show_response = $1,
+				no_show_responded_at = $2,
+				updated_at = $3
+			WHERE id = $4
+			  AND no_show_status = 'reported'
+			  AND no_show_responded_at IS NULL
+		`)).
+		WithArgs(
+			"I was at the property",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := repo.RespondToNoShow(
+		context.Background(),
+		10,
+		"I was at the property",
+	)
+
+	if !errors.Is(err, ErrNoShowResponseExists) {
+		t.Fatalf(
+			"expected ErrNoShowResponseExists, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_RespondToNoShow_DatabaseError(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	expected := errors.New("database error")
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = 'disputed',
+				no_show_response = $1,
+				no_show_responded_at = $2,
+				updated_at = $3
+			WHERE id = $4
+			  AND no_show_status = 'reported'
+			  AND no_show_responded_at IS NULL
+		`)).
+		WithArgs(
+			"I was at the property",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnError(expected)
+
+	err := repo.RespondToNoShow(
+		context.Background(),
+		10,
+		"I was at the property",
+	)
+
+	if !errors.Is(err, expected) {
+		t.Fatalf("expected %v, got %v", expected, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_RespondToNoShow_InvalidInput(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	tests := []struct {
+		name      string
+		bookingID uint
+		response  string
+	}{
+		{
+			name:      "missing booking id",
+			bookingID: 0,
+			response:  "I was there",
+		},
+		{
+			name:      "blank response",
+			bookingID: 10,
+			response:  "   ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := repo.RespondToNoShow(
+				context.Background(),
+				tt.bookingID,
+				tt.response,
+			)
+
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+		})
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReviewNoShow_Confirmed(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = $1,
+				no_show_reviewed_by = $2,
+				no_show_reviewed_at = $3,
+				no_show_review_note = $4,
+
+				status = CASE
+					WHEN $5 = 'confirmed' THEN 'cancelled'
+					ELSE status
+				END,
+
+				cancelled_at = CASE
+					WHEN $5 = 'confirmed' THEN $6
+					ELSE cancelled_at
+				END,
+
+				cancelled_by = CASE
+					WHEN $5 = 'confirmed' THEN $2
+					ELSE cancelled_by
+				END,
+
+				cancellation_reason = CASE
+					WHEN $5 = 'confirmed' THEN 'Confirmed cleaner no-show'
+					ELSE cancellation_reason
+				END,
+
+				updated_at = $7
+			WHERE id = $8
+			  AND no_show_status IN (
+				'reported',
+				'disputed'
+			  )
+		`)).
+		WithArgs(
+			"confirmed",
+			uint(99),
+			sqlmock.AnyArg(),
+			"Evidence supports the report",
+			"confirmed",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	err := repo.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"  CONFIRMED  ",
+		"  Evidence supports the report  ",
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReviewNoShow_Rejected(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = $1,
+				no_show_reviewed_by = $2,
+				no_show_reviewed_at = $3,
+				no_show_review_note = $4,
+
+				status = CASE
+					WHEN $5 = 'confirmed' THEN 'cancelled'
+					ELSE status
+				END,
+
+				cancelled_at = CASE
+					WHEN $5 = 'confirmed' THEN $6
+					ELSE cancelled_at
+				END,
+
+				cancelled_by = CASE
+					WHEN $5 = 'confirmed' THEN $2
+					ELSE cancelled_by
+				END,
+
+				cancellation_reason = CASE
+					WHEN $5 = 'confirmed' THEN 'Confirmed cleaner no-show'
+					ELSE cancellation_reason
+				END,
+
+				updated_at = $7
+			WHERE id = $8
+			  AND no_show_status IN (
+				'reported',
+				'disputed'
+			  )
+		`)).
+		WithArgs(
+			"rejected",
+			uint(99),
+			sqlmock.AnyArg(),
+			"Cleaner provided sufficient evidence",
+			"rejected",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	err := repo.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"rejected",
+		"Cleaner provided sufficient evidence",
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReviewNoShow_AlreadyReviewed(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = $1,
+				no_show_reviewed_by = $2,
+				no_show_reviewed_at = $3,
+				no_show_review_note = $4,
+
+				status = CASE
+					WHEN $5 = 'confirmed' THEN 'cancelled'
+					ELSE status
+				END,
+
+				cancelled_at = CASE
+					WHEN $5 = 'confirmed' THEN $6
+					ELSE cancelled_at
+				END,
+
+				cancelled_by = CASE
+					WHEN $5 = 'confirmed' THEN $2
+					ELSE cancelled_by
+				END,
+
+				cancellation_reason = CASE
+					WHEN $5 = 'confirmed' THEN 'Confirmed cleaner no-show'
+					ELSE cancellation_reason
+				END,
+
+				updated_at = $7
+			WHERE id = $8
+			  AND no_show_status IN (
+				'reported',
+				'disputed'
+			  )
+		`)).
+		WithArgs(
+			"confirmed",
+			uint(99),
+			sqlmock.AnyArg(),
+			"Reviewed",
+			"confirmed",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := repo.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"confirmed",
+		"Reviewed",
+	)
+
+	if !errors.Is(err, ErrNoShowAlreadyReviewed) {
+		t.Fatalf(
+			"expected ErrNoShowAlreadyReviewed, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReviewNoShow_InvalidDecision(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	err := repo.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"maybe",
+		"Not a valid decision",
+	)
+
+	if !errors.Is(err, ErrInvalidNoShowDecision) {
+		t.Fatalf(
+			"expected ErrInvalidNoShowDecision, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReviewNoShow_InvalidInput(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	tests := []struct {
+		name       string
+		bookingID  uint
+		reviewedBy uint
+	}{
+		{
+			name:       "missing booking id",
+			bookingID:  0,
+			reviewedBy: 99,
+		},
+		{
+			name:       "missing reviewer",
+			bookingID:  10,
+			reviewedBy: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := repo.ReviewNoShow(
+				context.Background(),
+				tt.bookingID,
+				tt.reviewedBy,
+				"confirmed",
+				"Reviewed",
+			)
+
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+		})
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReviewNoShow_DatabaseError(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	expected := errors.New("database error")
+
+	mock.
+		ExpectExec(regexp.QuoteMeta(`
+			UPDATE bookings
+			SET
+				no_show_status = $1,
+				no_show_reviewed_by = $2,
+				no_show_reviewed_at = $3,
+				no_show_review_note = $4,
+
+				status = CASE
+					WHEN $5 = 'confirmed' THEN 'cancelled'
+					ELSE status
+				END,
+
+				cancelled_at = CASE
+					WHEN $5 = 'confirmed' THEN $6
+					ELSE cancelled_at
+				END,
+
+				cancelled_by = CASE
+					WHEN $5 = 'confirmed' THEN $2
+					ELSE cancelled_by
+				END,
+
+				cancellation_reason = CASE
+					WHEN $5 = 'confirmed' THEN 'Confirmed cleaner no-show'
+					ELSE cancellation_reason
+				END,
+
+				updated_at = $7
+			WHERE id = $8
+			  AND no_show_status IN (
+				'reported',
+				'disputed'
+			  )
+		`)).
+		WithArgs(
+			"confirmed",
+			uint(99),
+			sqlmock.AnyArg(),
+			"Reviewed",
+			"confirmed",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			uint(10),
+		).
+		WillReturnError(expected)
+
+	err := repo.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"confirmed",
+		"Reviewed",
+	)
+
+	if !errors.Is(err, expected) {
+		t.Fatalf("expected %v, got %v", expected, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_CountConfirmedNoShows_Success(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	since := time.Now().AddDate(0, -3, 0)
+
+	mock.
+		ExpectQuery(regexp.QuoteMeta(`
+			SELECT COUNT(*)
+			FROM bookings
+			WHERE cleaner_id = $1
+			  AND no_show_status = 'confirmed'
+			  AND no_show_reviewed_at IS NOT NULL
+			  AND no_show_reviewed_at >= $2
+		`)).
+		WithArgs(uint(30), since).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"count"}).
+				AddRow(2),
+		)
+
+	count, err := repo.CountConfirmedNoShows(
+		context.Background(),
+		30,
+		since,
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if count != 2 {
+		t.Fatalf("expected count 2, got %d", count)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_CountConfirmedNoShows_DatabaseError(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	since := time.Now().AddDate(0, -6, 0)
+	expected := errors.New("database error")
+
+	mock.
+		ExpectQuery(regexp.QuoteMeta(`
+			SELECT COUNT(*)
+			FROM bookings
+			WHERE cleaner_id = $1
+			  AND no_show_status = 'confirmed'
+			  AND no_show_reviewed_at IS NOT NULL
+			  AND no_show_reviewed_at >= $2
+		`)).
+		WithArgs(uint(30), since).
+		WillReturnError(expected)
+
+	count, err := repo.CountConfirmedNoShows(
+		context.Background(),
+		30,
+		since,
+	)
+
+	if count != 0 {
+		t.Fatalf("expected count 0, got %d", count)
+	}
+
+	if !errors.Is(err, expected) {
+		t.Fatalf("expected %v, got %v", expected, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_CountConfirmedNoShows_InvalidInput(t *testing.T) {
+	repo, mock, _ := newRepositoryMock(t)
+
+	count, err := repo.CountConfirmedNoShows(
+		context.Background(),
+		0,
+		time.Now(),
+	)
+
+	if count != 0 {
+		t.Fatalf("expected count 0, got %d", count)
+	}
+
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

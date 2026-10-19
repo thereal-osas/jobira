@@ -18,6 +18,7 @@ type UpdatePlanRequest struct {
 	ApplicationLimit int    `json:"application_limit"`
 	JobPostLimit     int    `json:"job_post_limit"`
 	CleanerSeatLimit int    `json:"cleaner_seat_limit"`
+	StripePriceID    string `json:"stripe_price_id"`
 	IsActive         bool   `json:"is_active"`
 }
 

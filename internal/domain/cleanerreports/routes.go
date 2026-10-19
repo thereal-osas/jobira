@@ -8,8 +8,8 @@ import (
 
 func RegisterRoutes(
 	r chi.Router,
-	handler *Handler, 
-	authMiddleware func(http.Handler) http.Handler, 
+	handler *Handler,
+	authMiddleware func(http.Handler) http.Handler,
 ) {
 	r.Route("/cleaner-reports", func(r chi.Router) {
 		r.Use(authMiddleware)

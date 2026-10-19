@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
@@ -530,6 +531,110 @@ func TestHandler_GetByID_Success(t *testing.T) {
 
 	if application.ID != 1 {
 		t.Fatalf("expected application ID 1 got %d", application.ID)
+	}
+}
+
+func TestHandler_GetByID_ClientReturnsViewedAt(t *testing.T) {
+	viewedAt := time.Now().UTC()
+	getCalls := 0
+	markViewedCalls := 0
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Application{
+					ID:        id,
+					JobID:     10,
+					CleanerID: 20,
+					Status:    "pending",
+					ViewedAt:  nil,
+				}, nil
+			}
+
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+				ViewedAt:  &viewedAt,
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		MarkViewedFunc: func(ctx context.Context, id uint) error {
+			markViewedCalls++
+
+			if id != 1 {
+				t.Fatalf("expected application ID 1, got %d", id)
+			}
+
+			return nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo, nil, nil, nil, nil, nil),
+	)
+
+	req := newAuthenticatedRequest(
+		http.MethodGet,
+		"/applications/1",
+		nil,
+		50,
+		"client",
+	)
+	req = addRouteParam(req, "id", "1")
+
+	recorder := httptest.NewRecorder()
+
+	handler.GetByID(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	var application Application
+
+	if err := json.NewDecoder(recorder.Body).Decode(&application); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	if application.ID != 1 {
+		t.Fatalf("expected application ID 1, got %d", application.ID)
+	}
+
+	if application.ViewedAt == nil {
+		t.Fatal("expected viewed_at in response")
+	}
+
+	if !application.ViewedAt.Equal(viewedAt) {
+		t.Fatalf(
+			"expected viewed_at %v, got %v",
+			viewedAt,
+			*application.ViewedAt,
+		)
+	}
+
+	if markViewedCalls != 1 {
+		t.Fatalf(
+			"expected MarkViewed once, got %d calls",
+			markViewedCalls,
+		)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf(
+			"expected GetByID twice, got %d calls",
+			getCalls,
+		)
 	}
 }
 
@@ -1418,6 +1523,338 @@ func TestHandler_UpdateStatus_InternalServerError(t *testing.T) {
 	recorder := httptest.NewRecorder()
 
 	handler.UpdateStatus(recorder, req)
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusInternalServerError,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Withdraw_Success(t *testing.T) {
+	getCalls := 0
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Application{
+					ID:        id,
+					JobID:     10,
+					CleanerID: 20,
+					Status:    "pending",
+				}, nil
+			}
+
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "withdrawn",
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			if id != 1 {
+				t.Fatalf("expected application ID 1, got %d", id)
+			}
+
+			if status != "withdrawn" {
+				t.Fatalf("expected withdrawn status, got %q", status)
+			}
+
+			return nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo, nil, nil, nil, nil, nil),
+	)
+
+	req := newAuthenticatedRequest(
+		http.MethodPatch,
+		"/applications/1/withdraw",
+		nil,
+		20,
+		"cleaner",
+	)
+	req = addRouteParam(req, "id", "1")
+
+	recorder := httptest.NewRecorder()
+
+	handler.Withdraw(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	var application Application
+
+	if err := json.NewDecoder(recorder.Body).Decode(&application); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	if application.ID != 1 {
+		t.Fatalf("expected application ID 1, got %d", application.ID)
+	}
+
+	if application.Status != "withdrawn" {
+		t.Fatalf(
+			"expected withdrawn status, got %q",
+			application.Status,
+		)
+	}
+}
+
+func TestHandler_Withdraw_Unauthorized(t *testing.T) {
+	handler := NewHandler(
+		NewService(&MockRepository{}, nil, nil, nil, nil, nil),
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/applications/1/withdraw",
+		nil,
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.Withdraw(recorder, req)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusUnauthorized,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Withdraw_InvalidID(t *testing.T) {
+	handler := NewHandler(
+		NewService(&MockRepository{}, nil, nil, nil, nil, nil),
+	)
+
+	req := newAuthenticatedRequest(
+		http.MethodPatch,
+		"/applications/abc/withdraw",
+		nil,
+		20,
+		"cleaner",
+	)
+	req = addRouteParam(req, "id", "abc")
+
+	recorder := httptest.NewRecorder()
+
+	handler.Withdraw(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Withdraw_InvalidInput(t *testing.T) {
+	handler := NewHandler(
+		NewService(&MockRepository{}, nil, nil, nil, nil, nil),
+	)
+
+	req := newAuthenticatedRequest(
+		http.MethodPatch,
+		"/applications/0/withdraw",
+		nil,
+		20,
+		"cleaner",
+	)
+	req = addRouteParam(req, "id", "0")
+
+	recorder := httptest.NewRecorder()
+
+	handler.Withdraw(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Withdraw_NotFound(t *testing.T) {
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return nil, ErrApplicationNotFound
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo, nil, nil, nil, nil, nil),
+	)
+
+	req := newAuthenticatedRequest(
+		http.MethodPatch,
+		"/applications/1/withdraw",
+		nil,
+		20,
+		"cleaner",
+	)
+	req = addRouteParam(req, "id", "1")
+
+	recorder := httptest.NewRecorder()
+
+	handler.Withdraw(recorder, req)
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusNotFound,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Withdraw_Forbidden(t *testing.T) {
+	updateCalled := false
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+			}, nil
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo, nil, nil, nil, nil, nil),
+	)
+
+	req := newAuthenticatedRequest(
+		http.MethodPatch,
+		"/applications/1/withdraw",
+		nil,
+		999,
+		"cleaner",
+	)
+	req = addRouteParam(req, "id", "1")
+
+	recorder := httptest.NewRecorder()
+
+	handler.Withdraw(recorder, req)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusForbidden,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if updateCalled {
+		t.Fatal("another cleaner must not withdraw the application")
+	}
+}
+
+func TestHandler_Withdraw_Conflict(t *testing.T) {
+	updateCalled := false
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "accepted",
+			}, nil
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo, nil, nil, nil, nil, nil),
+	)
+
+	req := newAuthenticatedRequest(
+		http.MethodPatch,
+		"/applications/1/withdraw",
+		nil,
+		20,
+		"cleaner",
+	)
+	req = addRouteParam(req, "id", "1")
+
+	recorder := httptest.NewRecorder()
+
+	handler.Withdraw(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusConflict,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if updateCalled {
+		t.Fatal("accepted application must not be withdrawn")
+	}
+}
+
+func TestHandler_Withdraw_InternalServerError(t *testing.T) {
+	expectedError := errors.New("database unavailable")
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return nil, expectedError
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo, nil, nil, nil, nil, nil),
+	)
+
+	req := newAuthenticatedRequest(
+		http.MethodPatch,
+		"/applications/1/withdraw",
+		nil,
+		20,
+		"cleaner",
+	)
+	req = addRouteParam(req, "id", "1")
+
+	recorder := httptest.NewRecorder()
+
+	handler.Withdraw(recorder, req)
 
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf(

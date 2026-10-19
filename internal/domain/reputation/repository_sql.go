@@ -18,7 +18,7 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 func (r *SQLRepository) EnsureCleaner(ctx context.Context, cleanerID uint) error {
 	query := `
 		INSERT INTO cleaner_reputation (
-			cleaner_id, 
+			cleaner_id,
 			created_at,
 			updated_at
 		)
@@ -317,13 +317,169 @@ func (r *SQLRepository) GetByCleanerID(
 func (r *SQLRepository) UpdateBadge(ctx context.Context, cleanerID uint, badge string) error {
 	query := `
 		UPDATE cleaner_reputation
-		SET 
-			badge = $1, 
+		SET
+			badge = $1,
 			updated_at = $2
-		WHERE cleaner_id = $3	
+		WHERE cleaner_id = $3
 	`
 
 	_, err := r.db.ExecContext(ctx, query, badge, time.Now(), cleanerID)
 
 	return err
+}
+
+func (r *SQLRepository) ListLeaderboard(
+	ctx context.Context,
+	filters LeaderboardFilters,
+) ([]LeaderboardEntry, error) {
+	query := `
+		SELECT
+			cr.cleaner_id,
+			u.full_name,
+
+			COALESCE(cp.location, ''),
+			COALESCE(cp.country, ''),
+			COALESCE(cp.city, ''),
+			COALESCE(cp.region, ''),
+			COALESCE(cp.postcode_area, ''),
+
+			COALESCE(cp.is_verified, FALSE),
+			COALESCE(cp.verification_status, 'pending'),
+
+			c.id,
+			c.name,
+			cm.role,
+
+			cr.average_rating,
+			cr.total_reviews,
+			cr.completed_jobs,
+			cr.repeat_clients,
+			cr.would_hire_again_count,
+			cr.recommendation_percentage,
+
+			cr.total_bookings,
+			cr.cleaner_cancellations,
+
+			cr.eligible_response_messages,
+			cr.responded_messages,
+			cr.average_response_minutes,
+
+			cr.badge,
+			cr.created_at,
+			cr.updated_at
+
+		FROM cleaner_reputation cr
+
+		INNER JOIN users u
+			ON u.id = cr.cleaner_id
+
+		LEFT JOIN cleaner_profiles cp
+			ON cp.user_id = cr.cleaner_id
+
+		LEFT JOIN LATERAL (
+			SELECT
+				member.company_id,
+				member.role
+			FROM company_members member
+			WHERE member.user_id = cr.cleaner_id
+			AND member.status = 'active'
+			ORDER BY member.created_at DESC
+			LIMIT 1
+		) cm
+			ON TRUE
+
+		LEFT JOIN companies c
+			ON c.id = cm.company_id
+
+		WHERE (
+			$1 = ''
+			OR u.full_name ILIKE '%' || $1 || '%'
+			OR COALESCE(c.name, '') ILIKE '%' || $1 || '%'
+		)
+
+		AND (
+			$2 = ''
+			OR cp.location ILIKE '%' || $2 || '%'
+			OR cp.city ILIKE '%' || $2 || '%'
+			OR cp.region ILIKE '%' || $2 || '%'
+			OR cp.postcode_area ILIKE '%' || $2 || '%'
+		)
+
+		AND (
+			$3::boolean IS NULL
+			OR COALESCE(cp.is_verified, FALSE) = $3
+		)
+
+		ORDER BY cr.cleaner_id ASC
+	`
+
+	rows, err := r.db.QueryContext(
+		ctx,
+		query,
+		filters.Search,
+		filters.Location,
+		filters.Verified,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	entries := make(
+		[]LeaderboardEntry,
+		0,
+	)
+
+	for rows.Next() {
+		var entry LeaderboardEntry
+
+		if err := rows.Scan(
+			&entry.CleanerID,
+			&entry.FullName,
+
+			&entry.Location,
+			&entry.Country,
+			&entry.City,
+			&entry.Region,
+			&entry.PostcodeArea,
+
+			&entry.IsVerified,
+			&entry.VerificationStatus,
+
+			&entry.CompanyID,
+			&entry.CompanyName,
+			&entry.CompanyRole,
+
+			&entry.AverageRating,
+			&entry.TotalReviews,
+			&entry.CompletedJobs,
+			&entry.RepeatClients,
+			&entry.WouldHireAgainCount,
+			&entry.RecommendationPercentage,
+
+			&entry.TotalBookings,
+			&entry.CleanerCancellations,
+
+			&entry.EligibleResponseMessages,
+			&entry.RespondedMessages,
+			&entry.AverageResponseMinutes,
+
+			&entry.Badge,
+			&entry.CreatedAt,
+			&entry.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+
+		entries = append(
+			entries,
+			entry,
+		)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return entries, nil
 }

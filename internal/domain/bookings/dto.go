@@ -18,5 +18,18 @@ type CloseBookingRequest struct {
 	ClientWouldHireAgain      bool   `json:"client_would_hire_again"`
 	ClosureComment            string `json:"closure_comment"`
 	AddFavourites             bool   `json:"add_to_favourites"`
-	SetAsPreferred            bool   `json:"set_as_preffered"`
+	SetAsPreferred            bool   `json:"set_as_preferred"`
+}
+
+type ReportNoShowRequest struct {
+	Reason string `json:"reason"`
+}
+
+type RespondToNoShowRequest struct {
+	Response string `json:"response"`
+}
+
+type ReviewNoShowRequest struct {
+	Decision string `json:"decision"`
+	Note     string `json:"note"`
 }

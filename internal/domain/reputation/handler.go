@@ -44,6 +44,44 @@ func (h *Handler) GetByCleanerID(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, reputation)
 }
 
+func (h *Handler) ListLeaderboard(w http.ResponseWriter, r *http.Request) {
+	filters := LeaderboardFilters{
+		SortBy:    r.URL.Query().Get("sort_by"),
+		SortOrder: r.URL.Query().Get("sort_order"),
+	}
+
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		limit, err := strconv.Atoi(rawLimit)
+		if err != nil {
+			response.Error(w, http.StatusBadRequest, "invalid limit")
+			return
+		}
+
+		filters.Limit = limit
+	}
+
+	if rawOffset := r.URL.Query().Get("offset"); rawOffset != "" {
+		offset, err := strconv.Atoi(rawOffset)
+		if err != nil {
+			response.Error(w, http.StatusBadRequest, "invalid offset")
+			return
+		}
+
+		filters.Offset = offset
+	}
+
+	leaderboard, err := h.service.ListLeaderboard(
+		r.Context(),
+		filters,
+	)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, leaderboard)
+}
+
 func parseCleanerID(r *http.Request) (uint, error) {
 	rawID := chi.URLParam(r, "cleanerID")
 

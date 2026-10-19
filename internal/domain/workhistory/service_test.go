@@ -7,10 +7,25 @@ import (
 )
 
 type mockRepository struct {
+	listByUserIDFn         func(context.Context, uint) ([]WorkHistoryEntry, error)
 	listByCleanerIDFn      func(context.Context, uint) ([]WorkHistoryEntry, error)
 	listByClientIDFn       func(context.Context, uint) ([]WorkHistoryEntry, error)
 	getByBookingIDFn       func(context.Context, uint, uint) (*WorkHistoryDetail, error)
 	userCanAccessBookingFn func(context.Context, uint, uint) (bool, error)
+}
+
+func (m *mockRepository) ListByUserID(
+	ctx context.Context,
+	userID uint,
+) ([]WorkHistoryEntry, error) {
+	if m.listByUserIDFn != nil {
+		return m.listByUserIDFn(
+			ctx,
+			userID,
+		)
+	}
+
+	return []WorkHistoryEntry{}, nil
 }
 
 func (m *mockRepository) ListByCleanerID(
@@ -87,26 +102,94 @@ func TestNewService(t *testing.T) {
 	}
 }
 
-func TestService_ListMine_CleanerSuccess(
+func TestService_ListMine_UserSuccess(
 	t *testing.T,
 ) {
 	repo := &mockRepository{
-		listByCleanerIDFn: func(
+		listByUserIDFn: func(
 			ctx context.Context,
-			cleanerID uint,
+			userID uint,
 		) ([]WorkHistoryEntry, error) {
-			if cleanerID != 8 {
+			if userID != 10 {
 				t.Fatalf(
-					"expected cleaner id 8, got %d",
-					cleanerID,
+					"expected user id 10, got %d",
+					userID,
+				)
+			}
+
+			return []WorkHistoryEntry{
+				{
+					BookingID: 4,
+					ClientID:  9,
+					CleanerID: 10,
+					Status:    "cancelled",
+				},
+				{
+					BookingID: 13,
+					ClientID:  10,
+					CleanerID: 11,
+					Status:    "closed",
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repo)
+
+	history, err := service.ListMine(
+		context.Background(),
+		10,
+		"user",
+	)
+	if err != nil {
+		t.Fatalf(
+			"expected no error, got %v",
+			err,
+		)
+	}
+
+	if len(history) != 2 {
+		t.Fatalf(
+			"expected 2 history entries, got %d",
+			len(history),
+		)
+	}
+
+	if history[0].CleanerID != 10 {
+		t.Fatalf(
+			"expected first entry to contain cleaner id 10, got %d",
+			history[0].CleanerID,
+		)
+	}
+
+	if history[1].ClientID != 10 {
+		t.Fatalf(
+			"expected second entry to contain client id 10, got %d",
+			history[1].ClientID,
+		)
+	}
+}
+
+func TestService_ListMine_CleanerRoleBackwardsCompatible(
+	t *testing.T,
+) {
+	repo := &mockRepository{
+		listByUserIDFn: func(
+			ctx context.Context,
+			userID uint,
+		) ([]WorkHistoryEntry, error) {
+			if userID != 8 {
+				t.Fatalf(
+					"expected user id 8, got %d",
+					userID,
 				)
 			}
 
 			return []WorkHistoryEntry{
 				{
 					BookingID: 10,
-					CleanerID: 8,
 					ClientID:  5,
+					CleanerID: 8,
 					Status:    "completed",
 				},
 			}, nil
@@ -133,27 +216,20 @@ func TestService_ListMine_CleanerSuccess(
 			len(history),
 		)
 	}
-
-	if history[0].BookingID != 10 {
-		t.Fatalf(
-			"expected booking id 10, got %d",
-			history[0].BookingID,
-		)
-	}
 }
 
-func TestService_ListMine_ClientSuccess(
+func TestService_ListMine_ClientRoleBackwardsCompatible(
 	t *testing.T,
 ) {
 	repo := &mockRepository{
-		listByClientIDFn: func(
+		listByUserIDFn: func(
 			ctx context.Context,
-			clientID uint,
+			userID uint,
 		) ([]WorkHistoryEntry, error) {
-			if clientID != 5 {
+			if userID != 5 {
 				t.Fatalf(
-					"expected client id 5, got %d",
-					clientID,
+					"expected user id 5, got %d",
+					userID,
 				)
 			}
 
@@ -200,7 +276,7 @@ func TestService_ListMine_InvalidUserID(
 	_, err := service.ListMine(
 		context.Background(),
 		0,
-		"cleaner",
+		"user",
 	)
 
 	if !errors.Is(
@@ -224,7 +300,31 @@ func TestService_ListMine_ForbiddenRole(
 	_, err := service.ListMine(
 		context.Background(),
 		5,
-		"user",
+		"admin",
+	)
+
+	if !errors.Is(
+		err,
+		ErrForbidden,
+	) {
+		t.Fatalf(
+			"expected ErrForbidden, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_ListMine_UnknownRoleForbidden(
+	t *testing.T,
+) {
+	service := NewService(
+		&mockRepository{},
+	)
+
+	_, err := service.ListMine(
+		context.Background(),
+		5,
+		"unknown",
 	)
 
 	if !errors.Is(
@@ -246,7 +346,7 @@ func TestService_ListMine_RepositoryError(
 	)
 
 	repo := &mockRepository{
-		listByCleanerIDFn: func(
+		listByUserIDFn: func(
 			context.Context,
 			uint,
 		) ([]WorkHistoryEntry, error) {
@@ -259,7 +359,7 @@ func TestService_ListMine_RepositoryError(
 	_, err := service.ListMine(
 		context.Background(),
 		8,
-		"cleaner",
+		"user",
 	)
 
 	if !errors.Is(
@@ -269,6 +369,88 @@ func TestService_ListMine_RepositoryError(
 		t.Fatalf(
 			"expected repository error, got %v",
 			err,
+		)
+	}
+}
+
+func TestService_GetBookingHistory_UserSuccess(
+	t *testing.T,
+) {
+	accessChecked := false
+
+	repo := &mockRepository{
+		userCanAccessBookingFn: func(
+			ctx context.Context,
+			bookingID uint,
+			userID uint,
+		) (bool, error) {
+			accessChecked = true
+
+			if bookingID != 13 {
+				t.Fatalf(
+					"expected booking id 13, got %d",
+					bookingID,
+				)
+			}
+
+			if userID != 10 {
+				t.Fatalf(
+					"expected user id 10, got %d",
+					userID,
+				)
+			}
+
+			return true, nil
+		},
+
+		getByBookingIDFn: func(
+			ctx context.Context,
+			bookingID uint,
+			userID uint,
+		) (*WorkHistoryDetail, error) {
+			if userID != 10 {
+				t.Fatalf(
+					"expected user id 10, got %d",
+					userID,
+				)
+			}
+
+			return &WorkHistoryDetail{
+				WorkHistoryEntry: WorkHistoryEntry{
+					BookingID: bookingID,
+					ClientID:  10,
+					CleanerID: 11,
+					Status:    "closed",
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repo)
+
+	history, err := service.GetBookingHistory(
+		context.Background(),
+		13,
+		10,
+		"user",
+	)
+	if err != nil {
+		t.Fatalf(
+			"expected no error, got %v",
+			err,
+		)
+	}
+
+	if !accessChecked {
+		t.Fatal(
+			"expected booking ownership check for user",
+		)
+	}
+
+	if history.BookingID != 13 {
+		t.Fatalf(
+			"expected booking id 13, got %d",
+			history.BookingID,
 		)
 	}
 }
@@ -454,7 +636,7 @@ func TestService_GetBookingHistory_InvalidBookingID(
 		context.Background(),
 		0,
 		5,
-		"client",
+		"user",
 	)
 
 	if !errors.Is(
@@ -479,7 +661,7 @@ func TestService_GetBookingHistory_InvalidUserID(
 		context.Background(),
 		10,
 		0,
-		"client",
+		"user",
 	)
 
 	if !errors.Is(
@@ -504,7 +686,7 @@ func TestService_GetBookingHistory_ForbiddenRole(
 		context.Background(),
 		10,
 		5,
-		"user",
+		"unknown",
 	)
 
 	if !errors.Is(
@@ -537,7 +719,7 @@ func TestService_GetBookingHistory_NoAccess(
 		context.Background(),
 		10,
 		5,
-		"client",
+		"user",
 	)
 
 	if !errors.Is(
@@ -574,7 +756,7 @@ func TestService_GetBookingHistory_AccessCheckError(
 		context.Background(),
 		10,
 		5,
-		"client",
+		"user",
 	)
 
 	if !errors.Is(
@@ -615,7 +797,7 @@ func TestService_GetBookingHistory_NotFound(
 		context.Background(),
 		10,
 		5,
-		"client",
+		"user",
 	)
 
 	if !errors.Is(

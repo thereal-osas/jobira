@@ -3,6 +3,7 @@ package subscriptions
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"testing"
 	"time"
@@ -31,14 +32,65 @@ func planColumns() []string {
 		"id",
 		"name",
 		"role_type",
+		"plan_type",
 		"price_pence",
 		"billing_interval",
 		"application_limit",
 		"job_post_limit",
 		"cleaner_seat_limit",
+		"posting_included",
+		"analytics_enabled",
+		"team_management",
+		"recruitment_tools",
+		"domestic_only",
+		"job_pulse_enabled",
+		"rebooking_enabled",
+		"my_cleaners_enabled",
+		"company_profile",
+		"shared_team_profile",
+		"applicant_management",
+		"included_permanent_seats",
+		"extra_permanent_seat_price_pence",
 		"is_active",
 		"created_at",
 		"updated_at",
+	}
+}
+
+func planRow(
+	id uint,
+	name string,
+	roleType string,
+	planType string,
+	pricePence int,
+	billingInterval string,
+) []driver.Value {
+	return []driver.Value{
+		id,
+		name,
+		roleType,
+		planType,
+		pricePence,
+		billingInterval,
+		999999, // application_limit
+		999999, // job_post_limit
+		1,      // cleaner_seat_limit
+		true,   // posting_included
+		true,   // analytics_enabled
+		false,  // team_management
+		false,  // recruitment_tools
+		false,  // domestic_only
+		true,   // job_pulse_enabled
+		true,   // rebooking_enabled
+		false,  // my_cleaners_enabled
+		false,  // company_profile
+		false,  // shared_team_profile
+		false,  // applicant_management
+		1,      // included_permanent_seats
+		0,      // extra_permanent_seat_price_pence
+		true,   // is_active
+		time.Now(),
+		time.Now(),
 	}
 }
 
@@ -83,8 +135,6 @@ func TestSQLRepository_ListPlans_Success(
 	repository, mock :=
 		newSubscriptionRepositoryTest(t)
 
-	now := time.Now()
-
 	mock.ExpectQuery(
 		`(?s)SELECT.*FROM subscription_plans.*WHERE is_active = true.*ORDER BY price_pence ASC`,
 	).
@@ -93,30 +143,24 @@ func TestSQLRepository_ListPlans_Success(
 				planColumns(),
 			).
 				AddRow(
-					1,
-					"Launch",
-					"cleaner",
-					1500,
-					"monthly",
-					5,
-					0,
-					1,
-					true,
-					now,
-					now,
+					planRow(
+						11,
+						"Solo Monthly",
+						"cleaner",
+						"solo",
+						1799,
+						"monthly",
+					)...,
 				).
 				AddRow(
-					2,
-					"Standard",
-					"cleaner",
-					1799,
-					"monthly",
-					100,
-					0,
-					1,
-					true,
-					now,
-					now,
+					planRow(
+						12,
+						"Solo Annual",
+						"cleaner",
+						"solo",
+						17990,
+						"annual",
+					)...,
 				),
 		)
 
@@ -135,6 +179,19 @@ func TestSQLRepository_ListPlans_Success(
 		t.Fatalf(
 			"expected 2 plans got %d",
 			len(plans),
+		)
+	}
+
+	if plans[0].PlanType != "solo" {
+		t.Fatalf(
+			"expected plan type solo got %s",
+			plans[0].PlanType,
+		)
+	}
+
+	if !plans[0].PostingIncluded {
+		t.Fatal(
+			"expected posting to be included",
 		)
 	}
 }
@@ -170,7 +227,17 @@ func TestSQLRepository_ListPlans_ScanError(
 	repository, mock :=
 		newSubscriptionRepositoryTest(t)
 
-	now := time.Now()
+	row := planRow(
+		1,
+		"Solo Monthly",
+		"cleaner",
+		"solo",
+		1799,
+		"monthly",
+	)
+
+	// Force ID scan failure.
+	row[0] = "bad-id"
 
 	mock.ExpectQuery(
 		`(?s)SELECT.*FROM subscription_plans`,
@@ -178,19 +245,7 @@ func TestSQLRepository_ListPlans_ScanError(
 		WillReturnRows(
 			sqlmock.NewRows(
 				planColumns(),
-			).AddRow(
-				"bad-id",
-				"Launch",
-				"cleaner",
-				1500,
-				"monthly",
-				5,
-				0,
-				1,
-				true,
-				now,
-				now,
-			),
+			).AddRow(row...),
 		)
 
 	_, err := repository.ListPlans(
@@ -208,24 +263,20 @@ func TestSQLRepository_ListPlans_RowsError(
 	repository, mock :=
 		newSubscriptionRepositoryTest(t)
 
-	now := time.Now()
 	rowsErr := errors.New("rows failed")
 
 	rows := sqlmock.NewRows(
 		planColumns(),
 	).
 		AddRow(
-			1,
-			"Launch",
-			"cleaner",
-			1500,
-			"monthly",
-			5,
-			0,
-			1,
-			true,
-			now,
-			now,
+			planRow(
+				11,
+				"Solo Monthly",
+				"cleaner",
+				"solo",
+				1799,
+				"monthly",
+			)...,
 		).
 		RowError(0, rowsErr)
 
@@ -252,33 +303,28 @@ func TestSQLRepository_GetPlanByID_Success(
 	repository, mock :=
 		newSubscriptionRepositoryTest(t)
 
-	now := time.Now()
-
 	mock.ExpectQuery(
 		`(?s)SELECT.*FROM subscription_plans.*WHERE id = \$1`,
 	).
-		WithArgs(uint(2)).
+		WithArgs(uint(11)).
 		WillReturnRows(
 			sqlmock.NewRows(
 				planColumns(),
 			).AddRow(
-				2,
-				"Standard",
-				"cleaner",
-				1799,
-				"monthly",
-				100,
-				0,
-				1,
-				true,
-				now,
-				now,
+				planRow(
+					11,
+					"Solo Monthly",
+					"cleaner",
+					"solo",
+					1799,
+					"monthly",
+				)...,
 			),
 		)
 
 	plan, err := repository.GetPlanByID(
 		context.Background(),
-		2,
+		11,
 	)
 
 	if err != nil {
@@ -288,10 +334,36 @@ func TestSQLRepository_GetPlanByID_Success(
 		)
 	}
 
-	if plan.ID != 2 {
+	if plan.ID != 11 {
 		t.Fatalf(
-			"expected ID 2 got %d",
+			"expected ID 11 got %d",
 			plan.ID,
+		)
+	}
+
+	if plan.PlanType != "solo" {
+		t.Fatalf(
+			"expected plan type solo got %s",
+			plan.PlanType,
+		)
+	}
+
+	if plan.PricePence != 1799 {
+		t.Fatalf(
+			"expected price 1799 got %d",
+			plan.PricePence,
+		)
+	}
+
+	if !plan.PostingIncluded {
+		t.Fatal(
+			"expected posting to be included",
+		)
+	}
+
+	if !plan.AnalyticsEnabled {
+		t.Fatal(
+			"expected analytics to be enabled",
 		)
 	}
 }

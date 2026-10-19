@@ -26,15 +26,16 @@ import (
 	companyaccountsdomain "github.com/rodrigueghenda/jobira/internal/domain/companyaccounts"
 	emaildomain "github.com/rodrigueghenda/jobira/internal/domain/email"
 	favoritesdomain "github.com/rodrigueghenda/jobira/internal/domain/favorites"
+	"github.com/rodrigueghenda/jobira/internal/domain/geolocation"
 	"github.com/rodrigueghenda/jobira/internal/domain/health"
 	jobalertsdomain "github.com/rodrigueghenda/jobira/internal/domain/jobalerts"
 	jobinvitationsdomain "github.com/rodrigueghenda/jobira/internal/domain/jobinvitations"
 	jobpulsedomain "github.com/rodrigueghenda/jobira/internal/domain/jobpulse"
-	workhistorydomain "github.com/rodrigueghenda/jobira/internal/domain/workhistory"
 	"github.com/rodrigueghenda/jobira/internal/domain/jobs"
 	matchscoredomain "github.com/rodrigueghenda/jobira/internal/domain/matchscore"
 	messagesdomain "github.com/rodrigueghenda/jobira/internal/domain/messages"
 	notificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/notifications"
+	paygdomain "github.com/rodrigueghenda/jobira/internal/domain/payg"
 	preferredcleanersdomain "github.com/rodrigueghenda/jobira/internal/domain/preferredcleaners"
 	profilemediadomain "github.com/rodrigueghenda/jobira/internal/domain/profilemedia"
 	profilesdomain "github.com/rodrigueghenda/jobira/internal/domain/profiles"
@@ -51,6 +52,7 @@ import (
 	topofferdomain "github.com/rodrigueghenda/jobira/internal/domain/topoffer"
 	userdomain "github.com/rodrigueghenda/jobira/internal/domain/users"
 	verificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/verifications"
+	workhistorydomain "github.com/rodrigueghenda/jobira/internal/domain/workhistory"
 	workproofdomain "github.com/rodrigueghenda/jobira/internal/domain/workproof"
 	jwtsecurity "github.com/rodrigueghenda/jobira/internal/security/jwt"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/middleware"
@@ -65,8 +67,19 @@ func (a *App) registerRoutes() {
 	health.RegisterRoutes(a.R, health.NewHandler())
 
 	jwtIssuer := jwtsecurity.NewIssuer(a.Cfg.JWTSecret)
-	authMiddleware := middleware.Auth(jwtIssuer)
+
+	userRepo := userdomain.NewSQLRepository(a.DB)
+	userService := userdomain.NewService(userRepo)
+
+	authMiddleware := middleware.Auth(
+		jwtIssuer,
+		userService,
+	)
 	blockChecker := blockedcleanersdomain.NewChecker(a.DB)
+
+	reputationRepo := reputationdomain.NewSQLRepository(a.DB)
+	reputationService := reputationdomain.NewService(reputationRepo)
+
 	adminOnlyMiddleware := middleware.RequireRole("admin")
 
 	var emailSender emaildomain.Sender
@@ -95,14 +108,8 @@ func (a *App) registerRoutes() {
 	authHandler := auth.NewHandler(authService)
 	auth.RegisterRoutes(a.R, authHandler)
 
-	userRepo := userdomain.NewSQLRepository(a.DB)
-	userService := userdomain.NewService(userRepo)
 	userHandler := userdomain.NewHandler(userService)
 	userdomain.RegisterRoutes(a.R, userHandler, authMiddleware)
-
-	adminService := admin.NewService()
-	adminHandler := admin.NewHandler(adminService)
-	admin.RegisterRoutes(a.R, adminHandler, authMiddleware, adminOnlyMiddleware)
 
 	usageRepo := usagedomain.NewSQLRepository(a.DB)
 	usageService := usagedomain.NewService(usageRepo)
@@ -112,10 +119,37 @@ func (a *App) registerRoutes() {
 	subscriptionaccessHandler := subscriptionaccessdomain.NewHandler(subscriptionaccessService)
 	subscriptionaccessdomain.RegisterRoutes(a.R, subscriptionaccessHandler, authMiddleware)
 
+	companyAccountRepo := companyaccountsdomain.NewSQLRepository(a.DB)
+	companyAccountService := companyaccountsdomain.NewService(companyAccountRepo)
+
 	jobRepo := jobs.NewSQLRepository(a.DB)
-	jobService := jobs.NewService(jobRepo, usageService, subscriptionaccessService)
+	jobService := jobs.NewService(
+		jobRepo,
+		usageService,
+		subscriptionaccessService,
+		companyAccountService)
+	jobService.SetGeoResolver(geolocation.NewPostcodesIOResolver(nil))
 	jobHandler := jobs.NewHandler(jobService)
 	jobs.RegisterRoutes(a.R, jobHandler, authMiddleware)
+
+	paygRepo := paygdomain.NewSQLRepository(a.DB)
+
+	paygService := paygdomain.NewStripeService(
+		paygRepo,
+		paygdomain.StripeConfig{
+			SecretKey:  a.Cfg.StripeSecretKey,
+			SuccessURL: a.Cfg.StripeSuccessURL,
+			CancelURL:  a.Cfg.StripeCancelURL,
+		},
+		jobService,
+	)
+
+	paygHandler := paygdomain.NewHandler(paygService)
+	paygdomain.RegisterRoutes(
+		a.R,
+		paygHandler,
+		authMiddleware,
+	)
 
 	jobPulseRepo := jobpulsedomain.NewSQLRepository(
 		a.DB,
@@ -143,7 +177,11 @@ func (a *App) registerRoutes() {
 
 	profilesRepo := profilesdomain.NewSQLRepository(a.DB)
 	profilesService := profilesdomain.NewService(profilesRepo)
+	postcodeResolver := geolocation.NewPostcodesIOResolver(nil)
 
+	profilesService.SetLocationResolver(postcodeResolver)
+
+	profilesService.SetReputationChecker(reputationService)
 	profilesService.SetPortfolioCounter(
 		profileMediaRepo,
 	)
@@ -277,6 +315,7 @@ func (a *App) registerRoutes() {
 
 	preferredcleanersRepo := preferredcleanersdomain.NewSQLRepository(a.DB)
 	preferredCleanersService := preferredcleanersdomain.NewService(preferredcleanersRepo, blockChecker)
+	preferredCleanersService.SetReputationChecker(reputationService)
 	preferredCleanersHandler := preferredcleanersdomain.NewHandler(preferredCleanersService)
 
 	preferredcleanersdomain.RegisterRoutes(a.R, preferredCleanersHandler, authMiddleware)
@@ -298,8 +337,6 @@ func (a *App) registerRoutes() {
 	subscriptionHandler := subscriptionsdomain.NewHandler(subscriptionsService)
 	subscriptionsdomain.RegisterRoutes(a.R, subscriptionHandler, authMiddleware)
 
-	companyAccountRepo := companyaccountsdomain.NewSQLRepository(a.DB)
-	companyAccountService := companyaccountsdomain.NewService(companyAccountRepo)
 	companyAccountHandler := companyaccountsdomain.NewHandler(companyAccountService)
 	companyaccountsdomain.RegisterRoutes(a.R, companyAccountHandler, authMiddleware)
 
@@ -323,6 +360,8 @@ func (a *App) registerRoutes() {
 		bookingTimelineService,
 		notificationsService,
 	)
+
+	a.bookingsService = bookingsService
 
 	bookingsService.SetAvailabilityChecker(availabilityService)
 
@@ -386,6 +425,8 @@ func (a *App) registerRoutes() {
 			CancelURL:       a.Cfg.StripeCancelURL,
 			PortalReturnURL: a.Cfg.StripePortalReturnURL,
 		},
+		paygService,
+		jobService,
 	)
 	billingHandler := billingdomain.NewHandler(billingService)
 	billingdomain.RegisterRoutes(a.R, billingHandler, authMiddleware)
@@ -443,11 +484,19 @@ func (a *App) registerRoutes() {
 		authMiddleware,
 	)
 
-	reputationRepo := reputationdomain.NewSQLRepository(a.DB)
-	reputationService := reputationdomain.NewService(reputationRepo)
 	reputationHandler := reputationdomain.NewHandler(reputationService)
 
 	reputationdomain.RegisterRoutes(a.R, reputationHandler)
+
+	adminService := admin.NewService(reputationService, userService, jobService)
+	adminHandler := admin.NewHandler(adminService)
+
+	admin.RegisterRoutes(
+		a.R,
+		adminHandler,
+		authMiddleware,
+		adminOnlyMiddleware,
+	)
 
 	cleanerProgressionRepo := cleanerprogressiondomain.NewSQLRepository(a.DB)
 
@@ -492,19 +541,19 @@ func (a *App) registerRoutes() {
 
 	workHistoryRepo := workhistorydomain.NewSQLRepository(a.DB)
 
-workHistoryService := workhistorydomain.NewService(
-	workHistoryRepo,
-)
+	workHistoryService := workhistorydomain.NewService(
+		workHistoryRepo,
+	)
 
-workHistoryHandler := workhistorydomain.NewHandler(
-	workHistoryService,
-)
+	workHistoryHandler := workhistorydomain.NewHandler(
+		workHistoryService,
+	)
 
-workhistorydomain.RegisterRoutes(
-	a.R,
-	workHistoryHandler,
-	authMiddleware,
-)
+	workhistorydomain.RegisterRoutes(
+		a.R,
+		workHistoryHandler,
+		authMiddleware,
+	)
 
 }
 

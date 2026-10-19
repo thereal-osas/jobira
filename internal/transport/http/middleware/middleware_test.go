@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,27 @@ import (
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	jwtsecurity "github.com/rodrigueghenda/jobira/internal/security/jwt"
 )
+
+type mockAccountStatusChecker struct {
+	isActiveFn func(
+		ctx context.Context,
+		userID uint,
+	) (bool, error)
+}
+
+func (m *mockAccountStatusChecker) IsActive(
+	ctx context.Context,
+	userID uint,
+) (bool, error) {
+	if m.isActiveFn != nil {
+		return m.isActiveFn(
+			ctx,
+			userID,
+		)
+	}
+
+	return true, nil
+}
 
 func TestAuth_Success(t *testing.T) {
 	issuer := jwtsecurity.NewIssuer("test-secret")
@@ -78,7 +100,10 @@ func TestAuth_Success(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 
-	Auth(issuer)(next).ServeHTTP(rec, req)
+	Auth(
+		issuer,
+		&mockAccountStatusChecker{},
+	)(next).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf(
@@ -113,7 +138,10 @@ func TestAuth_MissingAuthorizationHeader(
 
 	rec := httptest.NewRecorder()
 
-	Auth(issuer)(next).ServeHTTP(rec, req)
+	Auth(
+		issuer,
+		&mockAccountStatusChecker{},
+	)(next).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf(
@@ -152,7 +180,10 @@ func TestAuth_InvalidAuthorizationHeader(
 
 			rec := httptest.NewRecorder()
 
-			Auth(issuer)(
+			Auth(
+				issuer,
+				&mockAccountStatusChecker{},
+			)(
 				http.HandlerFunc(
 					func(
 						http.ResponseWriter,
@@ -190,7 +221,10 @@ func TestAuth_InvalidToken(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 
-	Auth(issuer)(
+	Auth(
+		issuer,
+		&mockAccountStatusChecker{},
+	)(
 		http.HandlerFunc(
 			func(
 				http.ResponseWriter,
@@ -239,7 +273,10 @@ func TestAuth_WrongSecret(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 
-	Auth(parsingIssuer)(
+	Auth(
+		parsingIssuer,
+		&mockAccountStatusChecker{},
+	)(
 		http.HandlerFunc(
 			func(
 				http.ResponseWriter,
@@ -254,6 +291,271 @@ func TestAuth_WrongSecret(t *testing.T) {
 		t.Fatalf(
 			"expected 401, got %d",
 			rec.Code,
+		)
+	}
+}
+
+func TestAuth_SuspendedAccount(t *testing.T) {
+	issuer := jwtsecurity.NewIssuer("test-secret")
+
+	token, err := issuer.Generate(
+		42,
+		"user@example.com",
+		"cleaner",
+	)
+	if err != nil {
+		t.Fatalf("generate token: %v", err)
+	}
+
+	checker := &mockAccountStatusChecker{
+		isActiveFn: func(
+			ctx context.Context,
+			userID uint,
+		) (bool, error) {
+			if userID != 42 {
+				t.Fatalf(
+					"expected user ID 42, got %d",
+					userID,
+				)
+			}
+
+			return false, nil
+		},
+	}
+
+	nextCalled := false
+
+	next := http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			nextCalled = true
+		},
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/protected",
+		nil,
+	)
+	req.Header.Set(
+		"Authorization",
+		"Bearer "+token,
+	)
+
+	rec := httptest.NewRecorder()
+
+	Auth(
+		issuer,
+		checker,
+	)(next).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected 403, got %d: %s",
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+
+	if nextCalled {
+		t.Fatal(
+			"next handler must not run for suspended account",
+		)
+	}
+}
+
+func TestAuth_AccountStatusCheckError(t *testing.T) {
+	issuer := jwtsecurity.NewIssuer("test-secret")
+
+	token, err := issuer.Generate(
+		42,
+		"user@example.com",
+		"cleaner",
+	)
+	if err != nil {
+		t.Fatalf("generate token: %v", err)
+	}
+
+	checker := &mockAccountStatusChecker{
+		isActiveFn: func(
+			ctx context.Context,
+			userID uint,
+		) (bool, error) {
+			return false, errors.New(
+				"database unavailable",
+			)
+		},
+	}
+
+	nextCalled := false
+
+	next := http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			nextCalled = true
+		},
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/protected",
+		nil,
+	)
+	req.Header.Set(
+		"Authorization",
+		"Bearer "+token,
+	)
+
+	rec := httptest.NewRecorder()
+
+	Auth(
+		issuer,
+		checker,
+	)(next).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected 401, got %d: %s",
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+
+	if nextCalled {
+		t.Fatal(
+			"next handler must not run when account status check fails",
+		)
+	}
+}
+
+func TestAuth_ActiveAccountStatusChecked(t *testing.T) {
+	issuer := jwtsecurity.NewIssuer("test-secret")
+
+	token, err := issuer.Generate(
+		42,
+		"user@example.com",
+		"cleaner",
+	)
+	if err != nil {
+		t.Fatalf("generate token: %v", err)
+	}
+
+	checkCalled := false
+
+	checker := &mockAccountStatusChecker{
+		isActiveFn: func(
+			ctx context.Context,
+			userID uint,
+		) (bool, error) {
+			checkCalled = true
+
+			if userID != 42 {
+				t.Fatalf(
+					"expected user ID 42, got %d",
+					userID,
+				)
+			}
+
+			return true, nil
+		},
+	}
+
+	nextCalled := false
+
+	next := http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			nextCalled = true
+			w.WriteHeader(http.StatusOK)
+		},
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/protected",
+		nil,
+	)
+	req.Header.Set(
+		"Authorization",
+		"Bearer "+token,
+	)
+
+	rec := httptest.NewRecorder()
+
+	Auth(
+		issuer,
+		checker,
+	)(next).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf(
+			"expected 200, got %d: %s",
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+
+	if !checkCalled {
+		t.Fatal(
+			"expected account status checker to be called",
+		)
+	}
+
+	if !nextCalled {
+		t.Fatal("expected next handler")
+	}
+}
+
+func TestAuth_InvalidToken_DoesNotCheckAccountStatus(
+	t *testing.T,
+) {
+	issuer := jwtsecurity.NewIssuer("test-secret")
+
+	checkCalled := false
+
+	checker := &mockAccountStatusChecker{
+		isActiveFn: func(
+			ctx context.Context,
+			userID uint,
+		) (bool, error) {
+			checkCalled = true
+			return true, nil
+		},
+	}
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/protected",
+		nil,
+	)
+	req.Header.Set(
+		"Authorization",
+		"Bearer invalid-token",
+	)
+
+	rec := httptest.NewRecorder()
+
+	Auth(
+		issuer,
+		checker,
+	)(
+		http.HandlerFunc(
+			func(
+				http.ResponseWriter,
+				*http.Request,
+			) {
+				t.Fatal("next should not run")
+			},
+		),
+	).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected 401, got %d",
+			rec.Code,
+		)
+	}
+
+	if checkCalled {
+		t.Fatal(
+			"account status checker must not run for invalid token",
 		)
 	}
 }

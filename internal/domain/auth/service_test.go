@@ -143,11 +143,12 @@ func TestLogin_Success(t *testing.T) {
 	repo := &MockRepository{
 		GetUserByEmailFunc: func(ctx context.Context, email string) (*User, error) {
 			return &User{
-				ID:           1,
-				FullName:     "John",
-				Email:        "john@test.com",
-				PasswordHash: hash,
-				Role:         "user",
+				ID:            1,
+				FullName:      "John",
+				Email:         "john@test.com",
+				PasswordHash:  hash,
+				Role:          "user",
+				AccountStatus: "active",
 			}, nil
 		},
 	}
@@ -231,11 +232,12 @@ func TestLogin_InvalidCredentials(t *testing.T) {
 	repo := &MockRepository{
 		GetUserByEmailFunc: func(ctx context.Context, email string) (*User, error) {
 			return &User{
-				ID:           1,
-				FullName:     "John",
-				Email:        "john@test.com",
-				PasswordHash: hash,
-				Role:         "user",
+				ID:            1,
+				FullName:      "John",
+				Email:         "john@test.com",
+				PasswordHash:  hash,
+				Role:          "user",
+				AccountStatus: "active",
 			}, nil
 		},
 	}
@@ -304,5 +306,107 @@ func TestRegister_NormalizesInput(t *testing.T) {
 
 	if resp.User.Email != "john@test.com" {
 		t.Fatalf("expected normalized response email, got %q", resp.User.Email)
+	}
+}
+
+func TestLogin_SuspendedAccount(t *testing.T) {
+	hash, err := password.Hash("password123")
+	if err != nil {
+		t.Fatalf("failed to hash password: %v", err)
+	}
+
+	repo := &MockRepository{
+		GetUserByEmailFunc: func(
+			ctx context.Context,
+			email string,
+		) (*User, error) {
+			return &User{
+				ID:            16,
+				FullName:      "Suspended User",
+				Email:         "suspended@test.com",
+				PasswordHash:  hash,
+				Role:          "user",
+				AccountStatus: "suspended",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		jwtsecurity.NewIssuer("secret"),
+	)
+
+	resp, err := service.Login(
+		context.Background(),
+		LoginRequest{
+			Email:    "suspended@test.com",
+			Password: "password123",
+		},
+	)
+
+	if !errors.Is(err, ErrAccountSuspended) {
+		t.Fatalf(
+			"expected ErrAccountSuspended, got %v",
+			err,
+		)
+	}
+
+	if resp != nil {
+		t.Fatalf(
+			"expected nil response, got %+v",
+			resp,
+		)
+	}
+}
+
+func TestLogin_SuspendedAccount_WrongPasswordStillInvalidCredentials(
+	t *testing.T,
+) {
+	hash, err := password.Hash("correct-password")
+	if err != nil {
+		t.Fatalf("failed to hash password: %v", err)
+	}
+
+	repo := &MockRepository{
+		GetUserByEmailFunc: func(
+			ctx context.Context,
+			email string,
+		) (*User, error) {
+			return &User{
+				ID:            16,
+				FullName:      "Suspended User",
+				Email:         "suspended@test.com",
+				PasswordHash:  hash,
+				Role:          "user",
+				AccountStatus: "suspended",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		jwtsecurity.NewIssuer("secret"),
+	)
+
+	resp, err := service.Login(
+		context.Background(),
+		LoginRequest{
+			Email:    "suspended@test.com",
+			Password: "wrong-password",
+		},
+	)
+
+	if !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf(
+			"expected ErrInvalidCredentials, got %v",
+			err,
+		)
+	}
+
+	if resp != nil {
+		t.Fatalf(
+			"expected nil response, got %+v",
+			resp,
+		)
 	}
 }

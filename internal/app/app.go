@@ -7,13 +7,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rodrigueghenda/jobira/internal/config"
+	bookingsdomain "github.com/rodrigueghenda/jobira/internal/domain/bookings"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/middleware"
 )
 
 type App struct {
-	Cfg config.Config
-	DB  *sql.DB
-	R   *chi.Mux
+	Cfg             config.Config
+	DB              *sql.DB
+	R               *chi.Mux
+	bookingsService *bookingsdomain.Service
 }
 
 func New(cfg config.Config, db *sql.DB) (*App, error) {

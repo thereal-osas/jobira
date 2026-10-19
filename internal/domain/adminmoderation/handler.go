@@ -39,8 +39,6 @@ func (h *Handler) ListOpenReports(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, reports)
 }
 
-
-
 func (h *Handler) ListBlockCleaners(w http.ResponseWriter, r *http.Request) {
 	blocks, err := h.service.ListBlockCleaners(r.Context())
 	if err != nil {
@@ -71,9 +69,9 @@ func (h *Handler) UpdatedReportStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = h.service.UpdateReportStatus(
-		r.Context(), 
-		reportID, 
-		currentUser.UserID, 
+		r.Context(),
+		reportID,
+		currentUser.UserID,
 		req,
 	)
 
@@ -98,7 +96,7 @@ func (h *Handler) UpdatedReportStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusOK, map[string]string{
-		"message": "report status updated", 
+		"message": "report status updated",
 	})
 }
 

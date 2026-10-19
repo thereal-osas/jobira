@@ -56,6 +56,11 @@ func TestRegisterRoutes_AllProfileRoutesRegistered(
 			path:   "/profiles/me",
 		},
 		{
+			name:   "update availability",
+			method: http.MethodPatch,
+			path:   "/profiles/me/availability",
+		},
+		{
 			name:   "full history",
 			method: http.MethodGet,
 			path:   "/profiles/me/history",
@@ -176,6 +181,10 @@ func TestRegisterRoutes_AllRoutesUseAuthentication(
 		{
 			http.MethodPatch,
 			"/profiles/10/verification",
+		},
+		{
+			http.MethodPatch,
+			"/profiles/me/availability",
 		},
 	}
 

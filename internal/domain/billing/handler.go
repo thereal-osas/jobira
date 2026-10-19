@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
@@ -101,6 +102,7 @@ func (h *Handler) StripeWebhook(w http.ResponseWriter, r *http.Request) {
 	signatureHeader := r.Header.Get("Stripe-Signature")
 
 	if err := h.service.HandleWebhook(r.Context(), payload, signatureHeader); err != nil {
+		log.Printf("STRIPE WEBHOOK ERROR: %v", err)
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

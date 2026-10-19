@@ -46,6 +46,7 @@ func TestRegisterRoutes(t *testing.T) {
 		http.MethodGet + " /applications/jobs/{jobID}",
 		http.MethodGet + " /applications/mine",
 		http.MethodPatch + " /applications/{id}/status",
+		http.MethodPatch + " /applications/{id}/withdraw",
 		http.MethodPost + " /applications/jobs/{jobID}",
 	}
 

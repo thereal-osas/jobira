@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stripe/stripe-go/v84"
-	"github.com/stripe/stripe-go/v84/webhook"
+	"github.com/rodrigueghenda/jobira/internal/domain/jobs"
+	"github.com/rodrigueghenda/jobira/internal/domain/payg"
+	"github.com/stripe/stripe-go/v86"
+	"github.com/stripe/stripe-go/v86/webhook"
 )
 
 type MockRepository struct {
@@ -39,9 +41,25 @@ type MockRepository struct {
 	activatedStart  time.Time
 	activatedEnd    time.Time
 
-	updateStatusCalled bool
-	updatedCustomerID  string
-	updatedStatus      string
+	replaceCalled  bool
+	replacedUserID uint
+	replacedPlanID uint
+	replacedSubID  string
+	replacedStart  time.Time
+	replacedEnd    time.Time
+	replaceErr     error
+
+	updateStatusCalled    bool
+	updatedCustomerID     string
+	updatedStatus         string
+	updatedSubscriptionID string
+
+	updateCancellationCalled   bool
+	cancellationCustomerID     string
+	cancellationSubscriptionID string
+	cancellationStatus         string
+	cancellationAt             *time.Time
+	updateCancellationErr      error
 
 	updateRenewalCalled   bool
 	renewalCustomerID     string
@@ -53,6 +71,30 @@ type MockRepository struct {
 	markExpiredCalled    bool
 	markedExpiredSession string
 	markExpiredErr       error
+
+	checkoutSession             *CheckoutSessionRecord
+	checkoutSessionErr          error
+	getCheckoutSessionCalled    bool
+	getCheckoutByCustomerCalled bool
+
+	getPlanByPriceCalled bool
+	requestedPriceID     string
+	planByPrice          *BillingPlan
+	planByPriceErr       error
+
+	updatePlanCalled      bool
+	updatedPlanCustomerID string
+	updatedPlanSubID      string
+	updatedPlanID         uint
+	updatePlanErr         error
+
+	reconcileCalled         bool
+	reconcileCustomerID     string
+	reconcileSubscriptionID string
+	reconcileStatus         string
+	reconcileCancelAt       *time.Time
+	reconcilePlanID         uint
+	reconcileErr            error
 }
 
 type MockStripeSubscriptionRetriever struct {
@@ -69,6 +111,56 @@ func (m *MockRepository) MarkCheckoutSessionExpired(
 	m.markedExpiredSession = stripeSessionID
 
 	return m.markExpiredErr
+}
+
+func (m *MockRepository) GetCheckoutSessionBySubscriptionID(
+	ctx context.Context,
+	stripeSubscriptionID string,
+) (*CheckoutSessionRecord, error) {
+	m.getCheckoutSessionCalled = true
+
+	if m.checkoutSessionErr != nil {
+		return nil, m.checkoutSessionErr
+	}
+
+	return m.checkoutSession, nil
+}
+
+func (m *MockRepository) GetCheckoutSessionByStripeSessionID(
+	ctx context.Context,
+	stripeSessionID string,
+) (*CheckoutSessionRecord, error) {
+	m.getCheckoutSessionCalled = true
+
+	if m.checkoutSessionErr != nil {
+		return nil, m.checkoutSessionErr
+	}
+
+	if m.checkoutSession != nil {
+		return m.checkoutSession, nil
+	}
+
+	return &CheckoutSessionRecord{
+		UserID:               5,
+		PlanID:               2,
+		StripeSessionID:      stripeSessionID,
+		StripeCustomerID:     "cus_123",
+		StripeSubscriptionID: "sub_123",
+		Status:               "pending",
+	}, nil
+}
+
+func (m *MockRepository) GetCheckoutSessionByCustomerID(
+	ctx context.Context,
+	stripeCustomerID string,
+) (*CheckoutSessionRecord, error) {
+	m.getCheckoutByCustomerCalled = true
+
+	if m.checkoutSessionErr != nil {
+		return nil, m.checkoutSessionErr
+	}
+
+	return m.checkoutSession, nil
 }
 
 func (m *MockStripeSubscriptionRetriever) Get(
@@ -91,6 +183,52 @@ func (m *MockRepository) GetPlanByID(
 		return nil, m.planErr
 	}
 	return m.plan, nil
+}
+
+func (m *MockRepository) GetPlanByStripePriceID(
+	ctx context.Context,
+	stripePriceID string,
+) (*BillingPlan, error) {
+	m.getPlanByPriceCalled = true
+	m.requestedPriceID = stripePriceID
+
+	if m.planByPriceErr != nil {
+		return nil, m.planByPriceErr
+	}
+
+	return m.planByPrice, nil
+}
+
+func (m *MockRepository) UpdateUserSubscriptionPlanByStripeIDs(
+	ctx context.Context,
+	stripeCustomerID string,
+	stripeSubscriptionID string,
+	planID uint,
+) error {
+	m.updatePlanCalled = true
+	m.updatedPlanCustomerID = stripeCustomerID
+	m.updatedPlanSubID = stripeSubscriptionID
+	m.updatedPlanID = planID
+
+	return m.updatePlanErr
+}
+
+func (m *MockRepository) ReconcileUserSubscriptionByStripeIDs(
+	ctx context.Context,
+	stripeCustomerID string,
+	stripeSubscriptionID string,
+	status string,
+	cancelAt *time.Time,
+	planID uint,
+) error {
+	m.reconcileCalled = true
+	m.reconcileCustomerID = stripeCustomerID
+	m.reconcileSubscriptionID = stripeSubscriptionID
+	m.reconcileStatus = status
+	m.reconcileCancelAt = cancelAt
+	m.reconcilePlanID = planID
+
+	return m.reconcileErr
 }
 
 func (m *MockRepository) GetUserEmail(
@@ -165,6 +303,24 @@ func (m *MockRepository) ActivateUserSubscription(
 	return m.activateErr
 }
 
+func (m *MockRepository) ReplaceUserSubscriptionFromCheckout(
+	ctx context.Context,
+	userID uint,
+	planID uint,
+	stripeSubscriptionID string,
+	periodStart time.Time,
+	periodEnd time.Time,
+) error {
+	m.replaceCalled = true
+	m.replacedUserID = userID
+	m.replacedPlanID = planID
+	m.replacedSubID = stripeSubscriptionID
+	m.replacedStart = periodStart
+	m.replacedEnd = periodEnd
+
+	return m.replaceErr
+}
+
 func (m *MockRepository) UpdateUserSubscriptionStatusByCustomer(
 	ctx context.Context,
 	stripeCustomerID string,
@@ -210,12 +366,230 @@ func (m *MockRepository) IncrementPromoUse(
 	return m.incrementErr
 }
 
+type mockPaygRepository struct {
+	payment *payg.PostingPayment
+
+	getByCheckoutSessionIDFunc func(
+		ctx context.Context,
+		sessionID string,
+	) (*payg.PostingPayment, error)
+
+	setStripePaymentIntentFunc func(
+		ctx context.Context,
+		paymentID uint,
+		paymentIntentID string,
+	) error
+
+	updateStatusFunc func(
+		ctx context.Context,
+		paymentID uint,
+		status string,
+	) error
+}
+
+func (m *mockPaygRepository) Create(
+	ctx context.Context,
+	payment *payg.PostingPayment,
+) error {
+	return nil
+}
+
+func (m *mockPaygRepository) GetByID(
+	ctx context.Context,
+	id uint,
+) (*payg.PostingPayment, error) {
+	return m.payment, nil
+}
+
+func (m *mockPaygRepository) GetByJobID(
+	ctx context.Context,
+	jobID uint,
+) (*payg.PostingPayment, error) {
+	return m.payment, nil
+}
+
+func (m *mockPaygRepository) GetByCheckoutSessionID(
+	ctx context.Context,
+	sessionID string,
+) (*payg.PostingPayment, error) {
+	if m.getByCheckoutSessionIDFunc != nil {
+		return m.getByCheckoutSessionIDFunc(ctx, sessionID)
+	}
+
+	return m.payment, nil
+}
+
+func (m *mockPaygRepository) SetStripeCheckoutSession(
+	ctx context.Context,
+	paymentID uint,
+	sessionID string,
+) error {
+	return nil
+}
+
+func (m *mockPaygRepository) SetStripePaymentIntent(
+	ctx context.Context,
+	paymentID uint,
+	paymentIntentID string,
+) error {
+	if m.setStripePaymentIntentFunc != nil {
+		return m.setStripePaymentIntentFunc(
+			ctx,
+			paymentID,
+			paymentIntentID,
+		)
+	}
+
+	return nil
+}
+
+func (m *MockRepository) UpdateUserSubscriptionStatusByStripeIDs(
+	ctx context.Context,
+	stripeCustomerID string,
+	stripeSubscriptionID string,
+	status string,
+) error {
+	m.updatedSubscriptionID = stripeSubscriptionID
+
+	return m.UpdateUserSubscriptionStatusByCustomer(
+		ctx,
+		stripeCustomerID,
+		status,
+	)
+}
+
+func (m *MockRepository) UpdateUserSubscriptionRenewalByStripeIDs(
+	ctx context.Context,
+	stripeCustomerID string,
+	stripeSubscriptionID string,
+	periodStart time.Time,
+	periodEnd time.Time,
+) error {
+	return m.UpdateUserSubscriptionRenewalByCustomer(
+		ctx,
+		stripeCustomerID,
+		stripeSubscriptionID,
+		periodStart,
+		periodEnd,
+	)
+}
+
+func (m *mockPaygRepository) UpdateStatus(
+	ctx context.Context,
+	paymentID uint,
+	status string,
+) error {
+	if m.updateStatusFunc != nil {
+		return m.updateStatusFunc(ctx, paymentID, status)
+	}
+
+	return nil
+}
+
+type mockJobsRepository struct {
+	job        *jobs.Job
+	updatedJob *jobs.Job
+
+	getByIDFunc func(
+		ctx context.Context,
+		id uint,
+	) (*jobs.Job, error)
+
+	updateFunc func(
+		ctx context.Context,
+		job *jobs.Job,
+	) error
+}
+
+func (m *mockJobsRepository) Create(
+	ctx context.Context,
+	job *jobs.Job,
+) error {
+	return nil
+}
+
+func (m *mockJobsRepository) GetByID(
+	ctx context.Context,
+	id uint,
+) (*jobs.Job, error) {
+	if m.getByIDFunc != nil {
+		return m.getByIDFunc(ctx, id)
+	}
+
+	return m.job, nil
+}
+
+func (m *mockJobsRepository) List(
+	ctx context.Context,
+) ([]jobs.Job, error) {
+	return nil, nil
+}
+
+func (m *mockJobsRepository) ListByClientID(
+	ctx context.Context,
+	clientID uint,
+) ([]jobs.Job, error) {
+	return nil, nil
+}
+
+func (m *mockJobsRepository) ListForAdmin(
+	ctx context.Context,
+	filters jobs.AdminJobFilters,
+) ([]jobs.Job, int, error) {
+	return nil, 0, nil
+}
+
+func (m *mockJobsRepository) Update(
+	ctx context.Context,
+	job *jobs.Job,
+) error {
+	m.updatedJob = job
+
+	if m.updateFunc != nil {
+		return m.updateFunc(ctx, job)
+	}
+
+	return nil
+}
+
+func (m *mockJobsRepository) Delete(
+	ctx context.Context,
+	id uint,
+) error {
+	return nil
+}
+
+func (m *mockJobsRepository) Search(
+	ctx context.Context,
+	req jobs.SearchJobRequest,
+) ([]jobs.Job, error) {
+	return nil, nil
+}
+
+func (m *MockRepository) UpdateUserSubscriptionCancellationByStripeIDs(
+	ctx context.Context,
+	stripeCustomerID string,
+	stripeSubscriptionID string,
+	status string,
+	cancelAt *time.Time,
+) error {
+	m.updateCancellationCalled = true
+	m.cancellationCustomerID = stripeCustomerID
+	m.cancellationSubscriptionID = stripeSubscriptionID
+	m.cancellationStatus = status
+	m.cancellationAt = cancelAt
+
+	return m.updateCancellationErr
+}
+
 func TestNewService(t *testing.T) {
 	repo := &MockRepository{}
 
 	service := NewService(
 		repo,
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	if service == nil {
@@ -231,6 +605,8 @@ func TestCreateCheckoutSession_InvalidInput(t *testing.T) {
 	service := NewService(
 		&MockRepository{},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	tests := []struct {
@@ -278,6 +654,8 @@ func TestCreateCheckoutSession_MissingConfig(t *testing.T) {
 	service := NewService(
 		&MockRepository{},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateCheckoutSession(
@@ -312,7 +690,9 @@ func testStripeSubscription(
 	periodEnd time.Time,
 ) *stripe.Subscription {
 	return &stripe.Subscription{
-		ID: "sub_123",
+		ID:       "sub_123",
+		Customer: &stripe.Customer{ID: "cus_123"},
+		Status:   stripe.SubscriptionStatusActive,
 		Items: &stripe.SubscriptionItemList{
 			Data: []*stripe.SubscriptionItem{
 				{
@@ -360,6 +740,8 @@ func TestCreateCheckoutSession_PlanNotFound(t *testing.T) {
 			planErr: ErrPlanNotFound,
 		},
 		checkoutConfig(),
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateCheckoutSession(
@@ -388,6 +770,8 @@ func TestCreateCheckoutSession_PlanLookupError(
 			planErr: lookupErr,
 		},
 		checkoutConfig(),
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateCheckoutSession(
@@ -417,6 +801,8 @@ func TestCreateCheckoutSession_MissingStripePrice(
 			},
 		},
 		checkoutConfig(),
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateCheckoutSession(
@@ -449,6 +835,8 @@ func TestCreateCheckoutSession_EmailLookupError(
 			emailErr: emailErr,
 		},
 		checkoutConfig(),
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateCheckoutSession(
@@ -484,6 +872,8 @@ func TestCreateCheckoutSession_CustomerLookupError(
 			customerErr: customerErr,
 		},
 		checkoutConfig(),
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateCheckoutSession(
@@ -508,6 +898,8 @@ func TestCreateBillingPortalSession_InvalidUser(
 	service := NewService(
 		&MockRepository{},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	result, err := service.CreateBillingPortalSession(
@@ -533,6 +925,8 @@ func TestCreateBillingPortalSession_MissingConfig(
 	service := NewService(
 		&MockRepository{},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateBillingPortalSession(
@@ -559,6 +953,8 @@ func TestCreateBillingPortalSession_CustomerNotFound(
 			SecretKey:       "sk_test_fake",
 			PortalReturnURL: "https://example.com/account",
 		},
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateBillingPortalSession(
@@ -587,6 +983,8 @@ func TestCreateBillingPortalSession_CustomerLookupError(
 			SecretKey:       "sk_test_fake",
 			PortalReturnURL: "https://example.com/account",
 		},
+		nil,
+		nil,
 	)
 
 	_, err := service.CreateBillingPortalSession(
@@ -606,6 +1004,8 @@ func TestHandleWebhook_MissingSecret(t *testing.T) {
 	service := NewService(
 		&MockRepository{},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	err := service.HandleWebhook(
@@ -628,6 +1028,8 @@ func TestHandleWebhook_InvalidSignature(t *testing.T) {
 		StripeConfig{
 			WebhookSecret: "whsec_fake",
 		},
+		nil,
+		nil,
 	)
 
 	err := service.HandleWebhook(
@@ -681,6 +1083,8 @@ func TestHandleWebhook_CheckoutCompleted_Success(
 		StripeConfig{
 			WebhookSecret: secret,
 		},
+		nil,
+		nil,
 	)
 
 	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
@@ -743,46 +1147,44 @@ func TestHandleWebhook_CheckoutCompleted_Success(
 		)
 	}
 
-	if !repo.activateCalled {
-		t.Fatal(
-			"expected subscription activation",
-		)
+	if !repo.replaceCalled {
+		t.Fatal("expected subscription replacement")
 	}
 
-	if repo.activatedUserID != 5 {
+	if repo.replacedUserID != 5 {
 		t.Fatalf(
 			"expected user 5 got %d",
-			repo.activatedUserID,
+			repo.replacedUserID,
 		)
 	}
 
-	if repo.activatedPlanID != 2 {
+	if repo.replacedPlanID != 2 {
 		t.Fatalf(
 			"expected plan 2 got %d",
-			repo.activatedPlanID,
+			repo.replacedPlanID,
 		)
 	}
 
-	if repo.activatedSubID != "sub_123" {
+	if repo.replacedSubID != "sub_123" {
 		t.Fatalf(
 			"expected subscription sub_123 got %q",
-			repo.activatedSubID,
+			repo.replacedSubID,
 		)
 	}
 
-	if !repo.activatedStart.Equal(periodStart) {
+	if !repo.replacedStart.Equal(periodStart) {
 		t.Fatalf(
 			"expected period start %v got %v",
 			periodStart,
-			repo.activatedStart,
+			repo.replacedStart,
 		)
 	}
 
-	if !repo.activatedEnd.Equal(periodEnd) {
+	if !repo.replacedEnd.Equal(periodEnd) {
 		t.Fatalf(
 			"expected period end %v got %v",
 			periodEnd,
-			repo.activatedEnd,
+			repo.replacedEnd,
 		)
 	}
 }
@@ -799,6 +1201,8 @@ func TestHandleWebhook_CheckoutCompleted_MissingMetadata(
 		StripeConfig{
 			WebhookSecret: secret,
 		},
+		nil,
+		nil,
 	)
 
 	payload := stripeEventPayload(
@@ -850,6 +1254,8 @@ func TestHandleWebhook_CheckoutCompleted_MissingStripeIDs(
 		StripeConfig{
 			WebhookSecret: secret,
 		},
+		nil,
+		nil,
 	)
 
 	payload := stripeEventPayload(
@@ -908,6 +1314,8 @@ func TestHandleWebhook_CheckoutCompleted_MarkCompleteError(
 		StripeConfig{
 			WebhookSecret: secret,
 		},
+		nil,
+		nil,
 	)
 
 	payload := stripeEventPayload(
@@ -960,7 +1368,7 @@ func TestHandleWebhook_CheckoutCompleted_ActivationError(
 	)
 
 	repo := &MockRepository{
-		activateErr:        expectedErr,
+		replaceErr:         expectedErr,
 		markCompleteResult: true,
 	}
 
@@ -969,6 +1377,8 @@ func TestHandleWebhook_CheckoutCompleted_ActivationError(
 		StripeConfig{
 			WebhookSecret: secret,
 		},
+		nil,
+		nil,
 	)
 
 	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
@@ -1018,7 +1428,7 @@ func TestHandleWebhook_CheckoutCompleted_ActivationError(
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf(
-			"expected activation error got %v",
+			"expected replacement error got %v",
 			err,
 		)
 	}
@@ -1029,35 +1439,195 @@ func TestHandleWebhook_CheckoutCompleted_ActivationError(
 		)
 	}
 
-	if !repo.activateCalled {
+	if !repo.replaceCalled {
 		t.Fatal(
-			"expected activation attempt",
+			"expected subscription replacement",
 		)
 	}
 }
 
-func TestHandleWebhook_SubscriptionDeleted_Success(
-	t *testing.T,
-) {
+func TestHandleWebhook_CheckoutCompleted_IdentityMismatch(t *testing.T) {
+	tests := []struct {
+		name   string
+		record *CheckoutSessionRecord
+	}{
+		{
+			name: "wrong user",
+			record: &CheckoutSessionRecord{
+				UserID:               99,
+				PlanID:               2,
+				StripeSessionID:      "cs_123",
+				StripeCustomerID:     "cus_123",
+				StripeSubscriptionID: "sub_123",
+			},
+		},
+		{
+			name: "wrong plan",
+			record: &CheckoutSessionRecord{
+				UserID:               5,
+				PlanID:               99,
+				StripeSessionID:      "cs_123",
+				StripeCustomerID:     "cus_123",
+				StripeSubscriptionID: "sub_123",
+			},
+		},
+		{
+			name: "wrong customer",
+			record: &CheckoutSessionRecord{
+				UserID:               5,
+				PlanID:               2,
+				StripeSessionID:      "cs_123",
+				StripeCustomerID:     "cus_other",
+				StripeSubscriptionID: "sub_123",
+			},
+		},
+		{
+			name: "wrong subscription",
+			record: &CheckoutSessionRecord{
+				UserID:               5,
+				PlanID:               2,
+				StripeSessionID:      "cs_123",
+				StripeCustomerID:     "cus_123",
+				StripeSubscriptionID: "sub_other",
+			},
+		},
+		{
+			name: "wrong session",
+			record: &CheckoutSessionRecord{
+				UserID:               5,
+				PlanID:               2,
+				StripeSessionID:      "cs_other",
+				StripeCustomerID:     "cus_123",
+				StripeSubscriptionID: "sub_123",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &MockRepository{
+				checkoutSession: tt.record,
+			}
+
+			cfg := checkoutConfig()
+			cfg.WebhookSecret = "whsec_test"
+
+			service := NewService(repo, cfg, nil, nil)
+
+			payload := stripeEventPayload(
+				"checkout.session.completed",
+				`{
+					"id":"cs_123",
+					"object":"checkout.session",
+					"customer":"cus_123",
+					"subscription":"sub_123",
+					"metadata":{
+						"user_id":"5",
+						"plan_id":"2"
+					}
+				}`,
+			)
+
+			err := service.HandleWebhook(
+				context.Background(),
+				payload,
+				signedStripeWebhook(
+					payload,
+					cfg.WebhookSecret,
+				).Header,
+			)
+
+			if !errors.Is(err, ErrWebhookInvalid) {
+				t.Fatalf(
+					"expected ErrWebhookInvalid, got %v",
+					err,
+				)
+			}
+
+			if repo.markCompleteCalled {
+				t.Fatal("mismatched checkout must not be completed")
+			}
+
+			if repo.activateCalled {
+				t.Fatal("mismatched checkout must not activate subscription")
+			}
+		})
+	}
+}
+
+func TestHandleWebhook_CheckoutCompleted_UnknownSession(t *testing.T) {
+	repo := &MockRepository{
+		checkoutSessionErr: ErrCheckoutSessionNotFound,
+	}
+
+	cfg := checkoutConfig()
+	cfg.WebhookSecret = "whsec_test"
+
+	service := NewService(repo, cfg, nil, nil)
+
+	payload := stripeEventPayload(
+		"checkout.session.completed",
+		`{
+			"id":"cs_123",
+			"object":"checkout.session",
+			"customer":"cus_123",
+			"subscription":"sub_123",
+			"metadata":{
+				"user_id":"5",
+				"plan_id":"2"
+			}
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(
+			payload,
+			cfg.WebhookSecret,
+		).Header,
+	)
+
+	if !errors.Is(err, ErrCheckoutSessionNotFound) {
+		t.Fatalf(
+			"expected ErrCheckoutSessionNotFound, got %v",
+			err,
+		)
+	}
+
+	if repo.markCompleteCalled || repo.activateCalled {
+		t.Fatal("unknown checkout must not complete or activate")
+	}
+}
+
+func TestHandleWebhook_SubscriptionDeleted_Success(t *testing.T) {
 	const secret = "whsec_test_secret"
 
 	repo := &MockRepository{}
 
 	service := NewService(
 		repo,
-		StripeConfig{
-			WebhookSecret: secret,
-		},
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
 	)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusCanceled,
+		},
+	}
 
 	payload := stripeEventPayload(
 		"customer.subscription.deleted",
 		`{
-		"id":"sub_123",
-		"object":"subscription",
-		"customer":"cus_123",
-		"status":"canceled"
-	}`,
+			"id":"sub_123",
+			"object":"subscription",
+			"customer":"cus_123",
+			"status":"canceled"
+		}`,
 	)
 
 	err := service.HandleWebhook(
@@ -1066,55 +1636,54 @@ func TestHandleWebhook_SubscriptionDeleted_Success(
 		signedStripeWebhook(payload, secret).Header,
 	)
 	if err != nil {
-		t.Fatalf(
-			"unexpected error: %v",
-			err,
-		)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if !repo.updateStatusCalled {
-		t.Fatal(
-			"expected status update",
-		)
+		t.Fatal("expected cancellation status update")
 	}
 
 	if repo.updatedCustomerID != "cus_123" {
-		t.Fatalf(
-			"expected customer cus_123 got %q",
-			repo.updatedCustomerID,
-		)
+		t.Fatalf("unexpected customer ID: %s", repo.updatedCustomerID)
+	}
+
+	if repo.updatedSubscriptionID != "sub_123" {
+		t.Fatalf("unexpected subscription ID: %s", repo.updatedSubscriptionID)
 	}
 
 	if repo.updatedStatus != "cancelled" {
-		t.Fatalf(
-			"expected cancelled got %q",
-			repo.updatedStatus,
-		)
+		t.Fatalf("expected cancelled, got %s", repo.updatedStatus)
 	}
 }
 
-func TestHandleWebhook_SubscriptionUpdated_Success(
-	t *testing.T,
-) {
+func TestHandleWebhook_SubscriptionDeleted_StaleEventIgnored(t *testing.T) {
 	const secret = "whsec_test_secret"
 
 	repo := &MockRepository{}
 
 	service := NewService(
 		repo,
-		StripeConfig{
-			WebhookSecret: secret,
-		},
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
 	)
 
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusActive,
+		},
+	}
+
 	payload := stripeEventPayload(
-		"customer.subscription.updated",
+		"customer.subscription.deleted",
 		`{
-		"id":"sub_123",
-		"object":"subscription",
-		"customer":"cus_123",
-		"status":"past_due"
-	}`,
+			"id":"sub_123",
+			"object":"subscription",
+			"customer":"cus_123",
+			"status":"canceled"
+		}`,
 	)
 
 	err := service.HandleWebhook(
@@ -1123,29 +1692,249 @@ func TestHandleWebhook_SubscriptionUpdated_Success(
 		signedStripeWebhook(payload, secret).Header,
 	)
 	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if repo.updateStatusCalled {
+		t.Fatal("stale cancellation must not change subscription status")
+	}
+}
+
+func TestHandleWebhook_InvoicePaid_CancelledSubscriptionIgnored(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusCanceled,
+		},
+	}
+
+	payload := stripeEventPayload(
+		"invoice.paid",
+		`{
+			"id":"in_old_paid",
+			"object":"invoice",
+			"customer":"cus_123",
+			"parent":{
+				"type":"subscription_details",
+				"subscription_details":{
+					"subscription":"sub_123"
+				}
+			}
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if repo.updateRenewalCalled {
+		t.Fatal("cancelled subscription must not be renewed")
+	}
+
+	if repo.activateCalled {
+		t.Fatal("cancelled subscription must not be reactivated")
+	}
+}
+
+func TestHandleWebhook_SubscriptionUpdated_Success(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{
+		planByPrice: &BillingPlan{
+			ID:            3,
+			Name:          "Solo Monthly",
+			StripePriceID: "price_solo_monthly",
+		},
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusPastDue,
+			Items: &stripe.SubscriptionItemList{
+				Data: []*stripe.SubscriptionItem{
+					{
+						Price: &stripe.Price{
+							ID: "price_solo_monthly",
+						},
+					},
+				},
+			},
+		},
+	}
+
+	payload := stripeEventPayload(
+		"customer.subscription.updated",
+		`{
+			"id":"sub_123",
+			"object":"subscription",
+			"customer":"cus_123",
+			"status":"past_due"
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !repo.reconcileCalled {
+		t.Fatal("expected atomic subscription reconciliation")
+	}
+	if repo.reconcileCustomerID != "cus_123" {
+		t.Fatalf("expected cus_123, got %q", repo.reconcileCustomerID)
+	}
+
+	if repo.reconcileSubscriptionID != "sub_123" {
+		t.Fatalf("expected sub_123, got %q", repo.reconcileSubscriptionID)
+	}
+
+	if repo.reconcileStatus != "past_due" {
+		t.Fatalf("expected past_due, got %q", repo.reconcileStatus)
+	}
+
+	if repo.reconcileCancelAt != nil {
+		t.Fatal("expected no cancellation date")
+	}
+
+	if !repo.getPlanByPriceCalled {
+		t.Fatal("expected Stripe price lookup")
+	}
+
+	if repo.requestedPriceID != "price_solo_monthly" {
 		t.Fatalf(
-			"unexpected error: %v",
-			err,
+			"expected price_solo_monthly, got %q",
+			repo.requestedPriceID,
 		)
 	}
 
-	if !repo.updateStatusCalled {
-		t.Fatal(
-			"expected status update",
+	if !repo.reconcileCalled {
+		t.Fatal("expected atomic plan update")
+	}
+
+	if repo.reconcilePlanID != 3 {
+		t.Fatalf("expected plan ID 3, got %d", repo.reconcilePlanID)
+	}
+
+	if repo.reconcileCustomerID != "cus_123" ||
+		repo.reconcileSubscriptionID != "sub_123" {
+		t.Fatal("subscription plan updated for incorrect Stripe IDs")
+	}
+}
+
+func TestHandleWebhook_SubscriptionUpdated_UsesCurrentStripeStatus(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{
+		planByPrice: &BillingPlan{
+			ID:            5,
+			Name:          "Premium Monthly",
+			StripePriceID: "price_premium_monthly",
+		},
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusActive,
+			Items: &stripe.SubscriptionItemList{
+				Data: []*stripe.SubscriptionItem{
+					{
+						Price: &stripe.Price{
+							ID: "price_premium_monthly",
+						},
+					},
+				},
+			},
+		},
+	}
+
+	payload := stripeEventPayload(
+		"customer.subscription.updated",
+		`{
+			"id":"sub_123",
+			"object":"subscription",
+			"customer":"cus_123",
+			"status":"past_due"
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !repo.reconcileCalled {
+		t.Fatal("expected status reconciliation")
+	}
+
+	if repo.reconcileStatus != "active" {
+		t.Fatalf(
+			"expected current Stripe status active, got %q",
+			repo.cancellationStatus,
 		)
 	}
 
-	if repo.updatedCustomerID != "cus_123" {
+	if repo.reconcileCancelAt != nil {
+		t.Fatal("expected no cancellation date")
+	}
+
+	if !repo.reconcileCalled {
+		t.Fatal("expected subscription plan reconciliation")
+	}
+
+	if repo.reconcilePlanID != 5 {
 		t.Fatalf(
-			"expected customer cus_123 got %q",
-			repo.updatedCustomerID,
+			"expected Premium plan ID 5, got %d",
+			repo.reconcilePlanID,
 		)
 	}
 
-	if repo.updatedStatus != "past_due" {
+	if repo.requestedPriceID != "price_premium_monthly" {
 		t.Fatalf(
-			"expected past_due got %q",
-			repo.updatedStatus,
+			"expected current Stripe price, got %q",
+			repo.requestedPriceID,
 		)
 	}
 }
@@ -1162,6 +1951,8 @@ func TestHandleWebhook_SubscriptionWithoutCustomer_NoOp(
 		StripeConfig{
 			WebhookSecret: secret,
 		},
+		nil,
+		nil,
 	)
 
 	payload := stripeEventPayload(
@@ -1204,6 +1995,8 @@ func TestHandleWebhook_UnknownEvent_NoOp(
 		StripeConfig{
 			WebhookSecret: secret,
 		},
+		nil,
+		nil,
 	)
 
 	payload := stripeEventPayload(
@@ -1299,6 +2092,8 @@ func TestValidatePromoCode_InvalidInput(t *testing.T) {
 	service := NewService(
 		&MockRepository{},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	tests := []struct {
@@ -1353,6 +2148,8 @@ func TestValidatePromoCode_NotFound(t *testing.T) {
 			promoErr: ErrPromoCodeNotFound,
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.ValidatePromoCode(
@@ -1381,6 +2178,8 @@ func TestValidatePromoCode_RepositoryError(
 			promoErr: repositoryErr,
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.ValidatePromoCode(
@@ -1408,6 +2207,8 @@ func TestValidatePromoCode_Inactive(t *testing.T) {
 			},
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.ValidatePromoCode(
@@ -1438,6 +2239,8 @@ func TestValidatePromoCode_NotStarted(t *testing.T) {
 			},
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.ValidatePromoCode(
@@ -1468,6 +2271,8 @@ func TestValidatePromoCode_Expired(t *testing.T) {
 			},
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.ValidatePromoCode(
@@ -1499,6 +2304,8 @@ func TestValidatePromoCode_MaxUsesReached(
 			},
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.ValidatePromoCode(
@@ -1529,6 +2336,8 @@ func TestValidatePromoCode_WrongPlan(t *testing.T) {
 			},
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	_, err := service.ValidatePromoCode(
@@ -1565,6 +2374,8 @@ func TestValidatePromoCode_Success(t *testing.T) {
 			},
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	result, err := service.ValidatePromoCode(
@@ -1618,6 +2429,8 @@ func TestValidatePromoCode_GenericPromoAllowsAnyPlan(
 			},
 		},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	result, err := service.ValidatePromoCode(
@@ -1641,7 +2454,7 @@ func TestValidatePromoCode_GenericPromoAllowsAnyPlan(
 	}
 }
 
-func TestHandleWebhook_CheckoutCompleted_Duplicate_NoOp(t *testing.T) {
+func TestHandleWebhook_CheckoutCompleted_Duplicate_RetriesActivation(t *testing.T) {
 	repo := &MockRepository{
 		markCompleteResult: false,
 	}
@@ -1649,7 +2462,7 @@ func TestHandleWebhook_CheckoutCompleted_Duplicate_NoOp(t *testing.T) {
 	cfg := checkoutConfig()
 	cfg.WebhookSecret = "whsec_test"
 
-	service := NewService(repo, cfg)
+	service := NewService(repo, cfg, nil, nil)
 
 	periodStart := time.Date(
 		2026,
@@ -1704,18 +2517,15 @@ func TestHandleWebhook_CheckoutCompleted_Duplicate_NoOp(t *testing.T) {
 	)
 
 	if err != nil {
-		t.Fatalf(
-			"unexpected error: %v",
-			err,
-		)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if !repo.markCompleteCalled {
 		t.Fatal("expected checkout completion check")
 	}
 
-	if repo.activateCalled {
-		t.Fatal("duplicate webhook must not activate subscription")
+	if !repo.replaceCalled {
+		t.Fatal("duplicate webhook must replace subscription")
 	}
 }
 
@@ -1747,7 +2557,7 @@ func TestHandleWebhook_InvoicePaid_Success(t *testing.T) {
 	cfg := checkoutConfig()
 	cfg.WebhookSecret = "whsec_test"
 
-	service := NewService(repo, cfg)
+	service := NewService(repo, cfg, nil, nil)
 
 	retriever := &MockStripeSubscriptionRetriever{
 		subscription: testStripeSubscription(
@@ -1825,13 +2635,114 @@ func TestHandleWebhook_InvoicePaid_Success(t *testing.T) {
 	}
 }
 
+func TestHandleWebhook_InvoicePaid_CreatesSubscriptionWhenRenewalNotFound(t *testing.T) {
+	periodStart := time.Date(
+		2026,
+		time.October,
+		11,
+		14,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	periodEnd := periodStart.AddDate(0, 1, 0)
+
+	repo := &MockRepository{
+		updateRenewalErr: ErrSubscriptionNotFound,
+		checkoutSession: &CheckoutSessionRecord{
+			UserID:               19,
+			PlanID:               13,
+			StripeCustomerID:     "cus_123",
+			StripeSubscriptionID: "sub_123",
+		},
+	}
+
+	cfg := checkoutConfig()
+	cfg.WebhookSecret = "whsec_test"
+
+	service := NewService(repo, cfg, nil, nil)
+
+	retriever := &MockStripeSubscriptionRetriever{
+		subscription: testStripeSubscription(
+			periodStart,
+			periodEnd,
+		),
+	}
+
+	service.subscriptionRetriever = retriever
+
+	payload := stripeEventPayload(
+		"invoice.paid",
+		`{
+			"id":"in_123",
+			"object":"invoice",
+			"customer":"cus_123",
+			"parent":{
+				"type":"subscription_details",
+				"subscription_details":{
+					"subscription":"sub_123"
+				}
+			}
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(
+			payload,
+			cfg.WebhookSecret,
+		).Header,
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !repo.updateRenewalCalled {
+		t.Fatal("expected renewal update attempt")
+	}
+
+	if !repo.getCheckoutByCustomerCalled {
+		t.Fatal("expected checkout session lookup by customer ID")
+	}
+
+	if !repo.activateCalled {
+		t.Fatal("expected subscription activation")
+	}
+
+	if repo.activatedUserID != 19 {
+		t.Fatalf(
+			"expected activated user ID 19 got %d",
+			repo.activatedUserID,
+		)
+	}
+
+	if repo.activatedPlanID != 13 {
+		t.Fatalf(
+			"expected activated plan ID 13 got %d",
+			repo.activatedPlanID,
+		)
+	}
+
+	if repo.activatedSubID != "sub_123" {
+		t.Fatalf(
+			"expected activated subscription sub_123 got %s",
+			repo.activatedSubID,
+		)
+
+	}
+}
+
 func TestHandleWebhook_CheckoutSessionExpired_Success(t *testing.T) {
 	repo := &MockRepository{}
 
 	cfg := checkoutConfig()
 	cfg.WebhookSecret = "whsec_test"
 
-	service := NewService(repo, cfg)
+	service := NewService(repo, cfg, nil, nil)
 
 	payload := stripeEventPayload(
 		"checkout.session.expired",
@@ -1876,7 +2787,7 @@ func TestHandleWebhook_CheckoutSessionExpired_Error(t *testing.T) {
 	cfg := checkoutConfig()
 	cfg.WebhookSecret = "whsec_test"
 
-	service := NewService(repo, cfg)
+	service := NewService(repo, cfg, nil, nil)
 
 	payload := stripeEventPayload(
 		"checkout.session.expired",
@@ -1904,4 +2815,760 @@ func TestHandleWebhook_CheckoutSessionExpired_Error(t *testing.T) {
 	}
 }
 
+func TestHandleWebhook_PAYGJobPosting_Success(t *testing.T) {
+	payment := &payg.PostingPayment{
+		ID:                      10,
+		JobID:                   25,
+		UserID:                  7,
+		JobType:                 payg.JobTypeDomestic,
+		AmountPence:             500,
+		Currency:                "gbp",
+		StripeCheckoutSessionID: "cs_test_123",
+		Status:                  payg.PaymentStatusPending,
+	}
+
+	paygRepo := &mockPaygRepository{
+		payment: payment,
+	}
+
+	paygService := payg.NewStripeService(
+		paygRepo,
+		payg.StripeConfig{},
+		nil,
+	)
+
+	job := &jobs.Job{
+		ID:       25,
+		ClientID: 7,
+		Title:    "Test domestic cleaning job",
+		Status:   jobs.StatusPendingPayment,
+	}
+
+	jobsRepo := &mockJobsRepository{
+		job: job,
+	}
+
+	jobsService := jobs.NewService(
+		jobsRepo,
+		nil,
+		nil,
+	)
+
+	repo := &MockRepository{}
+
+	secret := "whsec_test"
+
+	service := NewService(
+		repo,
+		StripeConfig{
+			WebhookSecret: secret,
+		},
+		paygService,
+		jobsService,
+	)
+
+	payload := []byte(`{
+		"id":"evt_payg_test",
+		"object":"event",
+		"api_version":"` + stripe.APIVersion + `",
+		"type":"checkout.session.completed",
+		"data":{
+			"object":{
+				"id":"cs_test_123",
+				"object":"checkout.session",
+				"payment_intent":"pi_test_123",
+				"metadata":{
+					"payment_type":"job_posting",
+					"payment_id":"10",
+					"job_id":"25",
+					"user_id":"7",
+					"job_type":"domestic"
+				}
+			}
+		}
+	}`)
+
+	signed := signedStripeWebhook(payload, secret)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signed.Header,
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if payment.Status != payg.PaymentStatusPaid {
+		t.Fatalf(
+			"expected payment status %s, got %s",
+			payg.PaymentStatusPaid,
+			payment.Status,
+		)
+	}
+
+	if payment.StripePaymentIntentID != "pi_test_123" {
+		t.Fatalf(
+			"expected payment intent pi_test_123, got %s",
+			payment.StripePaymentIntentID,
+		)
+	}
+
+	if jobsRepo.updatedJob == nil {
+		t.Fatal("expected job to be updated")
+	}
+
+	if jobsRepo.updatedJob.ID != 25 {
+		t.Fatalf(
+			"expected updated job ID 25, got %d",
+			jobsRepo.updatedJob.ID,
+		)
+	}
+
+	if jobsRepo.updatedJob.Status != jobs.StatusOpen {
+		t.Fatalf(
+			"expected job status %s, got %s",
+			jobs.StatusOpen,
+			jobsRepo.updatedJob.Status,
+		)
+	}
+}
+
+func TestHandleWebhook_PAYGJobPosting_MissingPaymentIntent(t *testing.T) {
+	paygRepo := &mockPaygRepository{
+		payment: &payg.PostingPayment{
+			ID:     10,
+			JobID:  25,
+			UserID: 7,
+			Status: payg.PaymentStatusPending,
+		},
+	}
+
+	paygService := payg.NewStripeService(
+		paygRepo,
+		payg.StripeConfig{},
+		nil,
+	)
+
+	jobsRepo := &mockJobsRepository{
+		job: &jobs.Job{
+			ID:       25,
+			ClientID: 7,
+			Status:   jobs.StatusPendingPayment,
+		},
+	}
+
+	jobsService := jobs.NewService(
+		jobsRepo,
+		nil,
+		nil,
+	)
+
+	service := NewService(
+		&MockRepository{},
+		StripeConfig{
+			WebhookSecret: "whsec_test",
+		},
+		paygService,
+		jobsService,
+	)
+
+	payload := []byte(`{
+		"id":"evt_payg_missing_intent",
+		"object":"event",
+		"api_version":"` + stripe.APIVersion + `",
+		"type":"checkout.session.completed",
+		"data":{
+			"object":{
+				"id":"cs_test_123",
+				"object":"checkout.session",
+				"metadata":{
+					"payment_type":"job_posting",
+					"payment_id":"10",
+					"job_id":"25",
+					"user_id":"7",
+					"job_type":"domestic"
+				}
+			}
+		}
+	}`)
+
+	signed := signedStripeWebhook(
+		payload,
+		"whsec_test",
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signed.Header,
+	)
+
+	if !errors.Is(err, ErrWebhookInvalid) {
+		t.Fatalf(
+			"expected ErrWebhookInvalid, got %v",
+			err,
+		)
+	}
+
+	if jobsRepo.updatedJob != nil {
+		t.Fatal("expected job not to be published")
+	}
+}
+
+func TestHandleWebhook_PAYGJobPosting_AlreadyPaid(t *testing.T) {
+	payment := &payg.PostingPayment{
+		ID:                      10,
+		JobID:                   25,
+		UserID:                  7,
+		JobType:                 payg.JobTypeDomestic,
+		AmountPence:             500,
+		Currency:                "gbp",
+		StripeCheckoutSessionID: "cs_test_123",
+		StripePaymentIntentID:   "pi_test_123",
+		Status:                  payg.PaymentStatusPaid,
+	}
+
+	paygRepo := &mockPaygRepository{
+		payment: payment,
+	}
+
+	paygService := payg.NewStripeService(
+		paygRepo,
+		payg.StripeConfig{},
+		nil,
+	)
+
+	job := &jobs.Job{
+		ID:       25,
+		ClientID: 7,
+		Status:   jobs.StatusOpen,
+	}
+
+	updateCalled := false
+
+	jobsRepo := &mockJobsRepository{
+		job: job,
+		updateFunc: func(
+			ctx context.Context,
+			job *jobs.Job,
+		) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	jobsService := jobs.NewService(
+		jobsRepo,
+		nil,
+		nil,
+	)
+
+	service := NewService(
+		&MockRepository{},
+		StripeConfig{
+			WebhookSecret: "whsec_test",
+		},
+		paygService,
+		jobsService,
+	)
+
+	payload := []byte(`{
+		"id":"evt_payg_duplicate",
+		"object":"event",
+		"api_version":"` + stripe.APIVersion + `",
+		"type":"checkout.session.completed",
+		"data":{
+			"object":{
+				"id":"cs_test_123",
+				"object":"checkout.session",
+				"payment_intent":"pi_test_123",
+				"metadata":{
+					"payment_type":"job_posting",
+					"payment_id":"10",
+					"job_id":"25",
+					"user_id":"7",
+					"job_type":"domestic"
+				}
+			}
+		}
+	}`)
+
+	signed := signedStripeWebhook(
+		payload,
+		"whsec_test",
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signed.Header,
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if payment.Status != payg.PaymentStatusPaid {
+		t.Fatalf(
+			"expected payment to remain %s, got %s",
+			payg.PaymentStatusPaid,
+			payment.Status,
+		)
+	}
+
+	if job.Status != jobs.StatusOpen {
+		t.Fatalf(
+			"expected job to remain %s, got %s",
+			jobs.StatusOpen,
+			job.Status,
+		)
+	}
+
+	if updateCalled {
+		t.Fatal("did not expect an already-open job to be updated")
+	}
+}
+
 var _ Repository = (*MockRepository)(nil)
+
+func TestHandleWebhook_InvoicePaymentFailed_Success(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{}
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusPastDue,
+		},
+	}
+
+	payload := stripeEventPayload(
+		"invoice.payment_failed",
+		`{
+			"id":"in_failed_123",
+			"object":"invoice",
+			"customer":"cus_123",
+			"parent":{
+				"type":"subscription_details",
+				"subscription_details":{
+					"subscription":"sub_123"
+				}
+			}
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !repo.updateStatusCalled {
+		t.Fatal("expected subscription status update")
+	}
+	if repo.updatedCustomerID != "cus_123" {
+		t.Fatalf("unexpected customer ID: %s", repo.updatedCustomerID)
+	}
+	if repo.updatedSubscriptionID != "sub_123" {
+		t.Fatalf("unexpected subscription ID: %s", repo.updatedSubscriptionID)
+	}
+	if repo.updatedStatus != "past_due" {
+		t.Fatalf("expected past_due, got %s", repo.updatedStatus)
+	}
+}
+
+func TestHandleWebhook_InvoicePaymentFailed_AlreadyActive(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusActive,
+		},
+	}
+
+	payload := stripeEventPayload(
+		"invoice.payment_failed",
+		`{
+			"id":"in_failed_old",
+			"object":"invoice",
+			"customer":"cus_123",
+			"parent":{
+				"type":"subscription_details",
+				"subscription_details":{
+					"subscription":"sub_123"
+				}
+			}
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if repo.updateStatusCalled {
+		t.Fatal("delayed payment failure must not downgrade an active subscription")
+	}
+}
+
+func TestHandleWebhook_InvoicePaymentFailed_NoSubscription(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{}
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	payload := stripeEventPayload(
+		"invoice.payment_failed",
+		`{
+			"id":"in_failed_456",
+			"object":"invoice",
+			"customer":"cus_123"
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if repo.updateStatusCalled {
+		t.Fatal("should not update a subscription without its ID")
+	}
+}
+
+func TestHandleWebhook_CheckoutExpired_Success(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{}
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	payload := stripeEventPayload(
+		"checkout.session.expired",
+		`{
+			"id":"cs_expired_123",
+			"object":"checkout.session",
+			"status":"expired"
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !repo.markExpiredCalled {
+		t.Fatal("expected checkout expiry update")
+	}
+	if repo.markedExpiredSession != "cs_expired_123" {
+		t.Fatalf(
+			"unexpected checkout session: %s",
+			repo.markedExpiredSession,
+		)
+	}
+}
+
+func TestHandleWebhook_InvoicePaid_StalePeriodIgnored(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{
+		updateRenewalErr: ErrStaleSubscriptionPeriod,
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	start := time.Date(2026, time.October, 11, 12, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: testStripeSubscription(start, end),
+	}
+
+	payload := stripeEventPayload(
+		"invoice.paid",
+		`{
+			"id":"in_stale_123",
+			"object":"invoice",
+			"customer":"cus_123",
+			"parent":{
+				"type":"subscription_details",
+				"subscription_details":{
+					"subscription":"sub_123"
+				}
+			}
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("stale renewal should be ignored: %v", err)
+	}
+
+	if !repo.updateRenewalCalled {
+		t.Fatal("expected renewal attempt")
+	}
+	if repo.renewalSubscriptionID != "sub_123" {
+		t.Fatalf(
+			"unexpected subscription ID: %s",
+			repo.renewalSubscriptionID,
+		)
+	}
+	if repo.activateCalled {
+		t.Fatal("stale invoice must not reactivate subscription")
+	}
+	if repo.getCheckoutByCustomerCalled {
+		t.Fatal("stale invoice must not trigger checkout fallback")
+	}
+}
+
+func TestHandleWebhook_CheckoutCompleted_CancelledSubscriptionIgnored(
+	t *testing.T,
+) {
+	const secret = "whsec_test_secret"
+
+	periodStart := time.Date(
+		2026, time.October, 11, 12, 0, 0, 0, time.UTC,
+	)
+	periodEnd := periodStart.AddDate(0, 1, 0)
+
+	repo := &MockRepository{
+		markCompleteResult: true,
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{
+			WebhookSecret: secret,
+		},
+		nil,
+		nil,
+	)
+
+	subscription := testStripeSubscription(
+		periodStart,
+		periodEnd,
+	)
+	subscription.Status = stripe.SubscriptionStatusCanceled
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: subscription,
+	}
+
+	payload := stripeEventPayload(
+		"checkout.session.completed",
+		`{
+			"id":"cs_123",
+			"object":"checkout.session",
+			"customer":"cus_123",
+			"subscription":"sub_123",
+			"metadata":{
+				"user_id":"5",
+				"plan_id":"2"
+			}
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected webhook error: %v", err)
+	}
+
+	if !repo.markCompleteCalled {
+		t.Fatal("expected checkout session to be marked complete")
+	}
+
+	if repo.activateCalled {
+		t.Fatal(
+			"cancelled Stripe subscription must not be reactivated",
+		)
+	}
+}
+
+func TestHandleWebhook_SubscriptionUpdated_UnknownPrice(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{
+		planByPriceErr: ErrPlanNotFound,
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusActive,
+			Items: &stripe.SubscriptionItemList{
+				Data: []*stripe.SubscriptionItem{
+					{
+						Price: &stripe.Price{
+							ID: "price_unknown",
+						},
+					},
+				},
+			},
+		},
+	}
+
+	payload := stripeEventPayload(
+		"customer.subscription.updated",
+		`{
+			"id":"sub_123",
+			"object":"subscription",
+			"customer":"cus_123",
+			"status":"active"
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+
+	if !errors.Is(err, ErrPlanNotFound) {
+		t.Fatalf("expected ErrPlanNotFound, got %v", err)
+	}
+
+	if !repo.getPlanByPriceCalled {
+		t.Fatal("expected Stripe price lookup")
+	}
+
+	if repo.updatePlanCalled {
+		t.Fatal("must not update plan for unknown Stripe price")
+	}
+}
+
+func TestHandleWebhook_SubscriptionUpdated_PlanUpdateFails(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	expectedErr := errors.New("database update failed")
+
+	repo := &MockRepository{
+		planByPrice: &BillingPlan{
+			ID:            5,
+			Name:          "Premium Monthly",
+			StripePriceID: "price_premium_monthly",
+		},
+		reconcileErr: expectedErr,
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	service.subscriptionRetriever = &MockStripeSubscriptionRetriever{
+		subscription: &stripe.Subscription{
+			ID:       "sub_123",
+			Customer: &stripe.Customer{ID: "cus_123"},
+			Status:   stripe.SubscriptionStatusActive,
+			Items: &stripe.SubscriptionItemList{
+				Data: []*stripe.SubscriptionItem{
+					{
+						Price: &stripe.Price{
+							ID: "price_premium_monthly",
+						},
+					},
+				},
+			},
+		},
+	}
+
+	payload := stripeEventPayload(
+		"customer.subscription.updated",
+		`{
+			"id":"sub_123",
+			"object":"subscription",
+			"customer":"cus_123",
+			"status":"active"
+		}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected database error, got %v", err)
+	}
+
+	if !repo.getPlanByPriceCalled {
+		t.Fatal("expected Stripe price lookup")
+	}
+
+	if !repo.reconcileCalled {
+		t.Fatal("expected subscription plan update attempt")
+	}
+
+	if repo.reconcilePlanID != 5 {
+		t.Fatalf("expected plan ID 5, got %d", repo.reconcilePlanID)
+	}
+}

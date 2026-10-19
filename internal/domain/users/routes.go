@@ -15,6 +15,6 @@ func RegisterRoutes(
 		r.Use(authMiddleware)
 
 		r.Get("/me", handler.Me)
-	} )
+	})
 
-}	
+}

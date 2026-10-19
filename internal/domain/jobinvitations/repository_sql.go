@@ -25,10 +25,10 @@ func (r *SQLRepository) Create(ctx context.Context, invitation *JobInvitation) e
 			status,
 			message,
 			created_at,
-			updated_at 
+			updated_at
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING id, created_at, updated_at 	
+		RETURNING id, created_at, updated_at
 	`
 
 	now := time.Now()
@@ -36,7 +36,7 @@ func (r *SQLRepository) Create(ctx context.Context, invitation *JobInvitation) e
 	invitation.Status = "sent"
 
 	return r.db.QueryRowContext(
-		ctx, 
+		ctx,
 		query,
 		invitation.JobID,
 		invitation.ClientID,
@@ -57,8 +57,8 @@ func (r *SQLRepository) Exists(ctx context.Context, jobID uint, cleanerID uint) 
 		SELECT EXISTS (
 		SELECT 1
 		FROM job_invitations
-		WHERE job_id = $1 
-		AND cleaner_id = $2 
+		WHERE job_id = $1
+		AND cleaner_id = $2
 		)
 	`
 
@@ -77,8 +77,8 @@ func (r *SQLRepository) Exists(ctx context.Context, jobID uint, cleanerID uint) 
 func (r *SQLRepository) GetJobClientID(ctx context.Context, jobID uint) (uint, error) {
 	query := `
 		SELECT client_id
-		FROM jobs 
-		WHERE id = $1 
+		FROM jobs
+		WHERE id = $1
 		LIMIT 1
 	`
 
@@ -91,18 +91,18 @@ func (r *SQLRepository) GetJobClientID(ctx context.Context, jobID uint) (uint, e
 
 func (r *SQLRepository) ListSentByClientID(ctx context.Context, clientID uint) ([]JobInvitation, error) {
 	query := `
-		SELECT 
-			id, 
+		SELECT
+			id,
 			job_id,
 			client_id,
 			cleaner_id,
 			status,
 			message,
-			created_at, 
-			updated_at 
-		FROM job_invitations 
-		WHERE client_id = $1 
-		ORDER BY created_at DESC 	
+			created_at,
+			updated_at
+		FROM job_invitations
+		WHERE client_id = $1
+		ORDER BY created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, clientID)
@@ -144,18 +144,18 @@ func (r *SQLRepository) ListSentByClientID(ctx context.Context, clientID uint) (
 
 func (r *SQLRepository) ListReceivedByCleanerID(ctx context.Context, cleanerID uint) ([]JobInvitation, error) {
 	query := `
-		SELECT 
-			id, 
+		SELECT
+			id,
 			job_id,
-			client_id, 
+			client_id,
 			cleaner_id,
-			status, 
-			message, 
+			status,
+			message,
 			created_at,
-			updated_at 
-		FROM job_invitations 
-		WHERE cleaner_id = $1 
-		ORDER BY created_at DESC 	
+			updated_at
+		FROM job_invitations
+		WHERE cleaner_id = $1
+		ORDER BY created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, cleanerID)

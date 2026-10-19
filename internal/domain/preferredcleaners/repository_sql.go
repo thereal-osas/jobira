@@ -20,7 +20,7 @@ func (r *SQLRepository) Create(ctx context.Context, preferred *PreferredCleaners
 			cleaner_id
 		)
 			VALUES ($1, $2)
-			RETURNING id, created_at 
+			RETURNING id, created_at
 	`
 
 	return r.db.QueryRowContext(
@@ -37,10 +37,10 @@ func (r *SQLRepository) Create(ctx context.Context, preferred *PreferredCleaners
 func (r *SQLRepository) Exists(ctx context.Context, clientID uint, cleanerID uint) (bool, error) {
 	query := `
 		SELECT EXISTS (
-			SELECT 1 
+			SELECT 1
 			FROM preferred_cleaners
-			WHERE client_id = $1 
-			AND cleaner_id = $2 
+			WHERE client_id = $1
+			AND cleaner_id = $2
 		)
 	`
 
@@ -59,30 +59,55 @@ func (r *SQLRepository) Exists(ctx context.Context, clientID uint, cleanerID uin
 func (r *SQLRepository) Delete(ctx context.Context, clientID uint, cleanerID uint) error {
 	query := `
 		DELETE FROM preferred_cleaners
-		WHERE client_id = $1 
-		AND cleaner_id = $2 
+		WHERE client_id = $1
+		AND cleaner_id = $2
 	`
 
-	_, err := r.db.ExecContext(
+	result, err := r.db.ExecContext(
 		ctx,
 		query,
 		clientID,
 		cleanerID,
 	)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrPreferredCleanerNotFound
+	}
 
 	return err
 }
 
-func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]PreferredCleaners, error) {
+func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]PreferredCleanerSummary, error) {
 	query := `
-		SELECT 
-			id,
-			client_id,
-			cleaner_id,
-			created_at 
-		FROM preferred_cleaners 
-		WHERE client_id = $1 
-		ORDER BY created_at DESC 	
+		SELECT
+			pc.id,
+			pc.cleaner_id,
+			u.full_name,
+			COALESCE(cp.city, ''),
+			COALESCE(cp.region, ''),
+			COALESCE(cp.availability_status, ''),
+			COALESCE(cp.years_experience, 0),
+			COALESCE(cp.services_offered, ''),
+			COALESCE(cp.jobs_completed, 0),
+			COALESCE(cp.reliability_score, 0),
+			COALESCE(cp.badge, ''),
+			COALESCE(cp.is_verified, false),
+			pc.created_at
+		FROM preferred_cleaners pc
+		INNER JOIN users u
+			ON u.id = pc.cleaner_id
+		LEFT JOIN cleaner_profiles cp
+			ON cp.user_id = pc.cleaner_id
+		WHERE pc.client_id = $1
+		ORDER BY pc.created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(
@@ -97,16 +122,25 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Pr
 
 	defer rows.Close()
 
-	var cleaners []PreferredCleaners
+	var cleaners []PreferredCleanerSummary
 
 	for rows.Next() {
-		var cleaner PreferredCleaners
+		var cleaner PreferredCleanerSummary
 
 		err := rows.Scan(
 			&cleaner.ID,
-			&cleaner.ClientID,
 			&cleaner.CleanerID,
-			&cleaner.CreatedAt,
+			&cleaner.FullName,
+			&cleaner.City,
+			&cleaner.Region,
+			&cleaner.AvailabilityStatus,
+			&cleaner.YearsExperience,
+			&cleaner.ServicesOffered,
+			&cleaner.JobsCompleted,
+			&cleaner.ReliabilityScore,
+			&cleaner.Badge,
+			&cleaner.IsVerified,
+			&cleaner.PreferredSince,
 		)
 
 		if err != nil {

@@ -182,7 +182,6 @@ func TestSQLRepository_CreateUser_DatabaseError(t *testing.T) {
 		t.Fatalf("unmet SQL expectations: %v", err)
 	}
 }
-
 func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -196,10 +195,18 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 	updatedAt := time.Now()
 
 	query := regexp.QuoteMeta(`
-	    SELECT id, full_name, email, password_hash, role, created_at, updated_at
-	    FROM users
-	    WHERE email = $1
-	    LIMIT 1
+		SELECT
+			id,
+			full_name,
+			email,
+			password_hash,
+			role,
+			account_status,
+			created_at,
+			updated_at
+		FROM users
+		WHERE email = $1
+		LIMIT 1
 	`)
 
 	mock.ExpectQuery(query).
@@ -211,6 +218,7 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 				"email",
 				"password_hash",
 				"role",
+				"account_status",
 				"created_at",
 				"updated_at",
 			}).AddRow(
@@ -219,6 +227,7 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 				"john@test.com",
 				"hashed-password",
 				"user",
+				"active",
 				createdAt,
 				updatedAt,
 			),
@@ -249,15 +258,47 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 	}
 
 	if user.PasswordHash != "hashed-password" {
-		t.Fatalf("unexpected password hash %q", user.PasswordHash)
+		t.Fatalf(
+			"unexpected password hash %q",
+			user.PasswordHash,
+		)
 	}
 
 	if user.Role != "user" {
-		t.Fatalf("expected role user, got %q", user.Role)
+		t.Fatalf(
+			"expected role user, got %q",
+			user.Role,
+		)
+	}
+
+	if user.AccountStatus != "active" {
+		t.Fatalf(
+			"expected account status active, got %q",
+			user.AccountStatus,
+		)
+	}
+
+	if !user.CreatedAt.Equal(createdAt) {
+		t.Fatalf(
+			"expected created_at %v, got %v",
+			createdAt,
+			user.CreatedAt,
+		)
+	}
+
+	if !user.UpdatedAt.Equal(updatedAt) {
+		t.Fatalf(
+			"expected updated_at %v, got %v",
+			updatedAt,
+			user.UpdatedAt,
+		)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet SQL expectations: %v", err)
+		t.Fatalf(
+			"unmet SQL expectations: %v",
+			err,
+		)
 	}
 }
 
@@ -271,10 +312,18 @@ func TestSQLRepository_GetUserByEmail_NotFound(t *testing.T) {
 	repo := NewSQLRepository(db)
 
 	query := regexp.QuoteMeta(`
-	    SELECT id, full_name, email, password_hash, role, created_at, updated_at
-	    FROM users
-	    WHERE email = $1
-	    LIMIT 1
+		SELECT
+			id,
+			full_name,
+			email,
+			password_hash,
+			role,
+			account_status,
+			created_at,
+			updated_at
+		FROM users
+		WHERE email = $1
+		LIMIT 1
 	`)
 
 	mock.ExpectQuery(query).
@@ -287,15 +336,24 @@ func TestSQLRepository_GetUserByEmail_NotFound(t *testing.T) {
 	)
 
 	if user != nil {
-		t.Fatalf("expected nil user, got %+v", user)
+		t.Fatalf(
+			"expected nil user, got %+v",
+			user,
+		)
 	}
 
 	if !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+		t.Fatalf(
+			"expected ErrInvalidCredentials, got %v",
+			err,
+		)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet SQL expectations: %v", err)
+		t.Fatalf(
+			"unmet SQL expectations: %v",
+			err,
+		)
 	}
 }
 
@@ -309,10 +367,18 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 	repo := NewSQLRepository(db)
 
 	query := regexp.QuoteMeta(`
-	    SELECT id, full_name, email, password_hash, role, created_at, updated_at
-	    FROM users
-	    WHERE email = $1
-	    LIMIT 1
+		SELECT
+			id,
+			full_name,
+			email,
+			password_hash,
+			role,
+			account_status,
+			created_at,
+			updated_at
+		FROM users
+		WHERE email = $1
+		LIMIT 1
 	`)
 
 	mock.ExpectQuery(query).
@@ -324,6 +390,7 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 				"email",
 				"password_hash",
 				"role",
+				"account_status",
 				"created_at",
 				"updated_at",
 			}).AddRow(
@@ -332,6 +399,7 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 				"john@test.com",
 				"hashed-password",
 				"user",
+				"active",
 				time.Now(),
 				time.Now(),
 			),
@@ -343,7 +411,10 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 	)
 
 	if user != nil {
-		t.Fatalf("expected nil user, got %+v", user)
+		t.Fatalf(
+			"expected nil user, got %+v",
+			user,
+		)
 	}
 
 	if err == nil {
@@ -351,11 +422,16 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 	}
 
 	if errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("expected scan error, got ErrInvalidCredentials")
+		t.Fatalf(
+			"expected scan error, got ErrInvalidCredentials",
+		)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet SQL expectations: %v", err)
+		t.Fatalf(
+			"unmet SQL expectations: %v",
+			err,
+		)
 	}
 }
 
@@ -371,10 +447,18 @@ func TestSQLRepository_GetUserByEmail_DatabaseError(t *testing.T) {
 	expected := errors.New("database unavailable")
 
 	query := regexp.QuoteMeta(`
-	    SELECT id, full_name, email, password_hash, role, created_at, updated_at
-	    FROM users
-	    WHERE email = $1
-	    LIMIT 1
+		SELECT
+			id,
+			full_name,
+			email,
+			password_hash,
+			role,
+			account_status,
+			created_at,
+			updated_at
+		FROM users
+		WHERE email = $1
+		LIMIT 1
 	`)
 
 	mock.ExpectQuery(query).
@@ -387,14 +471,24 @@ func TestSQLRepository_GetUserByEmail_DatabaseError(t *testing.T) {
 	)
 
 	if user != nil {
-		t.Fatalf("expected nil user, got %+v", user)
+		t.Fatalf(
+			"expected nil user, got %+v",
+			user,
+		)
 	}
 
 	if !errors.Is(err, expected) {
-		t.Fatalf("expected %v, got %v", expected, err)
+		t.Fatalf(
+			"expected %v, got %v",
+			expected,
+			err,
+		)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet SQL expectations: %v", err)
+		t.Fatalf(
+			"unmet SQL expectations: %v",
+			err,
+		)
 	}
 }

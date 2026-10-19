@@ -28,6 +28,13 @@ type CandidateData struct {
 	TotalReviews  int     `json:"total_reviews"`
 
 	Badge string `json:"badge"`
+
+	JobLatitude      *float64 `json:"job_latitude,omitempty"`
+	JobLongitude     *float64 `json:"job_longitude,omitempty"`
+	CleanerLatitude  *float64 `json:"cleaner_latitude,omitempty"`
+	CleanerLongitude *float64 `json:"cleaner_longitude,omitempty"`
+
+	TravelRadiusMiles int `json:"travel_radius_miles"`
 }
 
 type MatchScoreBreakdown struct {
@@ -76,6 +83,10 @@ type CleanerMatch struct {
 	IsVerified         bool   `json:"is_verified"`
 	AvailabilityStatus string `json:"availability_status"`
 	Badge              string `json:"badge"`
+
+	DistanceMiles *float64 `json:"distance_miles,omitempty"`
+
+	WithinTravelRadius *bool `json:"within_travel_radius,omitempty"`
 }
 
 type JobMatches struct {
@@ -86,4 +97,64 @@ type JobMatches struct {
 	TopOffer *CleanerMatch `json:"top_offer,omitempty"`
 
 	Matches []CleanerMatch `json:"matches"`
+}
+
+type JobCandidateData struct {
+	JobID     uint `json:"job_id"`
+	ClientID  uint `json:"client_id"`
+	CleanerID uint `json:"cleaner_id"`
+
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	JobLocation string `json:"job_location"`
+	JobType     string `json:"job_type"`
+	ListingType string `json:"listing_type"`
+	Budget      int    `json:"budget"`
+
+	CleanerLocation     string `json:"cleaner_location"`
+	CleanerPostcodeArea string `json:"cleaner_postcode_area"`
+	ServicesOffered     string `json:"services_offered"`
+	AvailabilityStatus  string `json:"availability_status"`
+
+	JobLatitude      *float64 `json:"job_latitude,omitempty"`
+	JobLongitude     *float64 `json:"job_longitude,omitempty"`
+	CleanerLatitude  *float64 `json:"cleaner_latitude,omitempty"`
+	CleanerLongitude *float64 `json:"cleaner_longitude,omitempty"`
+
+	TravelRadiusMiles int `json:"travel_radius_miles"`
+}
+
+type JobMatchBreakdown struct {
+	ServiceFit int `json:"service_fit"`
+	Location   int `json:"location"`
+}
+
+type MatchedJob struct {
+	JobID    uint `json:"job_id"`
+	ClientID uint `json:"client_id"`
+
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Location    string `json:"location"`
+	JobType     string `json:"job_type"`
+	ListingType string `json:"listing_type"`
+	Budget      int    `json:"budget"`
+
+	MatchScore int    `json:"match_score"`
+	MatchLabel string `json:"match_label"`
+	Rank       int    `json:"rank"`
+
+	Breakdown JobMatchBreakdown `json:"breakdown"`
+
+	WhyYoureSeeingThis []MatchReason `json:"why_youre_seeing_this"`
+
+	DistanceMiles *float64 `json:"distance_miles,omitempty"`
+}
+
+type CleanerJobMatches struct {
+	CleanerID uint `json:"cleaner_id"`
+
+	TotalMatches int `json:"total_matches"`
+
+	Matches []MatchedJob `json:"matches"`
 }

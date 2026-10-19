@@ -51,6 +51,86 @@ func (s *Service) UpdateStatus(ctx context.Context, userID uint, req UpdateSubsc
 	return s.repo.UpdateStatus(ctx, userID, req.Status)
 }
 
+func (s *Service) GetEntitlements(
+	ctx context.Context,
+	userID uint,
+) (*Entitlements, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	subscription, err := s.repo.GetByUserID(
+		ctx,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if subscription.PlanID == nil ||
+		*subscription.PlanID == 0 {
+		return nil, ErrPlanNotFound
+	}
+
+	plan, err := s.repo.GetPlanByID(
+		ctx,
+		*subscription.PlanID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	hasAccess := HasSubscriptionAccess(
+		subscription.Status,
+	)
+
+	entitlements := &Entitlements{
+		PlanID:          plan.ID,
+		PlanName:        plan.Name,
+		PlanType:        plan.PlanType,
+		RoleType:        plan.RoleType,
+		BillingInterval: plan.BillingInterval,
+		Status:          subscription.Status,
+
+		ApplicationLimit: plan.ApplicationLimit,
+		JobPostLimit:     plan.JobPostLimit,
+
+		PostingIncluded:   hasAccess && plan.PostingIncluded,
+		AnalyticsEnabled:  hasAccess && plan.AnalyticsEnabled,
+		TeamManagement:    hasAccess && plan.TeamManagement,
+		RecruitmentTools:  hasAccess && plan.RecruitmentTools,
+		DomesticOnly:      hasAccess && plan.DomesticOnly,
+		JobPulseEnabled:   hasAccess && plan.JobPulseEnabled,
+		RebookingEnabled:  hasAccess && plan.RebookingEnabled,
+		MyCleanersEnabled: hasAccess && plan.MyCleanersEnabled,
+		CompanyProfile:    hasAccess && plan.CompanyProfile,
+		SharedTeamProfile: hasAccess && plan.SharedTeamProfile,
+		ApplicantManagement: hasAccess &&
+			plan.ApplicantManagement,
+
+		IncludePermanentSeats: plan.IncludePermanentSeats,
+		ExtraPermanentSeatPricePence: plan.
+			ExtraPermanentSeatPricePence,
+
+		IsTrial:  subscription.Status == "trial",
+		IsActive: subscription.Status == "active",
+	}
+
+	// Application access requires an active/trial subscription
+	// and a plan that permits applications.
+	entitlements.CanApply =
+		hasAccess &&
+			plan.ApplicationLimit != 0
+
+	// PostingIncluded is the authoritative entitlement for
+	// subscribers whose plan includes job posting.
+	entitlements.CanPostJob =
+		hasAccess &&
+			plan.PostingIncluded
+
+	return entitlements, nil
+}
+
 func isAllowedStatus(status string) bool {
 	switch status {
 	case "trial", "active", "past_due", "cancelled", "expired":

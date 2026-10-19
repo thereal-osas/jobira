@@ -112,6 +112,215 @@ func workHistoryRow(
 	)
 }
 
+func TestSQLRepository_ListByUserID_Success(
+	t *testing.T,
+) {
+	db, mock := newWorkHistoryMockDB(t)
+
+	repo := NewSQLRepository(db)
+
+	now := time.Now()
+
+	mock.ExpectQuery(
+		regexp.QuoteMeta(
+			workHistorySelect + `
+		WHERE
+			b.client_id = $1
+			OR b.cleaner_id = $1
+		ORDER BY
+			COALESCE(
+				b.completed_at,
+				b.closed_at,
+				b.cancelled_at,
+				b.created_at
+			) DESC
+	`,
+		),
+	).
+		WithArgs(uint(5)).
+		WillReturnRows(
+			workHistoryRow(now),
+		)
+
+	history, err := repo.ListByUserID(
+		context.Background(),
+		5,
+	)
+	if err != nil {
+		t.Fatalf(
+			"expected no error, got %v",
+			err,
+		)
+	}
+
+	if len(history) != 1 {
+		t.Fatalf(
+			"expected 1 history entry, got %d",
+			len(history),
+		)
+	}
+
+	entry := history[0]
+
+	if entry.BookingID != 10 {
+		t.Fatalf(
+			"expected booking id 10, got %d",
+			entry.BookingID,
+		)
+	}
+
+	if entry.ClientID != 5 {
+		t.Fatalf(
+			"expected client id 5, got %d",
+			entry.ClientID,
+		)
+	}
+
+	if entry.CleanerID != 8 {
+		t.Fatalf(
+			"expected cleaner id 8, got %d",
+			entry.CleanerID,
+		)
+	}
+
+	if !entry.WorkProof.HasBeforeProof {
+		t.Fatal(
+			"expected before proof",
+		)
+	}
+
+	if !entry.WorkProof.HasAfterProof {
+		t.Fatal(
+			"expected after proof",
+		)
+	}
+
+	if !entry.WorkProof.IsVerifiedWork {
+		t.Fatal(
+			"expected verified work",
+		)
+	}
+
+	if !entry.IsRepeatClient {
+		t.Fatal(
+			"expected repeat client",
+		)
+	}
+
+	if !entry.CanBookAgain {
+		t.Fatal(
+			"expected booking to be rebookable",
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ListByUserID_Empty(
+	t *testing.T,
+) {
+	db, mock := newWorkHistoryMockDB(t)
+
+	repo := NewSQLRepository(db)
+
+	mock.ExpectQuery(
+		regexp.QuoteMeta(
+			workHistorySelect + `
+		WHERE
+			b.client_id = $1
+			OR b.cleaner_id = $1
+		ORDER BY
+			COALESCE(
+				b.completed_at,
+				b.closed_at,
+				b.cancelled_at,
+				b.created_at
+			) DESC
+	`,
+		),
+	).
+		WithArgs(uint(5)).
+		WillReturnRows(
+			sqlmock.NewRows(
+				workHistoryColumns(),
+			),
+		)
+
+	history, err := repo.ListByUserID(
+		context.Background(),
+		5,
+	)
+	if err != nil {
+		t.Fatalf(
+			"expected no error, got %v",
+			err,
+		)
+	}
+
+	if len(history) != 0 {
+		t.Fatalf(
+			"expected empty history, got %d",
+			len(history),
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ListByUserID_QueryError(
+	t *testing.T,
+) {
+	db, mock := newWorkHistoryMockDB(t)
+
+	repo := NewSQLRepository(db)
+
+	expectedErr := errors.New(
+		"query failed",
+	)
+
+	mock.ExpectQuery(
+		regexp.QuoteMeta(
+			workHistorySelect + `
+		WHERE
+			b.client_id = $1
+			OR b.cleaner_id = $1
+		ORDER BY
+			COALESCE(
+				b.completed_at,
+				b.closed_at,
+				b.cancelled_at,
+				b.created_at
+			) DESC
+	`,
+		),
+	).
+		WithArgs(uint(5)).
+		WillReturnError(expectedErr)
+
+	_, err := repo.ListByUserID(
+		context.Background(),
+		5,
+	)
+
+	if !errors.Is(
+		err,
+		expectedErr,
+	) {
+		t.Fatalf(
+			"expected query error, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSQLRepository_ListByCleanerID_Success(
 	t *testing.T,
 ) {

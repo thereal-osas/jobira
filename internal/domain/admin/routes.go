@@ -17,5 +17,10 @@ func RegisterRoutes(
 		r.Use(adminOnlyMiddleware)
 
 		r.Get("/dashboard", handler.Dashboard)
+		r.Get("/users", handler.ListUsers)
+		r.Get("/jobs", handler.ListJobs)
+		r.Get("/reputation/leaderboard", handler.ReputationLeaderboard)
+		r.Post("/users/{userID}/suspend", handler.SuspendUser)
+		r.Patch("/users/{userID}/reactivate", handler.ReactivateUser)
 	})
 }

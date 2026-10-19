@@ -818,3 +818,316 @@ func TestHandler_GetDashboard_Success(
 		)
 	}
 }
+
+func TestHandler_RemoveMember_ForbiddenReturns403(
+	t *testing.T,
+) {
+	removeCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 6 {
+				return &CompanyMember{
+					CompanyID: companyID,
+					UserID:    6,
+					Role:      "admin",
+					Status:    "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 5,
+			}, nil
+		},
+
+		removeMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) error {
+			removeCalled = true
+			return nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo),
+	)
+
+	req := companyRequestWithUser(
+		http.MethodDelete,
+		"/companies/10/members/7",
+		nil,
+		6,
+	)
+
+	req = companyRequestWithParams(
+		req,
+		map[string]string{
+			"companyID": "10",
+			"userID":    "7",
+		},
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.RemoveMember(
+		recorder,
+		req,
+	)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status 403, got %d: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if removeCalled {
+		t.Fatal(
+			"expected forbidden removal not to reach repository",
+		)
+	}
+}
+
+func TestHandler_ListMembers_NonMemberReturns403(
+	t *testing.T,
+) {
+	listCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			return nil, ErrMemberNotFound
+		},
+
+		listMembersFn: func(
+			ctx context.Context,
+			companyID uint,
+		) ([]CompanyMember, error) {
+			listCalled = true
+			return []CompanyMember{}, nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo),
+	)
+
+	req := companyRequestWithUser(
+		http.MethodGet,
+		"/companies/10/members",
+		nil,
+		99,
+	)
+
+	req = companyRequestWithParams(
+		req,
+		map[string]string{
+			"companyID": "10",
+		},
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.ListMembers(
+		recorder,
+		req,
+	)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status 403, got %d: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if listCalled {
+		t.Fatal(
+			"expected member list not to be queried",
+		)
+	}
+}
+
+func TestHandler_UpdateMemberRole_AdminReturns403(
+	t *testing.T,
+) {
+	updateCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+
+		updateMemberRoleFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			role string,
+		) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo),
+	)
+
+	req := companyRequestWithUser(
+		http.MethodPatch,
+		"/companies/10/members/8/role",
+		[]byte(`{"role":"admin"}`),
+		6,
+	)
+
+	req = companyRequestWithParams(
+		req,
+		map[string]string{
+			"companyID": "10",
+			"userID":    "8",
+		},
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.UpdateMemberRole(
+		recorder,
+		req,
+	)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status 403, got %d: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if updateCalled {
+		t.Fatal(
+			"admin must not reach repository role update",
+		)
+	}
+}
+
+func TestHandler_UpdateMemberStatus_AdminCannotChangeAdminReturns403(
+	t *testing.T,
+) {
+	updateCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 6 {
+				return &CompanyMember{
+					CompanyID: companyID,
+					UserID:    6,
+					Role:      "admin",
+					Status:    "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 5,
+			}, nil
+		},
+
+		updateMemberStatusFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			status string,
+		) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo),
+	)
+
+	req := companyRequestWithUser(
+		http.MethodPatch,
+		"/companies/10/members/7/status",
+		[]byte(`{"status":"inactive"}`),
+		6,
+	)
+
+	req = companyRequestWithParams(
+		req,
+		map[string]string{
+			"companyID": "10",
+			"userID":    "7",
+		},
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.UpdateMemberStatus(
+		recorder,
+		req,
+	)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status 403, got %d: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if updateCalled {
+		t.Fatal(
+			"admin must not change another admin's status",
+		)
+	}
+}

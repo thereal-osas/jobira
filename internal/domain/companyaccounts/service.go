@@ -44,19 +44,13 @@ func (s *Service) AddMember(ctx context.Context, companyID uint, requesterID uin
 		return ErrInvalidInput
 	}
 
-	req.Role = strings.ToLower(
-		strings.TrimSpace(
-			req.Role,
-		),
-	)
+	req.Role = strings.ToLower(strings.TrimSpace(req.Role))
 
 	if req.Role == "" {
 		req.Role = "cleaner"
 	}
 
-	if !validCompnayRole(
-		req.Role,
-	) {
+	if !validCompanyRole(req.Role) {
 		return ErrInvalidInput
 	}
 
@@ -64,35 +58,37 @@ func (s *Service) AddMember(ctx context.Context, companyID uint, requesterID uin
 		return ErrForbidden
 	}
 
-	if err := s.requireCompanyManager(
+	requester, err := s.requireCompanyManager(
 		ctx,
 		companyID,
 		requesterID,
-	); err != nil {
+	)
+	if err != nil {
 		return err
 	}
 
+	if req.Role == "admin" && requester.Role != "owner" {
+		return ErrForbidden
+	}
+
 	if req.Role == "cleaner" {
-		seatLimit, err :=
-			s.repo.GetCleanerSeatLimit(
-				ctx,
-				companyID,
-			)
+		seatLimit, err := s.repo.GetCleanerSeatLimit(
+			ctx,
+			companyID,
+		)
 		if err != nil {
 			return err
 		}
 
-		seatsUsed, err :=
-			s.repo.CountActiveCleanerSeats(
-				ctx,
-				companyID,
-			)
+		seatsUsed, err := s.repo.CountActiveCleanerSeats(
+			ctx,
+			companyID,
+		)
 		if err != nil {
 			return err
 		}
 
-		if seatsUsed >=
-			seatLimit {
+		if seatsUsed >= seatLimit {
 			return ErrSeatLimitReached
 		}
 	}
@@ -105,11 +101,12 @@ func (s *Service) RemoveMember(ctx context.Context, companyID uint, requesterID 
 		return ErrInvalidInput
 	}
 
-	if err := s.requireCompanyManager(
+	requester, err := s.requireCompanyManager(
 		ctx,
 		companyID,
 		requesterID,
-	); err != nil {
+	)
+	if err != nil {
 		return err
 	}
 
@@ -125,17 +122,21 @@ func (s *Service) RemoveMember(ctx context.Context, companyID uint, requesterID 
 		return ErrForbidden
 	}
 
-	member, err :=
-		s.repo.GetMember(
-			ctx,
-			companyID,
-			userID,
-		)
+	member, err := s.repo.GetMember(
+		ctx,
+		companyID,
+		userID,
+	)
 	if err != nil {
 		return err
 	}
 
 	if member.Role == "owner" {
+		return ErrForbidden
+	}
+
+	// Admins may manage cleaners, but not other admins
+	if requester.Role == "admin" && member.Role != "cleaner" {
 		return ErrForbidden
 	}
 
@@ -180,12 +181,12 @@ func (s *Service) UpdateMemberStatus(ctx context.Context, companyID uint, reques
 		return ErrInvalidInput
 	}
 
-	if err :=
-		s.requireCompanyManager(
-			ctx,
-			companyID,
-			requesterID,
-		); err != nil {
+	requester, err := s.requireCompanyManager(
+		ctx,
+		companyID,
+		requesterID,
+	)
+	if err != nil {
 		return err
 	}
 
@@ -213,6 +214,11 @@ func (s *Service) UpdateMemberStatus(ctx context.Context, companyID uint, reques
 	}
 
 	if member.Role == "owner" {
+		return ErrForbidden
+	}
+
+	//Admins may change cleaner status, but not another admin's status
+	if requester.Role == "admin" && member.Role != "cleaner" {
 		return ErrForbidden
 	}
 
@@ -256,32 +262,31 @@ func (s *Service) UpdateMemberRole(ctx context.Context, companyID uint, requeste
 		return ErrInvalidInput
 	}
 
-	req.Role =
-		strings.ToLower(
-			strings.TrimSpace(
-				req.Role,
-			),
-		)
+	req.Role = strings.ToLower(strings.TrimSpace(req.Role))
 
 	if req.Role != "admin" &&
 		req.Role != "cleaner" {
 		return ErrInvalidInput
 	}
 
-	if err :=
-		s.requireCompanyManager(
-			ctx,
-			companyID,
-			requesterID,
-		); err != nil {
+	requester, err := s.requireCompanyManager(
+		ctx,
+		companyID,
+		requesterID,
+	)
+	if err != nil {
 		return err
 	}
 
-	company, err :=
-		s.repo.GetByID(
-			ctx,
-			companyID,
-		)
+	//Only the owner may promote or demote company members.
+	if requester.Role != "owner" {
+		return ErrForbidden
+	}
+
+	company, err := s.repo.GetByID(
+		ctx,
+		companyID,
+	)
 	if err != nil {
 		return err
 	}
@@ -304,29 +309,27 @@ func (s *Service) UpdateMemberRole(ctx context.Context, companyID uint, requeste
 		return ErrForbidden
 	}
 
-	if req.Role == "clenaer" &&
+	if req.Role == "cleaner" &&
 		member.Role != "cleaner" &&
 		member.Status == "active" {
-		seatLimit, err :=
-			s.repo.GetCleanerSeatLimit(
-				ctx,
-				companyID,
-			)
+
+		seatLimit, err := s.repo.GetCleanerSeatLimit(
+			ctx,
+			companyID,
+		)
 		if err != nil {
 			return err
 		}
 
-		seatsUsed, err :=
-			s.repo.CountActiveCleanerSeats(
-				ctx,
-				companyID,
-			)
+		seatsUsed, err := s.repo.CountActiveCleanerSeats(
+			ctx,
+			companyID,
+		)
 		if err != nil {
 			return err
 		}
 
-		if seatsUsed >=
-			seatLimit {
+		if seatsUsed >= seatLimit {
 			return ErrSeatLimitReached
 		}
 	}
@@ -344,7 +347,7 @@ func (s *Service) GetDashboard(ctx context.Context, companyID uint, requesterID 
 		return nil, ErrInvalidInput
 	}
 
-	if err := s.requireCompanyManager(
+	if _, err := s.requireCompanyManager(
 		ctx,
 		companyID,
 		requesterID,
@@ -470,35 +473,50 @@ func (s *Service) requireCompanyMember(ctx context.Context, companyID uint, user
 	return nil
 }
 
-func (s *Service) requireCompanyManager(ctx context.Context, companyID uint, userID uint) error {
-	member, err :=
-		s.repo.GetMember(
-			ctx,
-			companyID,
-			userID,
-		)
+func (s *Service) CanManageCompany(ctx context.Context, companyID uint, userID uint) (bool, error) {
+	if companyID == 0 || userID == 0 {
+		return false, nil
+	}
+
+	_, err := s.requireCompanyManager(ctx, companyID, userID)
+	if err != nil {
+		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrMemberNotFound) {
+			return false, nil
+		}
+
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) requireCompanyManager(ctx context.Context, companyID uint, userID uint) (*CompanyMember, error) {
+	member, err := s.repo.GetMember(
+		ctx,
+		companyID,
+		userID,
+	)
 
 	if err != nil {
 		if err == ErrMemberNotFound {
-			return ErrForbidden
+			return nil, ErrForbidden
 		}
 
-		return err
+		return nil, err
 	}
 
 	if member.Role != "owner" &&
 		member.Role != "admin" {
-		return ErrForbidden
+		return nil, ErrForbidden
 	}
 
 	if member.Status != "active" {
-		return ErrForbidden
+		return nil, ErrForbidden
 	}
 
-	return nil
+	return member, nil
 }
 
-func validCompnayRole(
+func validCompanyRole(
 	role string,
 ) bool {
 	switch role {

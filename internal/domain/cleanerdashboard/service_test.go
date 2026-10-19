@@ -137,6 +137,13 @@ func (m *mockReputationRepository) UpdateBadge(
 	return nil
 }
 
+func (m *mockReputationRepository) ListLeaderboard(
+	ctx context.Context,
+	filters reputationdomain.LeaderboardFilters,
+) ([]reputationdomain.LeaderboardEntry, error) {
+	return nil, nil
+}
+
 func newDashboardService(
 	repo Repository,
 	accessRepo subscriptionaccessdomain.Repository,

@@ -50,7 +50,7 @@ func (h *Handler) GetMine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response.JSON(w, http.StatusOK, subscription )
+	response.JSON(w, http.StatusOK, subscription)
 }
 
 func (h *Handler) CreateOrUpdateMine(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +120,6 @@ func (h *Handler) UpdateMineStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusOK, map[string]string{
-		"message": "subscription status updated", 
+		"message": "subscription status updated",
 	})
 }

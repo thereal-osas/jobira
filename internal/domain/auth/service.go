@@ -8,15 +8,14 @@ import (
 	"github.com/rodrigueghenda/jobira/internal/security/password"
 )
 
-
 type Service struct {
-	repo Repository
+	repo   Repository
 	issuer *jwtsecurity.Issuer
 }
 
 func NewService(repo Repository, issuer *jwtsecurity.Issuer) *Service {
 	return &Service{
-		repo: repo,
+		repo:   repo,
 		issuer: issuer,
 	}
 }
@@ -36,10 +35,10 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	}
 
 	user := &User{
-		FullName: 		req.FullName,
-		Email:			req.Email,
-		PasswordHash: 	hashedPassword,
-		Role: 			"user",
+		FullName:     req.FullName,
+		Email:        req.Email,
+		PasswordHash: hashedPassword,
+		Role:         "user",
 	}
 
 	if err := s.repo.CreateUser(ctx, user); err != nil {
@@ -54,10 +53,10 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	return &AuthResponse{
 		Token: token,
 		User: UserPayload{
-			ID:			user.ID,
-			FullName: 	user.FullName,
-			Email:		user.Email,
-			Role: 		user.Role,
+			ID:       user.ID,
+			FullName: user.FullName,
+			Email:    user.Email,
+			Role:     user.Role,
 		},
 	}, nil
 }
@@ -79,6 +78,10 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 		return nil, ErrInvalidCredentials
 	}
 
+	if user.AccountStatus == "suspended" {
+		return nil, ErrAccountSuspended
+	}
+
 	token, err := s.issuer.Generate(user.ID, user.Email, user.Role)
 	if err != nil {
 		return nil, err
@@ -87,10 +90,10 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 	return &AuthResponse{
 		Token: token,
 		User: UserPayload{
-			ID: 	    user.ID,
-			FullName:	user.FullName,
-			Email:		user.Email,
-			Role:		user.Role,
+			ID:       user.ID,
+			FullName: user.FullName,
+			Email:    user.Email,
+			Role:     user.Role,
 		},
 	}, nil
 }

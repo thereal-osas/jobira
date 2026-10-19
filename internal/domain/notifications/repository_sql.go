@@ -5,8 +5,6 @@ import (
 	"database/sql"
 
 	"time"
-
-	
 )
 
 type SQLRepository struct {
@@ -28,10 +26,10 @@ func (r *SQLRepository) Create(ctx context.Context, notification *Notification) 
 			type,
 			is_read,
 			created_at,
-			updated_at 
+			updated_at
 		)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)
-			RETURNING id 
+			RETURNING id
 	`
 
 	now := time.Now()
@@ -56,16 +54,16 @@ func (r *SQLRepository) Create(ctx context.Context, notification *Notification) 
 func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Notification, error) {
 	query := `
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		ORDER BY created_at DESC
 	`
 
@@ -109,16 +107,16 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Notifi
 func (r *SQLRepository) ListUnreadByUserID(ctx context.Context, userID uint) ([]Notification, error) {
 	query := `
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		AND is_read = false
 		ORDER BY created_at DESC
 	`
@@ -163,11 +161,11 @@ func (r *SQLRepository) ListUnreadByUserID(ctx context.Context, userID uint) ([]
 func (r *SQLRepository) MarkAsRead(ctx context.Context, id uint, userID uint) error {
 	query := `
 		UPDATE notifications
-		SET 	
-			is_read = true, 
+		SET
+			is_read = true,
 			updated_at = $1
-		WHERE id = $2 
-		AND user_id = $3 	
+		WHERE id = $2
+		AND user_id = $3
 	`
 
 	result, err := r.db.ExecContext(ctx, query, time.Now(), id, userID)
@@ -191,8 +189,8 @@ func (r *SQLRepository) CountUnreadByUserID(ctx context.Context, userID uint) (i
 	query := `
 		SELECT COUNT(*)
 		FROM notifications
-		WHERE user_id = $1 
-		AND is_read = false 
+		WHERE user_id = $1
+		AND is_read = false
 	`
 
 	var count int
@@ -209,10 +207,10 @@ func (r *SQLRepository) MarkAllAsRead(ctx context.Context, userID uint) error {
 	query := `
 		UPDATE notifications
 		SET
-			is_read = true, 
-			updated_at = $1 
-		WHERE user_id = $2 
-		AND is_read = false 	
+			is_read = true,
+			updated_at = $1
+		WHERE user_id = $2
+		AND is_read = false
 	`
 
 	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
@@ -220,3 +218,50 @@ func (r *SQLRepository) MarkAllAsRead(ctx context.Context, userID uint) error {
 	return err
 }
 
+func (r *SQLRepository) CreateOnce(ctx context.Context, notification *Notification, dedupeKey string) (bool, error) {
+	query := `
+		INSERT INTO notifications (
+			user_id,
+			title,
+			message,
+			type,
+			is_read,
+			dedupe_key,
+			created_at,
+			updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+		ON CONFLICT (dedupe_key)
+			WHERE dedupe_key IS NOT NULL
+		DO NOTHING
+		RETURNING id
+	`
+
+	now := time.Now()
+
+	notification.IsRead = false
+	notification.CreatedAt = now
+	notification.UpdatedAt = now
+
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		notification.UserID,
+		notification.Title,
+		notification.Message,
+		notification.Type,
+		notification.IsRead,
+		dedupeKey,
+		now,
+	).Scan(&notification.ID)
+
+	if err == nil {
+		return true, nil
+	}
+
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+
+	return false, err
+}

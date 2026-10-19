@@ -244,11 +244,12 @@ func TestHandler_Login_Success(t *testing.T) {
 	repo := &MockRepository{
 		GetUserByEmailFunc: func(ctx context.Context, email string) (*User, error) {
 			return &User{
-				ID:           1,
-				FullName:     "John Smith",
-				Email:        "john@test.com",
-				PasswordHash: hash,
-				Role:         "user",
+				ID:            1,
+				FullName:      "John Smith",
+				Email:         "john@test.com",
+				PasswordHash:  hash,
+				Role:          "user",
+				AccountStatus: "active",
 			}, nil
 		},
 	}
@@ -391,11 +392,12 @@ func TestHandler_Login_InvalidCredentials(t *testing.T) {
 	repo := &MockRepository{
 		GetUserByEmailFunc: func(ctx context.Context, email string) (*User, error) {
 			return &User{
-				ID:           1,
-				FullName:     "John Smith",
-				Email:        email,
-				PasswordHash: hash,
-				Role:         "user",
+				ID:            1,
+				FullName:      "John Smith",
+				Email:         email,
+				PasswordHash:  hash,
+				Role:          "user",
+				AccountStatus: "active",
 			}, nil
 		},
 	}
@@ -430,6 +432,69 @@ func TestHandler_Login_InvalidCredentials(t *testing.T) {
 		t.Fatalf(
 			"expected %q, got %s",
 			ErrInvalidCredentials.Error(),
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Login_SuspendedAccount(t *testing.T) {
+	hash, err := password.Hash("password123")
+	if err != nil {
+		t.Fatalf(
+			"failed to hash password: %v",
+			err,
+		)
+	}
+
+	repo := &MockRepository{
+		GetUserByEmailFunc: func(
+			ctx context.Context,
+			email string,
+		) (*User, error) {
+			return &User{
+				ID:            1,
+				FullName:      "John Smith",
+				Email:         email,
+				PasswordHash:  hash,
+				Role:          "user",
+				AccountStatus: "suspended",
+			}, nil
+		},
+	}
+
+	handler := newTestAuthHandler(repo)
+
+	body := `{
+		"email": "john@test.com",
+		"password": "password123"
+	}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/auth/login",
+		strings.NewReader(body),
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Login(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusForbidden,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+
+	if !strings.Contains(
+		rec.Body.String(),
+		ErrAccountSuspended.Error(),
+	) {
+		t.Fatalf(
+			"expected %q, got %s",
+			ErrAccountSuspended.Error(),
 			rec.Body.String(),
 		)
 	}

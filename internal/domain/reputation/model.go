@@ -55,3 +55,69 @@ type Achievement struct {
 
 	EarnedAt *time.Time `json:"earned_at"`
 }
+
+type LeaderboardFilters struct {
+	Search   string
+	Location string
+	Verified *bool
+
+	SortBy    string
+	SortOrder string
+
+	Limit  int
+	Offset int
+}
+
+type LeaderboardEntry struct {
+	Rank int `json:"rank"`
+
+	CleanerID uint   `json:"cleaner_id"`
+	FullName  string `json:"full_name"`
+
+	Location     string `json:"location"`
+	Country      string `json:"country"`
+	City         string `json:"city"`
+	Region       string `json:"region"`
+	PostcodeArea string `json:"postcode_area"`
+
+	IsVerified         bool   `json:"is_verified"`
+	VerificationStatus string `json:"verification_status"`
+
+	CompanyID   *uint   `json:"company_id,omitempty"`
+	CompanyName *string `json:"company_name,omitempty"`
+	CompanyRole *string `json:"company_role,omitempty"`
+
+	AverageRating            float64 `json:"average_rating"`
+	TotalReviews             int     `json:"total_reviews"`
+	CompletedJobs            int     `json:"completed_jobs"`
+	RepeatClients            int     `json:"repeat_clients"`
+	WouldHireAgainCount      int     `json:"would_hire_again_count"`
+	RecommendationPercentage int     `json:"recommendation_percentage"`
+
+	TotalBookings        int `json:"total_bookings"`
+	CleanerCancellations int `json:"cleaner_cancellations"`
+
+	CompletionRate   int `json:"completion_rate"`
+	CancellationRate int `json:"cancellation_rate"`
+	ReliabilityScore int `json:"reliability_score"`
+
+	EligibleResponseMessages int `json:"eligible_response_messages"`
+	RespondedMessages        int `json:"responded_messages"`
+	AverageResponseMinutes   int `json:"average_response_minutes"`
+	ResponseRate             int `json:"response_rate"`
+
+	Badge             string `json:"badge"`
+	ReliabilityStatus string `json:"reliability_status"`
+
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type LeaderboardResponse struct {
+	Items []LeaderboardEntry `json:"items"`
+
+	Total int `json:"total"`
+
+	Limit  int `json:"limit"`
+	Offset int `json:"offset"`
+}

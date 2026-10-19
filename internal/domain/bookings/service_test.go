@@ -5,20 +5,29 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	notificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/notifications"
 )
 
 type mockRepository struct {
-	createFn                  func(context.Context, *Booking) error
-	getByIDFn                 func(context.Context, uint) (*Booking, error)
-	listByUserIDFn            func(context.Context, uint) ([]Booking, error)
-	updateStatusFn            func(context.Context, uint, string) error
-	completeFn                func(context.Context, uint, string) error
-	cancelFn                  func(context.Context, uint, uint, string) error
-	getUserEmailFn            func(context.Context, uint) (string, error)
-	closeFn                   func(context.Context, uint, int, bool, string) error
-	markJobCompletedFn        func(context.Context, uint) error
-	markApplicationAcceptedFn func(context.Context, uint) error
-	closeWithTransactionFn    func(context.Context, CloseBookingTransaction) error
+	createFn                   func(context.Context, *Booking) error
+	getByIDFn                  func(context.Context, uint) (*Booking, error)
+	listByUserIDFn             func(context.Context, uint) ([]Booking, error)
+	updateStatusFn             func(context.Context, uint, string) error
+	completeFn                 func(context.Context, uint, string) error
+	cancelFn                   func(context.Context, uint, uint, string) error
+	getUserEmailFn             func(context.Context, uint) (string, error)
+	closeFn                    func(context.Context, uint, int, bool, string) error
+	markJobCompletedFn         func(context.Context, uint) error
+	markApplicationAcceptedFn  func(context.Context, uint) error
+	closeWithTransactionFn     func(context.Context, CloseBookingTransaction) error
+	reportNoShowFn             func(context.Context, uint, uint, string) error
+	respondToNoShowFn          func(context.Context, uint, string) error
+	reviewNoShowFn             func(context.Context, uint, uint, string, string) error
+	countConfirmedNoShowsFn    func(context.Context, uint, time.Time) (int, error)
+	listUpcomingForRemindersFn func(context.Context, time.Time, time.Time) ([]Booking, error)
+	mark24HourReminderSentFn   func(context.Context, uint, time.Time) error
+	mark2HourReminderSentFn    func(context.Context, uint, time.Time) error
 }
 
 func (m *mockRepository) Create(ctx context.Context, booking *Booking) error {
@@ -55,12 +64,7 @@ func (m *mockRepository) Complete(ctx context.Context, bookingID uint, status st
 	}
 	return nil
 }
-func (m *mockRepository) Cancel(
-	ctx context.Context,
-	bookingID uint,
-	cancelledBy uint,
-	reason string,
-) error {
+func (m *mockRepository) Cancel(ctx context.Context, bookingID uint, cancelledBy uint, reason string) error {
 	if m.cancelFn != nil {
 		return m.cancelFn(
 			ctx,
@@ -111,6 +115,141 @@ func (m *mockRepository) CloseWithTransaction(ctx context.Context, tx CloseBooki
 func (m *mockRepository) HasScheduleConflict(ctx context.Context, cleanerID uint, startAt time.Time, endAt time.Time, excludeBookingID uint,
 ) (bool, error) {
 	return false, nil
+}
+
+func (m *mockRepository) ReportNoShow(ctx context.Context, bookingID uint, reportedBy uint, reason string,
+) error {
+	if m.reportNoShowFn != nil {
+		return m.reportNoShowFn(
+			ctx,
+			bookingID,
+			reportedBy,
+			reason,
+		)
+	}
+
+	return nil
+}
+
+func (m *mockRepository) RespondToNoShow(ctx context.Context, bookingID uint, response string,
+) error {
+	if m.respondToNoShowFn != nil {
+		return m.respondToNoShowFn(
+			ctx,
+			bookingID,
+			response,
+		)
+	}
+
+	return nil
+}
+
+func (m *mockRepository) ReviewNoShow(ctx context.Context, bookingID uint, reviewedBy uint, decision string, note string,
+) error {
+	if m.reviewNoShowFn != nil {
+		return m.reviewNoShowFn(
+			ctx,
+			bookingID,
+			reviewedBy,
+			decision,
+			note,
+		)
+	}
+
+	return nil
+}
+
+func (m *mockRepository) CountConfirmedNoShows(ctx context.Context, cleanerID uint, since time.Time,
+) (int, error) {
+	if m.countConfirmedNoShowsFn != nil {
+		return m.countConfirmedNoShowsFn(
+			ctx,
+			cleanerID,
+			since,
+		)
+	}
+
+	return 0, nil
+}
+
+func (m *mockRepository) ListUpcomingForReminders(ctx context.Context, now time.Time, horizon time.Time) ([]Booking, error) {
+	if m.listUpcomingForRemindersFn != nil {
+		return m.listUpcomingForRemindersFn(
+			ctx,
+			now,
+			horizon,
+		)
+	}
+
+	return nil, nil
+}
+
+func (m *mockRepository) Mark24HourReminderSent(ctx context.Context, bookingID uint, sentAt time.Time) error {
+	if m.mark24HourReminderSentFn != nil {
+		return m.mark24HourReminderSentFn(
+			ctx,
+			bookingID,
+			sentAt,
+		)
+	}
+
+	return nil
+}
+
+func (m *mockRepository) Mark2HourReminderSent(ctx context.Context, bookingID uint, sentAt time.Time) error {
+	if m.mark2HourReminderSentFn != nil {
+		return m.mark2HourReminderSentFn(
+			ctx,
+			bookingID,
+			sentAt,
+		)
+	}
+
+	return nil
+}
+
+type mockReminderNotificationRepository struct {
+	createOnceFn func(
+		context.Context,
+		*notificationsdomain.Notification,
+		string,
+	) (bool, error)
+}
+
+func (m *mockReminderNotificationRepository) Create(ctx context.Context, notification *notificationsdomain.Notification) error {
+	return nil
+}
+
+func (m *mockReminderNotificationRepository) CreateOnce(ctx context.Context, notification *notificationsdomain.Notification, dedupeKey string) (bool, error) {
+	if m.createOnceFn != nil {
+		return m.createOnceFn(
+			ctx,
+			notification,
+			dedupeKey,
+		)
+	}
+
+	return true, nil
+}
+
+func (m *mockReminderNotificationRepository) ListByUserID(ctx context.Context, userID uint) ([]notificationsdomain.Notification, error) {
+	return nil, nil
+}
+
+func (m *mockReminderNotificationRepository) ListUnreadByUserID(ctx context.Context, userID uint) ([]notificationsdomain.Notification, error) {
+	return nil, nil
+}
+
+func (m *mockReminderNotificationRepository) MarkAsRead(ctx context.Context, id uint, userID uint) error {
+	return nil
+}
+
+func (m *mockReminderNotificationRepository) CountUnreadByUserID(ctx context.Context, userID uint) (int, error) {
+	return 0, nil
+}
+
+func (m *mockReminderNotificationRepository) MarkAllAsRead(ctx context.Context, userID uint) error {
+	return nil
 }
 
 func TestNewService(t *testing.T) {
@@ -2121,5 +2260,1993 @@ func TestService_Close_FinalGetByIDError(t *testing.T) {
 
 	if getCalls != 2 {
 		t.Fatalf("expected GetByID to be called twice, got %d", getCalls)
+	}
+}
+
+func TestService_ReportNoShow_Success(t *testing.T) {
+	scheduledAt := time.Now().Add(-30 * time.Minute)
+	getCalls := 0
+	reportCalled := false
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			getCalls++
+
+			if id != 10 {
+				t.Fatalf("expected booking ID 10, got %d", id)
+			}
+
+			if getCalls == 1 {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					ScheduledAt:  &scheduledAt,
+					NoShowStatus: "none",
+				}, nil
+			}
+
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "reported",
+				NoShowReason: "Cleaner has not arrived",
+			}, nil
+		},
+		reportNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			reportedBy uint,
+			reason string,
+		) error {
+			reportCalled = true
+
+			if bookingID != 10 {
+				t.Fatalf("expected booking ID 10, got %d", bookingID)
+			}
+
+			if reportedBy != 5 {
+				t.Fatalf("expected reporter ID 5, got %d", reportedBy)
+			}
+
+			if reason != "Cleaner has not arrived" {
+				t.Fatalf("unexpected reason %q", reason)
+			}
+
+			return nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReportNoShow(
+		context.Background(),
+		10,
+		5,
+		"client",
+		ReportNoShowRequest{
+			Reason: "  Cleaner has not arrived  ",
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if booking == nil {
+		t.Fatal("expected booking")
+	}
+
+	if booking.NoShowStatus != "reported" {
+		t.Fatalf(
+			"expected reported status, got %q",
+			booking.NoShowStatus,
+		)
+	}
+
+	if !reportCalled {
+		t.Fatal("expected ReportNoShow repository method to be called")
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected GetByID twice, got %d", getCalls)
+	}
+}
+
+func TestService_ReportNoShow_TooEarly(t *testing.T) {
+	scheduledAt := time.Now().Add(-5 * time.Minute)
+	reportCalled := false
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "none",
+			}, nil
+		},
+		reportNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			reportedBy uint,
+			reason string,
+		) error {
+			reportCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReportNoShow(
+		context.Background(),
+		10,
+		5,
+		"client",
+		ReportNoShowRequest{
+			Reason: "Cleaner has not arrived",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrNoShowTooEarly) {
+		t.Fatalf("expected ErrNoShowTooEarly, got %v", err)
+	}
+
+	if reportCalled {
+		t.Fatal("repository ReportNoShow should not be called")
+	}
+}
+
+func TestService_ReportNoShow_Forbidden(t *testing.T) {
+	scheduledAt := time.Now().Add(-30 * time.Minute)
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "none",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReportNoShow(
+		context.Background(),
+		10,
+		77,
+		"client",
+		ReportNoShowRequest{
+			Reason: "Cleaner has not arrived",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestService_ReportNoShow_InvalidStatus(t *testing.T) {
+	scheduledAt := time.Now().Add(-30 * time.Minute)
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "in_progress",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "none",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReportNoShow(
+		context.Background(),
+		10,
+		5,
+		"client",
+		ReportNoShowRequest{
+			Reason: "Cleaner has not arrived",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrInvalidStatus) {
+		t.Fatalf("expected ErrInvalidStatus, got %v", err)
+	}
+}
+
+func TestService_ReportNoShow_AlreadyReported(t *testing.T) {
+	scheduledAt := time.Now().Add(-30 * time.Minute)
+	reportCalled := false
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "reported",
+			}, nil
+		},
+		reportNoShowFn: func(
+			context.Context,
+			uint,
+			uint,
+			string,
+		) error {
+			reportCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReportNoShow(
+		context.Background(),
+		10,
+		5,
+		"client",
+		ReportNoShowRequest{
+			Reason: "Cleaner has not arrived",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrNoShowAlreadyReported) {
+		t.Fatalf(
+			"expected ErrNoShowAlreadyReported, got %v",
+			err,
+		)
+	}
+
+	if reportCalled {
+		t.Fatal("repository ReportNoShow should not be called")
+	}
+}
+
+func TestService_ReportNoShow_RepositoryError(t *testing.T) {
+	scheduledAt := time.Now().Add(-30 * time.Minute)
+	expectedErr := errors.New("report failed")
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "none",
+			}, nil
+		},
+		reportNoShowFn: func(
+			context.Context,
+			uint,
+			uint,
+			string,
+		) error {
+			return expectedErr
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReportNoShow(
+		context.Background(),
+		10,
+		5,
+		"client",
+		ReportNoShowRequest{
+			Reason: "Cleaner has not arrived",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+}
+
+func TestService_RespondToNoShow_Success(t *testing.T) {
+	getCalls := 0
+	responseCalled := false
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					NoShowStatus: "reported",
+				}, nil
+			}
+
+			return &Booking{
+				ID:             10,
+				ClientID:       5,
+				CleanerID:      8,
+				Status:         "confirmed",
+				NoShowStatus:   "disputed",
+				NoShowResponse: "I was at the property",
+			}, nil
+		},
+		respondToNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			response string,
+		) error {
+			responseCalled = true
+
+			if bookingID != 10 {
+				t.Fatalf("expected booking ID 10, got %d", bookingID)
+			}
+
+			if response != "I was at the property" {
+				t.Fatalf("unexpected response %q", response)
+			}
+
+			return nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.RespondToNoShow(
+		context.Background(),
+		10,
+		8,
+		"cleaner",
+		RespondToNoShowRequest{
+			Response: "  I was at the property  ",
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if booking == nil {
+		t.Fatal("expected booking")
+	}
+
+	if booking.NoShowStatus != "disputed" {
+		t.Fatalf(
+			"expected disputed status, got %q",
+			booking.NoShowStatus,
+		)
+	}
+
+	if !responseCalled {
+		t.Fatal("expected RespondToNoShow repository call")
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected GetByID twice, got %d", getCalls)
+	}
+}
+
+func TestService_RespondToNoShow_Forbidden(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				NoShowStatus: "reported",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.RespondToNoShow(
+		context.Background(),
+		10,
+		55,
+		"cleaner",
+		RespondToNoShowRequest{
+			Response: "I attended",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestService_RespondToNoShow_NotReported(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				NoShowStatus: "none",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.RespondToNoShow(
+		context.Background(),
+		10,
+		8,
+		"cleaner",
+		RespondToNoShowRequest{
+			Response: "I attended",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrNoShowNotReported) {
+		t.Fatalf(
+			"expected ErrNoShowNotReported, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_RespondToNoShow_AlreadyReviewed(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				NoShowStatus: "confirmed",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.RespondToNoShow(
+		context.Background(),
+		10,
+		8,
+		"cleaner",
+		RespondToNoShowRequest{
+			Response: "I attended",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrNoShowAlreadyReviewed) {
+		t.Fatalf(
+			"expected ErrNoShowAlreadyReviewed, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_RespondToNoShow_ResponseExists(t *testing.T) {
+	respondedAt := time.Now()
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:                10,
+				ClientID:          5,
+				CleanerID:         8,
+				NoShowStatus:      "disputed",
+				NoShowRespondedAt: &respondedAt,
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.RespondToNoShow(
+		context.Background(),
+		10,
+		8,
+		"cleaner",
+		RespondToNoShowRequest{
+			Response: "Another response",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrNoShowResponseExists) {
+		t.Fatalf(
+			"expected ErrNoShowResponseExists, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_ReviewNoShow_ConfirmedSuccess(t *testing.T) {
+	getCalls := 0
+	reviewCalled := false
+	countCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					NoShowStatus: "disputed",
+				}, nil
+			}
+
+			return &Booking{
+				ID:                 10,
+				ClientID:           5,
+				CleanerID:          8,
+				Status:             "cancelled",
+				NoShowStatus:       "confirmed",
+				CancellationReason: "Confirmed cleaner no-show",
+			}, nil
+		},
+		reviewNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			reviewedBy uint,
+			decision string,
+			note string,
+		) error {
+			reviewCalled = true
+
+			if bookingID != 10 {
+				t.Fatalf("expected booking ID 10, got %d", bookingID)
+			}
+
+			if reviewedBy != 99 {
+				t.Fatalf("expected reviewer ID 99, got %d", reviewedBy)
+			}
+
+			if decision != "confirmed" {
+				t.Fatalf(
+					"expected confirmed decision, got %q",
+					decision,
+				)
+			}
+
+			if note != "Evidence supports client report" {
+				t.Fatalf("unexpected note %q", note)
+			}
+
+			return nil
+		},
+		countConfirmedNoShowsFn: func(
+			ctx context.Context,
+			cleanerID uint,
+			since time.Time,
+		) (int, error) {
+			countCalls++
+
+			if cleanerID != 8 {
+				t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+			}
+
+			return 1, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "  CONFIRMED  ",
+			Note:     "  Evidence supports client report  ",
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if booking == nil {
+		t.Fatal("expected booking")
+	}
+
+	if booking.NoShowStatus != "confirmed" {
+		t.Fatalf(
+			"expected confirmed no-show, got %q",
+			booking.NoShowStatus,
+		)
+	}
+
+	if booking.Status != "cancelled" {
+		t.Fatalf(
+			"expected booking cancelled, got %q",
+			booking.Status,
+		)
+	}
+
+	if !reviewCalled {
+		t.Fatal("expected ReviewNoShow repository call")
+	}
+
+	if countCalls != 2 {
+		t.Fatalf(
+			"expected confirmed no-show count twice, got %d",
+			countCalls,
+		)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected GetByID twice, got %d", getCalls)
+	}
+}
+
+func TestService_ReviewNoShow_RejectedSuccess(t *testing.T) {
+	getCalls := 0
+	reviewCalled := false
+	countCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					NoShowStatus: "disputed",
+				}, nil
+			}
+
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				NoShowStatus: "rejected",
+			}, nil
+		},
+		reviewNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			reviewedBy uint,
+			decision string,
+			note string,
+		) error {
+			reviewCalled = true
+
+			if decision != "rejected" {
+				t.Fatalf(
+					"expected rejected decision, got %q",
+					decision,
+				)
+			}
+
+			return nil
+		},
+		countConfirmedNoShowsFn: func(
+			context.Context,
+			uint,
+			time.Time,
+		) (int, error) {
+			countCalls++
+			return 0, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "rejected",
+			Note:     "Cleaner supplied evidence",
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if booking == nil {
+		t.Fatal("expected booking")
+	}
+
+	if booking.NoShowStatus != "rejected" {
+		t.Fatalf(
+			"expected rejected status, got %q",
+			booking.NoShowStatus,
+		)
+	}
+
+	if !reviewCalled {
+		t.Fatal("expected ReviewNoShow repository call")
+	}
+
+	if countCalls != 0 {
+		t.Fatalf(
+			"expected no reliability count for rejected report, got %d",
+			countCalls,
+		)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected GetByID twice, got %d", getCalls)
+	}
+}
+
+func TestService_ReviewNoShow_NonAdminForbidden(t *testing.T) {
+	reviewCalled := false
+
+	repo := &mockRepository{
+		reviewNoShowFn: func(
+			context.Context,
+			uint,
+			uint,
+			string,
+			string,
+		) error {
+			reviewCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		5,
+		"client",
+		ReviewNoShowRequest{
+			Decision: "confirmed",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+
+	if reviewCalled {
+		t.Fatal("repository ReviewNoShow should not be called")
+	}
+}
+
+func TestService_ReviewNoShow_InvalidDecision(t *testing.T) {
+	service := NewService(
+		&mockRepository{},
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "maybe",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrInvalidNoShowDecision) {
+		t.Fatalf(
+			"expected ErrInvalidNoShowDecision, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_ReviewNoShow_NotReported(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				NoShowStatus: "none",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "confirmed",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrNoShowNotReported) {
+		t.Fatalf(
+			"expected ErrNoShowNotReported, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_ReviewNoShow_AlreadyReviewed(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "cancelled",
+				NoShowStatus: "confirmed",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "confirmed",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, ErrNoShowAlreadyReviewed) {
+		t.Fatalf(
+			"expected ErrNoShowAlreadyReviewed, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_ReviewNoShow_RepositoryError(t *testing.T) {
+	expectedErr := errors.New("review failed")
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				NoShowStatus: "reported",
+			}, nil
+		},
+		reviewNoShowFn: func(
+			context.Context,
+			uint,
+			uint,
+			string,
+			string,
+		) error {
+			return expectedErr
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "confirmed",
+			Note:     "Reviewed",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+}
+
+func TestService_ReviewNoShow_Count90DaysError(t *testing.T) {
+	expectedErr := errors.New("count failed")
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				NoShowStatus: "reported",
+			}, nil
+		},
+		reviewNoShowFn: func(
+			context.Context,
+			uint,
+			uint,
+			string,
+			string,
+		) error {
+			return nil
+		},
+		countConfirmedNoShowsFn: func(
+			context.Context,
+			uint,
+			time.Time,
+		) (int, error) {
+			return 0, expectedErr
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "confirmed",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+}
+
+func TestService_ReviewNoShow_CountSixMonthsError(t *testing.T) {
+	expectedErr := errors.New("six month count failed")
+	countCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				NoShowStatus: "reported",
+			}, nil
+		},
+		reviewNoShowFn: func(
+			context.Context,
+			uint,
+			uint,
+			string,
+			string,
+		) error {
+			return nil
+		},
+		countConfirmedNoShowsFn: func(
+			context.Context,
+			uint,
+			time.Time,
+		) (int, error) {
+			countCalls++
+
+			if countCalls == 1 {
+				return 2, nil
+			}
+
+			return 0, expectedErr
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "confirmed",
+		},
+	)
+
+	if booking != nil {
+		t.Fatalf("expected nil booking, got %+v", booking)
+	}
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if countCalls != 2 {
+		t.Fatalf("expected two count calls, got %d", countCalls)
+	}
+}
+
+func TestService_ProcessBookingReminders_24HourReminder(t *testing.T) {
+	now := time.Date(
+		2026,
+		time.September,
+		14,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	scheduledAt := now.Add(20 * time.Hour)
+
+	var sentTo []uint
+	var dedupeKeys []string
+	markCalled := false
+
+	repo := &mockRepository{
+		listUpcomingForRemindersFn: func(
+			ctx context.Context,
+			gotNow time.Time,
+			horizon time.Time,
+		) ([]Booking, error) {
+			if !gotNow.Equal(now) {
+				t.Fatalf(
+					"expected now %v, got %v",
+					now,
+					gotNow,
+				)
+			}
+
+			expectedHorizon := now.Add(24 * time.Hour)
+
+			if !horizon.Equal(expectedHorizon) {
+				t.Fatalf(
+					"expected horizon %v, got %v",
+					expectedHorizon,
+					horizon,
+				)
+			}
+
+			return []Booking{
+				{
+					ID:          10,
+					ClientID:    5,
+					CleanerID:   8,
+					Status:      "confirmed",
+					ScheduledAt: &scheduledAt,
+				},
+			}, nil
+		},
+
+		mark24HourReminderSentFn: func(
+			ctx context.Context,
+			bookingID uint,
+			sentAt time.Time,
+		) error {
+			markCalled = true
+
+			if bookingID != 10 {
+				t.Fatalf(
+					"expected booking ID 10, got %d",
+					bookingID,
+				)
+			}
+
+			if !sentAt.Equal(now) {
+				t.Fatalf(
+					"expected sentAt %v, got %v",
+					now,
+					sentAt,
+				)
+			}
+
+			return nil
+		},
+	}
+
+	notificationRepo := &mockReminderNotificationRepository{
+		createOnceFn: func(
+			ctx context.Context,
+			notification *notificationsdomain.Notification,
+			dedupeKey string,
+		) (bool, error) {
+			sentTo = append(
+				sentTo,
+				notification.UserID,
+			)
+
+			dedupeKeys = append(
+				dedupeKeys,
+				dedupeKey,
+			)
+
+			if notification.Type != "booking_reminder" {
+				t.Fatalf(
+					"expected booking_reminder type, got %q",
+					notification.Type,
+				)
+			}
+
+			if notification.Title != "Booking reminder" {
+				t.Fatalf(
+					"unexpected title %q",
+					notification.Title,
+				)
+			}
+
+			return true, nil
+		},
+	}
+
+	notificationService := notificationsdomain.NewService(
+		notificationRepo,
+	)
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		notificationService,
+	)
+
+	err := service.ProcessBookingReminders(
+		context.Background(),
+		now,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if len(sentTo) != 2 {
+		t.Fatalf(
+			"expected 2 notifications, got %d",
+			len(sentTo),
+		)
+	}
+
+	if sentTo[0] != 5 || sentTo[1] != 8 {
+		t.Fatalf(
+			"expected client 5 and cleaner 8, got %v",
+			sentTo,
+		)
+	}
+
+	if len(dedupeKeys) != 2 {
+		t.Fatalf(
+			"expected 2 dedupe keys, got %d",
+			len(dedupeKeys),
+		)
+	}
+
+	if dedupeKeys[0] != "booking_reminder:24h:10:5" {
+		t.Fatalf(
+			"unexpected client dedupe key %q",
+			dedupeKeys[0],
+		)
+	}
+
+	if dedupeKeys[1] != "booking_reminder:24h:10:8" {
+		t.Fatalf(
+			"unexpected cleaner dedupe key %q",
+			dedupeKeys[1],
+		)
+	}
+
+	if !markCalled {
+		t.Fatal(
+			"expected 24-hour reminder to be marked sent",
+		)
+	}
+}
+
+func TestService_ProcessBookingReminders_2HourReminder(t *testing.T) {
+	now := time.Date(
+		2026,
+		time.September,
+		14,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	scheduledAt := now.Add(90 * time.Minute)
+
+	notificationCalls := 0
+	mark2HourCalled := false
+	mark24HourCalled := false
+
+	repo := &mockRepository{
+		listUpcomingForRemindersFn: func(
+			ctx context.Context,
+			now time.Time,
+			horizon time.Time,
+		) ([]Booking, error) {
+			return []Booking{
+				{
+					ID:          11,
+					ClientID:    5,
+					CleanerID:   8,
+					Status:      "confirmed",
+					ScheduledAt: &scheduledAt,
+				},
+			}, nil
+		},
+
+		mark24HourReminderSentFn: func(
+			ctx context.Context,
+			bookingID uint,
+			sentAt time.Time,
+		) error {
+			mark24HourCalled = true
+			return nil
+		},
+
+		mark2HourReminderSentFn: func(
+			ctx context.Context,
+			bookingID uint,
+			sentAt time.Time,
+		) error {
+			mark2HourCalled = true
+
+			if bookingID != 11 {
+				t.Fatalf(
+					"expected booking ID 11, got %d",
+					bookingID,
+				)
+			}
+
+			return nil
+		},
+	}
+
+	notificationRepo := &mockReminderNotificationRepository{
+		createOnceFn: func(
+			ctx context.Context,
+			notification *notificationsdomain.Notification,
+			dedupeKey string,
+		) (bool, error) {
+			notificationCalls++
+
+			if notification.Title != "Booking starts soon" {
+				t.Fatalf(
+					"unexpected title %q",
+					notification.Title,
+				)
+			}
+
+			expectedClientKey :=
+				"booking_reminder:2h:11:5"
+
+			expectedCleanerKey :=
+				"booking_reminder:2h:11:8"
+
+			if dedupeKey != expectedClientKey &&
+				dedupeKey != expectedCleanerKey {
+				t.Fatalf(
+					"unexpected dedupe key %q",
+					dedupeKey,
+				)
+			}
+
+			return true, nil
+		},
+	}
+
+	notificationService := notificationsdomain.NewService(
+		notificationRepo,
+	)
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		notificationService,
+	)
+
+	err := service.ProcessBookingReminders(
+		context.Background(),
+		now,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if notificationCalls != 2 {
+		t.Fatalf(
+			"expected 2 notifications, got %d",
+			notificationCalls,
+		)
+	}
+
+	if !mark2HourCalled {
+		t.Fatal(
+			"expected 2-hour reminder to be marked sent",
+		)
+	}
+
+	if mark24HourCalled {
+		t.Fatal(
+			"did not expect 24-hour reminder to be marked",
+		)
+	}
+}
+
+func TestService_ProcessBookingReminders_Inside2HoursDoesNotSend24HourReminder(t *testing.T) {
+	now := time.Date(
+		2026,
+		time.September,
+		14,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	scheduledAt := now.Add(45 * time.Minute)
+
+	var dedupeKeys []string
+
+	repo := &mockRepository{
+		listUpcomingForRemindersFn: func(
+			ctx context.Context,
+			now time.Time,
+			horizon time.Time,
+		) ([]Booking, error) {
+			return []Booking{
+				{
+					ID:          12,
+					ClientID:    20,
+					CleanerID:   30,
+					Status:      "confirmed",
+					ScheduledAt: &scheduledAt,
+				},
+			}, nil
+		},
+
+		mark2HourReminderSentFn: func(
+			ctx context.Context,
+			bookingID uint,
+			sentAt time.Time,
+		) error {
+			return nil
+		},
+	}
+
+	notificationRepo := &mockReminderNotificationRepository{
+		createOnceFn: func(
+			ctx context.Context,
+			notification *notificationsdomain.Notification,
+			dedupeKey string,
+		) (bool, error) {
+			dedupeKeys = append(
+				dedupeKeys,
+				dedupeKey,
+			)
+
+			return true, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		notificationsdomain.NewService(
+			notificationRepo,
+		),
+	)
+
+	err := service.ProcessBookingReminders(
+		context.Background(),
+		now,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if len(dedupeKeys) != 2 {
+		t.Fatalf(
+			"expected 2 reminder notifications, got %d",
+			len(dedupeKeys),
+		)
+	}
+
+	for _, key := range dedupeKeys {
+		if key == "booking_reminder:24h:12:20" ||
+			key == "booking_reminder:24h:12:30" {
+			t.Fatalf(
+				"unexpected 24-hour reminder %q",
+				key,
+			)
+		}
+	}
+}
+
+func TestService_ProcessBookingReminders_AlreadySentIsSkipped(t *testing.T) {
+	now := time.Date(
+		2026,
+		time.September,
+		14,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	scheduledAt := now.Add(10 * time.Hour)
+	alreadySentAt := now.Add(-time.Hour)
+
+	notificationCalls := 0
+	markCalls := 0
+
+	repo := &mockRepository{
+		listUpcomingForRemindersFn: func(
+			ctx context.Context,
+			now time.Time,
+			horizon time.Time,
+		) ([]Booking, error) {
+			return []Booking{
+				{
+					ID:                13,
+					ClientID:          5,
+					CleanerID:         8,
+					Status:            "confirmed",
+					ScheduledAt:       &scheduledAt,
+					Reminder24hSentAt: &alreadySentAt,
+				},
+			}, nil
+		},
+
+		mark24HourReminderSentFn: func(
+			ctx context.Context,
+			bookingID uint,
+			sentAt time.Time,
+		) error {
+			markCalls++
+			return nil
+		},
+	}
+
+	notificationRepo := &mockReminderNotificationRepository{
+		createOnceFn: func(
+			ctx context.Context,
+			notification *notificationsdomain.Notification,
+			dedupeKey string,
+		) (bool, error) {
+			notificationCalls++
+			return true, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		notificationsdomain.NewService(
+			notificationRepo,
+		),
+	)
+
+	err := service.ProcessBookingReminders(
+		context.Background(),
+		now,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if notificationCalls != 0 {
+		t.Fatalf(
+			"expected no notifications, got %d",
+			notificationCalls,
+		)
+	}
+
+	if markCalls != 0 {
+		t.Fatalf(
+			"expected no mark calls, got %d",
+			markCalls,
+		)
+	}
+}
+
+func TestService_ProcessBookingReminders_NotificationErrorDoesNotMarkSent(t *testing.T) {
+	now := time.Date(
+		2026,
+		time.September,
+		14,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	scheduledAt := now.Add(18 * time.Hour)
+
+	expectedErr := errors.New(
+		"notification insert failed",
+	)
+
+	notificationCalls := 0
+	markCalled := false
+
+	repo := &mockRepository{
+		listUpcomingForRemindersFn: func(
+			ctx context.Context,
+			now time.Time,
+			horizon time.Time,
+		) ([]Booking, error) {
+			return []Booking{
+				{
+					ID:          14,
+					ClientID:    5,
+					CleanerID:   8,
+					Status:      "confirmed",
+					ScheduledAt: &scheduledAt,
+				},
+			}, nil
+		},
+
+		mark24HourReminderSentFn: func(
+			ctx context.Context,
+			bookingID uint,
+			sentAt time.Time,
+		) error {
+			markCalled = true
+			return nil
+		},
+	}
+
+	notificationRepo := &mockReminderNotificationRepository{
+		createOnceFn: func(
+			ctx context.Context,
+			notification *notificationsdomain.Notification,
+			dedupeKey string,
+		) (bool, error) {
+			notificationCalls++
+
+			if notificationCalls == 2 {
+				return false, expectedErr
+			}
+
+			return true, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		notificationsdomain.NewService(
+			notificationRepo,
+		),
+	)
+
+	err := service.ProcessBookingReminders(
+		context.Background(),
+		now,
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf(
+			"expected %v, got %v",
+			expectedErr,
+			err,
+		)
+	}
+
+	if markCalled {
+		t.Fatal(
+			"reminder must not be marked sent when a recipient notification fails",
+		)
+	}
+}
+
+func TestService_ProcessBookingReminders_ListRepositoryError(t *testing.T) {
+	now := time.Date(
+		2026,
+		time.September,
+		14,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	expectedErr := errors.New(
+		"booking query failed",
+	)
+
+	repo := &mockRepository{
+		listUpcomingForRemindersFn: func(
+			ctx context.Context,
+			now time.Time,
+			horizon time.Time,
+		) ([]Booking, error) {
+			return nil, expectedErr
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	err := service.ProcessBookingReminders(
+		context.Background(),
+		now,
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf(
+			"expected %v, got %v",
+			expectedErr,
+			err,
+		)
+	}
+}
+
+func TestService_ProcessBookingReminders_DuplicateNotificationsStillMarkSent(t *testing.T) {
+	now := time.Date(
+		2026,
+		time.September,
+		14,
+		12,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	scheduledAt := now.Add(12 * time.Hour)
+
+	notificationCalls := 0
+	markCalled := false
+
+	repo := &mockRepository{
+		listUpcomingForRemindersFn: func(
+			ctx context.Context,
+			now time.Time,
+			horizon time.Time,
+		) ([]Booking, error) {
+			return []Booking{
+				{
+					ID:          15,
+					ClientID:    5,
+					CleanerID:   8,
+					Status:      "confirmed",
+					ScheduledAt: &scheduledAt,
+				},
+			}, nil
+		},
+
+		mark24HourReminderSentFn: func(
+			ctx context.Context,
+			bookingID uint,
+			sentAt time.Time,
+		) error {
+			markCalled = true
+
+			if bookingID != 15 {
+				t.Fatalf(
+					"expected booking ID 15, got %d",
+					bookingID,
+				)
+			}
+
+			return nil
+		},
+	}
+
+	notificationRepo := &mockReminderNotificationRepository{
+		createOnceFn: func(
+			ctx context.Context,
+			notification *notificationsdomain.Notification,
+			dedupeKey string,
+		) (bool, error) {
+			notificationCalls++
+
+			// false + nil means this exact notification
+			// already exists. That is still a successful
+			// reminder outcome.
+			return false, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		notificationsdomain.NewService(
+			notificationRepo,
+		),
+	)
+
+	err := service.ProcessBookingReminders(
+		context.Background(),
+		now,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if notificationCalls != 2 {
+		t.Fatalf(
+			"expected both recipient dedupe checks, got %d",
+			notificationCalls,
+		)
+	}
+
+	if !markCalled {
+		t.Fatal(
+			"expected booking reminder to be marked sent after duplicate-safe notifications",
+		)
 	}
 }

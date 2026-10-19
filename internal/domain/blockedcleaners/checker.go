@@ -16,10 +16,10 @@ func NewChecker(db *sql.DB) *Checker {
 func (c *Checker) IsBlocked(ctx context.Context, clientID uint, cleanerID uint) (bool, error) {
 	query := `
 		SELECT EXISTS (
-			SELECT 1 
+			SELECT 1
 			FROM blocked_cleaners
-			WHERE client_id = $1 
-			AND cleaner_id = $2 
+			WHERE client_id = $1
+			AND cleaner_id = $2
 		)
 	`
 
@@ -27,9 +27,9 @@ func (c *Checker) IsBlocked(ctx context.Context, clientID uint, cleanerID uint) 
 
 	err := c.db.QueryRowContext(
 		ctx,
-		query, 
+		query,
 		clientID,
-		cleanerID, 
+		cleanerID,
 	).Scan(&exists)
 
 	return exists, err

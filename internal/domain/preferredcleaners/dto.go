@@ -1,6 +1,5 @@
 package preferredcleaners
 
 type CreatePreferredCleanerRequest struct {
-	CleanerID 	uint	`json:"cleaner_id"`
+	CleanerID uint `json:"cleaner_id"`
 }
-

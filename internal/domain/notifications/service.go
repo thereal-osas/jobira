@@ -82,3 +82,53 @@ func (s *Service) MarkAllAsRead(ctx context.Context, userID uint) error {
 
 	return s.repo.MarkAllAsRead(ctx, userID)
 }
+
+func (s *Service) CreateOnce(ctx context.Context, dedupeKey string, req CreateNotificationsRequest) (*Notification, bool, error) {
+	dedupeKey = strings.TrimSpace(dedupeKey)
+	req.Title = strings.TrimSpace(req.Title)
+	req.Message = strings.TrimSpace(req.Message)
+	req.Type = strings.TrimSpace(req.Type)
+
+	if dedupeKey == "" {
+		return nil, false, ErrInvalidInput
+	}
+
+	if req.UserID == 0 {
+		return nil, false, ErrInvalidInput
+	}
+
+	if req.Title == "" {
+		return nil, false, ErrInvalidInput
+	}
+
+	if req.Message == "" {
+		return nil, false, ErrInvalidInput
+	}
+
+	if req.Type == "" {
+		return nil, false, ErrInvalidInput
+	}
+
+	notification := &Notification{
+		UserID:  req.UserID,
+		Title:   req.Title,
+		Message: req.Message,
+		Type:    req.Type,
+		IsRead:  false,
+	}
+
+	created, err := s.repo.CreateOnce(
+		ctx,
+		notification,
+		dedupeKey,
+	)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if !created {
+		return nil, false, nil
+	}
+
+	return notification, true, nil
+}

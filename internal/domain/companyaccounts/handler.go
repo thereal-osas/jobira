@@ -76,11 +76,6 @@ func (h *Handler) AddMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if errors.Is(err, ErrInvalidInput) {
-		response.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
 	if errors.Is(err, ErrCompanyNotFound) {
 		response.Error(w, http.StatusNotFound, err.Error())
 		return
@@ -124,31 +119,43 @@ func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	companyID, err := parseIDParam(r, "companyID")
+	companyID, err := parseIDParam(
+		r,
+		"companyID",
+	)
 	if err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid company id")
+		response.Error(
+			w,
+			http.StatusBadRequest,
+			ErrInvalidInput.Error(),
+		)
 		return
 	}
 
-	userID, err := parseIDParam(r, "userID")
+	userID, err := parseIDParam(
+		r,
+		"userID",
+	)
 	if err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid user id")
+		response.Error(
+			w,
+			http.StatusBadRequest,
+			ErrInvalidInput.Error(),
+		)
 		return
 	}
 
-	err = h.service.RemoveMember(r.Context(), companyID, currentUser.UserID, userID)
-	if errors.Is(err, ErrInvalidInput) {
-		response.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if errors.Is(err, ErrCompanyNotFound) {
-		response.Error(w, http.StatusNotFound, err.Error())
-		return
-	}
-
+	err = h.service.RemoveMember(
+		r.Context(),
+		companyID,
+		currentUser.UserID,
+		userID,
+	)
 	if err != nil {
-		response.Error(w, http.StatusInternalServerError, err.Error())
+		writeCompanyMutationError(
+			w,
+			err,
+		)
 		return
 	}
 
@@ -158,10 +165,9 @@ func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
-	currentUser, err :=
-		identity.FromContext(
-			r.Context(),
-		)
+	currentUser, err := identity.FromContext(
+		r.Context(),
+	)
 	if err != nil {
 		response.Error(
 			w,
@@ -171,15 +177,29 @@ func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	companyID, err := parseIDParam(r, "companyID")
+	companyID, err := parseIDParam(
+		r,
+		"companyID",
+	)
 	if err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid company id")
+		response.Error(
+			w,
+			http.StatusBadRequest,
+			ErrInvalidInput.Error(),
+		)
 		return
 	}
 
-	members, err := h.service.ListMembers(r.Context(), companyID, currentUser.UserID)
-	if errors.Is(err, ErrInvalidInput) {
-		response.Error(w, http.StatusBadRequest, err.Error())
+	members, err := h.service.ListMembers(
+		r.Context(),
+		companyID,
+		currentUser.UserID,
+	)
+	if err != nil {
+		writeCompanyMutationError(
+			w,
+			err,
+		)
 		return
 	}
 

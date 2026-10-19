@@ -306,6 +306,342 @@ func TestHandler_Create_InternalServerError(t *testing.T) {
 	}
 }
 
+func TestHandler_Duplicate_Success(t *testing.T) {
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return &Job{
+				ID:          id,
+				ClientID:    5,
+				Title:       "Cleaner needed",
+				Description: "Clean a flat",
+				Location:    "London",
+				JobType:     "domestic",
+				ListingType: "shift",
+				Budget:      80,
+				Status:      "closed",
+			}, nil
+		},
+		CreateFunc: func(ctx context.Context, job *Job) error {
+			job.ID = 99
+			return nil
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPost,
+		"/jobs/12/duplicate",
+		"",
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Duplicate(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusCreated,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+
+	var job Job
+
+	if err := json.NewDecoder(rec.Body).Decode(&job); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+
+	if job.ID != 99 {
+		t.Fatalf(
+			"expected duplicated job ID 99, got %d",
+			job.ID,
+		)
+	}
+
+	if job.ClientID != 5 {
+		t.Fatalf(
+			"expected client ID 5, got %d",
+			job.ClientID,
+		)
+	}
+
+	if job.Status != "open" {
+		t.Fatalf(
+			"expected duplicated job status open, got %q",
+			job.Status,
+		)
+	}
+}
+
+func TestHandler_Duplicate_Unauthorized(t *testing.T) {
+	handler := NewHandler(
+		NewService(&MockRepository{}, nil, nil),
+	)
+
+	req := requestWithURLParam(
+		http.MethodPost,
+		"/jobs/12/duplicate",
+		"",
+		"id",
+		"12",
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Duplicate(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusUnauthorized,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Duplicate_InvalidID(t *testing.T) {
+	handler := NewHandler(
+		NewService(&MockRepository{}, nil, nil),
+	)
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPost,
+		"/jobs/not-a-number/duplicate",
+		"",
+		"id",
+		"not-a-number",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Duplicate(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Duplicate_InvalidInput(t *testing.T) {
+	handler := NewHandler(
+		NewService(&MockRepository{}, nil, nil),
+	)
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPost,
+		"/jobs/0/duplicate",
+		"",
+		"id",
+		"0",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Duplicate(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Duplicate_NotFound(t *testing.T) {
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return nil, ErrJobNotFound
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPost,
+		"/jobs/99/duplicate",
+		"",
+		"id",
+		"99",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Duplicate(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusNotFound,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Duplicate_Forbidden(t *testing.T) {
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return &Job{
+				ID:       id,
+				ClientID: 99,
+			}, nil
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPost,
+		"/jobs/12/duplicate",
+		"",
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Duplicate(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusForbidden,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Duplicate_DailyLimit(t *testing.T) {
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return &Job{
+				ID:          id,
+				ClientID:    5,
+				Title:       "Cleaner needed",
+				Description: "Clean a flat",
+				Location:    "London",
+				JobType:     "domestic",
+				ListingType: "shift",
+				Budget:      80,
+				Status:      "closed",
+			}, nil
+		},
+		CreateFunc: func(ctx context.Context, job *Job) error {
+			return subscriptionaccess.ErrDailyJobPostLimit
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPost,
+		"/jobs/12/duplicate",
+		"",
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Duplicate(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusForbidden,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Duplicate_InternalServerError(t *testing.T) {
+	expected := errors.New("create failed")
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return &Job{
+				ID:          id,
+				ClientID:    5,
+				Title:       "Cleaner needed",
+				Description: "Clean a flat",
+				Location:    "London",
+				JobType:     "domestic",
+				ListingType: "shift",
+				Budget:      80,
+				Status:      "closed",
+			}, nil
+		},
+		CreateFunc: func(ctx context.Context, job *Job) error {
+			return expected
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPost,
+		"/jobs/12/duplicate",
+		"",
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.Duplicate(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusInternalServerError,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
 func TestHandler_GetByID_Success(t *testing.T) {
 	repo := &MockRepository{
 		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
@@ -722,6 +1058,345 @@ func TestHandler_Update_InvalidJSON(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected %d got %d", http.StatusBadRequest, rec.Code)
+	}
+}
+
+func TestHandler_ChangeStatus_Success(t *testing.T) {
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return &Job{
+				ID:       id,
+				ClientID: 5,
+				Status:   "open",
+			}, nil
+		},
+		UpdateFunc: func(ctx context.Context, job *Job) error {
+			if job.Status != "paused" {
+				t.Fatalf("expected paused status, got %q", job.Status)
+			}
+
+			return nil
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPatch,
+		"/jobs/12/status",
+		`{"status":"paused"}`,
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusOK,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+
+	var job Job
+
+	if err := json.NewDecoder(rec.Body).Decode(&job); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+
+	if job.ID != 12 {
+		t.Fatalf("expected job ID 12, got %d", job.ID)
+	}
+
+	if job.Status != "paused" {
+		t.Fatalf("expected paused status, got %q", job.Status)
+	}
+}
+
+func TestHandler_ChangeStatus_Unauthorized(t *testing.T) {
+	handler := NewHandler(NewService(&MockRepository{}, nil, nil))
+
+	req := requestWithURLParam(
+		http.MethodPatch,
+		"/jobs/12/status",
+		`{"status":"paused"}`,
+		"id",
+		"12",
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusUnauthorized,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ChangeStatus_InvalidID(t *testing.T) {
+	handler := NewHandler(NewService(&MockRepository{}, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPatch,
+		"/jobs/not-a-number/status",
+		`{"status":"paused"}`,
+		"id",
+		"not-a-number",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusBadRequest,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ChangeStatus_InvalidJSON(t *testing.T) {
+	handler := NewHandler(NewService(&MockRepository{}, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPatch,
+		"/jobs/12/status",
+		`{"status":`,
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusBadRequest,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ChangeStatus_InvalidInput(t *testing.T) {
+	handler := NewHandler(NewService(&MockRepository{}, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPatch,
+		"/jobs/12/status",
+		`{"status":""}`,
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusBadRequest,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ChangeStatus_NotFound(t *testing.T) {
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return nil, ErrJobNotFound
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPatch,
+		"/jobs/99/status",
+		`{"status":"paused"}`,
+		"id",
+		"99",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusNotFound,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ChangeStatus_Forbidden(t *testing.T) {
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return &Job{
+				ID:       id,
+				ClientID: 99,
+				Status:   "open",
+			}, nil
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPatch,
+		"/jobs/12/status",
+		`{"status":"paused"}`,
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusForbidden,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ChangeStatus_InvalidTransition(t *testing.T) {
+	updateCalled := false
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return &Job{
+				ID:       id,
+				ClientID: 5,
+				Status:   "closed",
+			}, nil
+		},
+		UpdateFunc: func(ctx context.Context, job *Job) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPatch,
+		"/jobs/12/status",
+		`{"status":"open"}`,
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusConflict,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+
+	if updateCalled {
+		t.Fatal("invalid transition must not update repository")
+	}
+}
+
+func TestHandler_ChangeStatus_InternalServerError(t *testing.T) {
+	expected := errors.New("update failed")
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
+			return &Job{
+				ID:       id,
+				ClientID: 5,
+				Status:   "open",
+			}, nil
+		},
+		UpdateFunc: func(ctx context.Context, job *Job) error {
+			return expected
+		},
+	}
+
+	handler := NewHandler(NewService(repo, nil, nil))
+
+	req := authenticatedRequestWithURLParam(
+		http.MethodPatch,
+		"/jobs/12/status",
+		`{"status":"paused"}`,
+		"id",
+		"12",
+		identity.UserIdentity{
+			UserID: 5,
+			Role:   "client",
+		},
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.ChangeStatus(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusInternalServerError,
+			rec.Code,
+			rec.Body.String(),
+		)
 	}
 }
 

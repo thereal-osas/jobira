@@ -84,5 +84,10 @@ func (h *Handler) handleLoginError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	if errors.Is(err, ErrAccountSuspended) {
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
+
 	response.Error(w, http.StatusInternalServerError, err.Error())
-} 
+}
