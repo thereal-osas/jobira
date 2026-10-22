@@ -14,6 +14,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Button } from "@/components/ui/button";
 import { ThemeProvider } from "@/components/jobira/theme";
 import { ScrollMotion } from "@/components/jobira/scroll-motion";
+import { AuthProvider } from "@/lib/auth-context";
 
 function NotFoundComponent() {
   return (
@@ -121,7 +122,12 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider><ScrollMotion /><Outlet /></ThemeProvider>
+      <AuthProvider>
+        <ThemeProvider>
+          <ScrollMotion />
+          <Outlet />
+        </ThemeProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

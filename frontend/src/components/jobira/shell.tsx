@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "./logo";
 import { useTheme } from "./theme";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/auth-context";
 
 const nav = [
   { label: "Find Work", to: "/jobs" },
@@ -26,27 +27,98 @@ export function ThemeButton() {
 export function Header() {
   const [open, setOpen] = useState(false);
   const path = useRouterState({ select: (state) => state.location.pathname });
+  const { user, isAuthenticated, logout } = useAuth();
+
+  const portalPath = user?.role === "admin" ? "/admin" : (user?.role === "cleaner" ? "/cleaner" : "/client");
+  const portalLabel = user?.role === "admin" ? "Admin portal" : (user?.role === "cleaner" ? "Pro area" : "Client area");
+
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur-md">
       <div className="page-wrap flex h-[76px] items-center justify-between">
         <Logo />
         <nav className="hidden items-center gap-7 lg:flex" aria-label="Main navigation">
-          {nav.map((item) => <Link key={item.label} to={item.to} {...("hash" in item ? { hash: item.hash } : {})} className={cn("nav-link", path === item.to && item.to !== "/" && "text-foreground")}>{item.label}</Link>)}
+          {nav.map((item) => (
+            <Link
+              key={item.label}
+              to={item.to}
+              {...("hash" in item ? { hash: item.hash } : {})}
+              className={cn("nav-link", path === item.to && item.to !== "/" && "text-foreground")}
+            >
+              {item.label}
+            </Link>
+          ))}
         </nav>
         <div className="hidden items-center gap-2 lg:flex">
           <ThemeButton />
-          <Button variant="ghost" asChild><Link to="/client">Client area</Link></Button>
-          <Button asChild><Link to="/coming-soon">Sign Up <ArrowRight /></Link></Button>
+          {isAuthenticated ? (
+            <>
+              <Button variant="ghost" asChild>
+                <Link to={portalPath}>{portalLabel}</Link>
+              </Button>
+              <Button variant="outline" size="sm" onClick={logout}>
+                Log Out
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" asChild>
+                <Link to="/login">Log In</Link>
+              </Button>
+              <Button asChild>
+                <Link to="/register">
+                  Sign Up <ArrowRight />
+                </Link>
+              </Button>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-1 lg:hidden">
           <ThemeButton />
-          <Button variant="ghost" size="icon" onClick={() => setOpen(!open)} aria-label="Toggle navigation">{open ? <X /> : <Menu />}</Button>
+          <Button variant="ghost" size="icon" onClick={() => setOpen(!open)} aria-label="Toggle navigation">
+            {open ? <X /> : <Menu />}
+          </Button>
         </div>
       </div>
-      {open && <nav className="border-t border-border bg-background px-5 py-4 lg:hidden" aria-label="Mobile navigation">
-        {nav.map((item) => <Link key={item.label} to={item.to} {...("hash" in item ? { hash: item.hash } : {})} onClick={() => setOpen(false)} className="block border-b border-border py-3 text-sm font-semibold">{item.label}</Link>)}
-        <Button className="mt-4 w-full" asChild><Link to="/coming-soon">Create account</Link></Button>
-      </nav>}
+      {open && (
+        <nav className="border-t border-border bg-background px-5 py-4 lg:hidden" aria-label="Mobile navigation">
+          {nav.map((item) => (
+            <Link
+              key={item.label}
+              to={item.to}
+              {...("hash" in item ? { hash: item.hash } : {})}
+              onClick={() => setOpen(false)}
+              className="block border-b border-border py-3 text-sm font-semibold"
+            >
+              {item.label}
+            </Link>
+          ))}
+          {isAuthenticated ? (
+            <div className="mt-4 flex flex-col gap-2">
+              <Button asChild onClick={() => setOpen(false)}>
+                <Link to={portalPath}>{portalLabel}</Link>
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  logout();
+                  setOpen(false);
+                }}
+              >
+                Log Out
+              </Button>
+            </div>
+          ) : (
+            <div className="mt-4 flex flex-col gap-2">
+              <Button variant="outline" asChild onClick={() => setOpen(false)}>
+                <Link to="/login">Log In</Link>
+              </Button>
+              <Button asChild onClick={() => setOpen(false)}>
+                <Link to="/register">Create account</Link>
+              </Button>
+            </div>
+          )}
+        </nav>
+      )}
     </header>
   );
 }

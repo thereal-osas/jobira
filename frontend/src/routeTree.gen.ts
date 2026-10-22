@@ -11,13 +11,16 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as CleanerRouteImport } from './routes/cleaner'
 import { Route as ClientRouteImport } from './routes/client'
 import { Route as ComingSoonRouteImport } from './routes/coming-soon'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as JobsRouteImport } from './routes/jobs'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as PostJobRouteImport } from './routes/post-job'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ProfessionalsRouteImport } from './routes/professionals'
+import { Route as RegisterRouteImport } from './routes/register'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminApplicationsRouteImport } from './routes/admin.applications'
 import { Route as AdminBookingsRouteImport } from './routes/admin.bookings'
@@ -29,6 +32,13 @@ import { Route as AdminReputationRouteImport } from './routes/admin.reputation'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminUsersRouteImport } from './routes/admin.users'
 import { Route as AdminVerificationRouteImport } from './routes/admin.verification'
+import { Route as CleanerIndexRouteImport } from './routes/cleaner.index'
+import { Route as CleanerApplicationsRouteImport } from './routes/cleaner.applications'
+import { Route as CleanerAvailabilityRouteImport } from './routes/cleaner.availability'
+import { Route as CleanerBookingsRouteImport } from './routes/cleaner.bookings'
+import { Route as CleanerPortfolioRouteImport } from './routes/cleaner.portfolio'
+import { Route as CleanerProfileRouteImport } from './routes/cleaner.profile'
+import { Route as CleanerReputationRouteImport } from './routes/cleaner.reputation'
 import { Route as ClientIndexRouteImport } from './routes/client.index'
 import { Route as ClientBookingsRouteImport } from './routes/client.bookings'
 import { Route as ClientFavouritesRouteImport } from './routes/client.favourites'
@@ -47,6 +57,11 @@ const IndexRoute = IndexRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CleanerRoute = CleanerRouteImport.update({
+  id: '/cleaner',
+  path: '/cleaner',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ClientRoute = ClientRouteImport.update({
@@ -69,6 +84,11 @@ const JobsRoute = JobsRouteImport.update({
   path: '/jobs',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PostJobRoute = PostJobRouteImport.update({
   id: '/post-job',
   path: '/post-job',
@@ -82,6 +102,11 @@ const PricingRoute = PricingRouteImport.update({
 const ProfessionalsRoute = ProfessionalsRouteImport.update({
   id: '/professionals',
   path: '/professionals',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterRoute = RegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -139,6 +164,41 @@ const AdminVerificationRoute = AdminVerificationRouteImport.update({
   path: '/verification',
   getParentRoute: () => AdminRoute,
 } as any)
+const CleanerIndexRoute = CleanerIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => CleanerRoute,
+} as any)
+const CleanerApplicationsRoute = CleanerApplicationsRouteImport.update({
+  id: '/applications',
+  path: '/applications',
+  getParentRoute: () => CleanerRoute,
+} as any)
+const CleanerAvailabilityRoute = CleanerAvailabilityRouteImport.update({
+  id: '/availability',
+  path: '/availability',
+  getParentRoute: () => CleanerRoute,
+} as any)
+const CleanerBookingsRoute = CleanerBookingsRouteImport.update({
+  id: '/bookings',
+  path: '/bookings',
+  getParentRoute: () => CleanerRoute,
+} as any)
+const CleanerPortfolioRoute = CleanerPortfolioRouteImport.update({
+  id: '/portfolio',
+  path: '/portfolio',
+  getParentRoute: () => CleanerRoute,
+} as any)
+const CleanerProfileRoute = CleanerProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => CleanerRoute,
+} as any)
+const CleanerReputationRoute = CleanerReputationRouteImport.update({
+  id: '/reputation',
+  path: '/reputation',
+  getParentRoute: () => CleanerRoute,
+} as any)
 const ClientIndexRoute = ClientIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -188,13 +248,16 @@ const ClientSettingsRoute = ClientSettingsRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/cleaner': typeof CleanerRouteWithChildren
   '/client': typeof ClientRouteWithChildren
   '/coming-soon': typeof ComingSoonRoute
   '/dashboard': typeof DashboardRoute
   '/jobs': typeof JobsRoute
+  '/login': typeof LoginRoute
   '/post-job': typeof PostJobRoute
   '/pricing': typeof PricingRoute
   '/professionals': typeof ProfessionalsRoute
+  '/register': typeof RegisterRoute
   '/admin/applications': typeof AdminApplicationsRoute
   '/admin/bookings': typeof AdminBookingsRoute
   '/admin/jobs': typeof AdminJobsRoute
@@ -205,6 +268,12 @@ export interface FileRoutesByFullPath {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
+  '/cleaner/applications': typeof CleanerApplicationsRoute
+  '/cleaner/availability': typeof CleanerAvailabilityRoute
+  '/cleaner/bookings': typeof CleanerBookingsRoute
+  '/cleaner/portfolio': typeof CleanerPortfolioRoute
+  '/cleaner/profile': typeof CleanerProfileRoute
+  '/cleaner/reputation': typeof CleanerReputationRoute
   '/client/bookings': typeof ClientBookingsRoute
   '/client/favourites': typeof ClientFavouritesRoute
   '/client/jobs': typeof ClientJobsRoute
@@ -214,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/client/reviews': typeof ClientReviewsRoute
   '/client/settings': typeof ClientSettingsRoute
   '/admin/': typeof AdminIndexRoute
+  '/cleaner/': typeof CleanerIndexRoute
   '/client/': typeof ClientIndexRoute
 }
 export interface FileRoutesByTo {
@@ -221,9 +291,11 @@ export interface FileRoutesByTo {
   '/coming-soon': typeof ComingSoonRoute
   '/dashboard': typeof DashboardRoute
   '/jobs': typeof JobsRoute
+  '/login': typeof LoginRoute
   '/post-job': typeof PostJobRoute
   '/pricing': typeof PricingRoute
   '/professionals': typeof ProfessionalsRoute
+  '/register': typeof RegisterRoute
   '/admin/applications': typeof AdminApplicationsRoute
   '/admin/bookings': typeof AdminBookingsRoute
   '/admin/jobs': typeof AdminJobsRoute
@@ -234,6 +306,12 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
+  '/cleaner/applications': typeof CleanerApplicationsRoute
+  '/cleaner/availability': typeof CleanerAvailabilityRoute
+  '/cleaner/bookings': typeof CleanerBookingsRoute
+  '/cleaner/portfolio': typeof CleanerPortfolioRoute
+  '/cleaner/profile': typeof CleanerProfileRoute
+  '/cleaner/reputation': typeof CleanerReputationRoute
   '/client/bookings': typeof ClientBookingsRoute
   '/client/favourites': typeof ClientFavouritesRoute
   '/client/jobs': typeof ClientJobsRoute
@@ -243,19 +321,23 @@ export interface FileRoutesByTo {
   '/client/reviews': typeof ClientReviewsRoute
   '/client/settings': typeof ClientSettingsRoute
   '/admin': typeof AdminIndexRoute
+  '/cleaner': typeof CleanerIndexRoute
   '/client': typeof ClientIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/cleaner': typeof CleanerRouteWithChildren
   '/client': typeof ClientRouteWithChildren
   '/coming-soon': typeof ComingSoonRoute
   '/dashboard': typeof DashboardRoute
   '/jobs': typeof JobsRoute
+  '/login': typeof LoginRoute
   '/post-job': typeof PostJobRoute
   '/pricing': typeof PricingRoute
   '/professionals': typeof ProfessionalsRoute
+  '/register': typeof RegisterRoute
   '/admin/applications': typeof AdminApplicationsRoute
   '/admin/bookings': typeof AdminBookingsRoute
   '/admin/jobs': typeof AdminJobsRoute
@@ -266,6 +348,12 @@ export interface FileRoutesById {
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
+  '/cleaner/applications': typeof CleanerApplicationsRoute
+  '/cleaner/availability': typeof CleanerAvailabilityRoute
+  '/cleaner/bookings': typeof CleanerBookingsRoute
+  '/cleaner/portfolio': typeof CleanerPortfolioRoute
+  '/cleaner/profile': typeof CleanerProfileRoute
+  '/cleaner/reputation': typeof CleanerReputationRoute
   '/client/bookings': typeof ClientBookingsRoute
   '/client/favourites': typeof ClientFavouritesRoute
   '/client/jobs': typeof ClientJobsRoute
@@ -275,6 +363,7 @@ export interface FileRoutesById {
   '/client/reviews': typeof ClientReviewsRoute
   '/client/settings': typeof ClientSettingsRoute
   '/admin/': typeof AdminIndexRoute
+  '/cleaner/': typeof CleanerIndexRoute
   '/client/': typeof ClientIndexRoute
 }
 export interface FileRouteTypes {
@@ -282,13 +371,16 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
+    | '/cleaner'
     | '/client'
     | '/coming-soon'
     | '/dashboard'
     | '/jobs'
+    | '/login'
     | '/post-job'
     | '/pricing'
     | '/professionals'
+    | '/register'
     | '/admin/applications'
     | '/admin/bookings'
     | '/admin/jobs'
@@ -299,6 +391,12 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/users'
     | '/admin/verification'
+    | '/cleaner/applications'
+    | '/cleaner/availability'
+    | '/cleaner/bookings'
+    | '/cleaner/portfolio'
+    | '/cleaner/profile'
+    | '/cleaner/reputation'
     | '/client/bookings'
     | '/client/favourites'
     | '/client/jobs'
@@ -308,6 +406,7 @@ export interface FileRouteTypes {
     | '/client/reviews'
     | '/client/settings'
     | '/admin/'
+    | '/cleaner/'
     | '/client/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -315,9 +414,11 @@ export interface FileRouteTypes {
     | '/coming-soon'
     | '/dashboard'
     | '/jobs'
+    | '/login'
     | '/post-job'
     | '/pricing'
     | '/professionals'
+    | '/register'
     | '/admin/applications'
     | '/admin/bookings'
     | '/admin/jobs'
@@ -328,6 +429,12 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/users'
     | '/admin/verification'
+    | '/cleaner/applications'
+    | '/cleaner/availability'
+    | '/cleaner/bookings'
+    | '/cleaner/portfolio'
+    | '/cleaner/profile'
+    | '/cleaner/reputation'
     | '/client/bookings'
     | '/client/favourites'
     | '/client/jobs'
@@ -337,18 +444,22 @@ export interface FileRouteTypes {
     | '/client/reviews'
     | '/client/settings'
     | '/admin'
+    | '/cleaner'
     | '/client'
   id:
     | '__root__'
     | '/'
     | '/admin'
+    | '/cleaner'
     | '/client'
     | '/coming-soon'
     | '/dashboard'
     | '/jobs'
+    | '/login'
     | '/post-job'
     | '/pricing'
     | '/professionals'
+    | '/register'
     | '/admin/applications'
     | '/admin/bookings'
     | '/admin/jobs'
@@ -359,6 +470,12 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/users'
     | '/admin/verification'
+    | '/cleaner/applications'
+    | '/cleaner/availability'
+    | '/cleaner/bookings'
+    | '/cleaner/portfolio'
+    | '/cleaner/profile'
+    | '/cleaner/reputation'
     | '/client/bookings'
     | '/client/favourites'
     | '/client/jobs'
@@ -368,19 +485,23 @@ export interface FileRouteTypes {
     | '/client/reviews'
     | '/client/settings'
     | '/admin/'
+    | '/cleaner/'
     | '/client/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRouteWithChildren
+  CleanerRoute: typeof CleanerRouteWithChildren
   ClientRoute: typeof ClientRouteWithChildren
   ComingSoonRoute: typeof ComingSoonRoute
   DashboardRoute: typeof DashboardRoute
   JobsRoute: typeof JobsRoute
+  LoginRoute: typeof LoginRoute
   PostJobRoute: typeof PostJobRoute
   PricingRoute: typeof PricingRoute
   ProfessionalsRoute: typeof ProfessionalsRoute
+  RegisterRoute: typeof RegisterRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -397,6 +518,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cleaner': {
+      id: '/cleaner'
+      path: '/cleaner'
+      fullPath: '/cleaner'
+      preLoaderRoute: typeof CleanerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/client': {
@@ -427,6 +555,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JobsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/post-job': {
       id: '/post-job'
       path: '/post-job'
@@ -446,6 +581,13 @@ declare module '@tanstack/react-router' {
       path: '/professionals'
       fullPath: '/professionals'
       preLoaderRoute: typeof ProfessionalsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register': {
+      id: '/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -524,6 +666,55 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/verification'
       preLoaderRoute: typeof AdminVerificationRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/cleaner/': {
+      id: '/cleaner/'
+      path: '/'
+      fullPath: '/cleaner/'
+      preLoaderRoute: typeof CleanerIndexRouteImport
+      parentRoute: typeof CleanerRoute
+    }
+    '/cleaner/applications': {
+      id: '/cleaner/applications'
+      path: '/applications'
+      fullPath: '/cleaner/applications'
+      preLoaderRoute: typeof CleanerApplicationsRouteImport
+      parentRoute: typeof CleanerRoute
+    }
+    '/cleaner/availability': {
+      id: '/cleaner/availability'
+      path: '/availability'
+      fullPath: '/cleaner/availability'
+      preLoaderRoute: typeof CleanerAvailabilityRouteImport
+      parentRoute: typeof CleanerRoute
+    }
+    '/cleaner/bookings': {
+      id: '/cleaner/bookings'
+      path: '/bookings'
+      fullPath: '/cleaner/bookings'
+      preLoaderRoute: typeof CleanerBookingsRouteImport
+      parentRoute: typeof CleanerRoute
+    }
+    '/cleaner/portfolio': {
+      id: '/cleaner/portfolio'
+      path: '/portfolio'
+      fullPath: '/cleaner/portfolio'
+      preLoaderRoute: typeof CleanerPortfolioRouteImport
+      parentRoute: typeof CleanerRoute
+    }
+    '/cleaner/profile': {
+      id: '/cleaner/profile'
+      path: '/profile'
+      fullPath: '/cleaner/profile'
+      preLoaderRoute: typeof CleanerProfileRouteImport
+      parentRoute: typeof CleanerRoute
+    }
+    '/cleaner/reputation': {
+      id: '/cleaner/reputation'
+      path: '/reputation'
+      fullPath: '/cleaner/reputation'
+      preLoaderRoute: typeof CleanerReputationRouteImport
+      parentRoute: typeof CleanerRoute
     }
     '/client/': {
       id: '/client/'
@@ -621,6 +812,29 @@ const AdminRouteChildren: AdminRouteChildren = {
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
+interface CleanerRouteChildren {
+  CleanerApplicationsRoute: typeof CleanerApplicationsRoute
+  CleanerAvailabilityRoute: typeof CleanerAvailabilityRoute
+  CleanerBookingsRoute: typeof CleanerBookingsRoute
+  CleanerPortfolioRoute: typeof CleanerPortfolioRoute
+  CleanerProfileRoute: typeof CleanerProfileRoute
+  CleanerReputationRoute: typeof CleanerReputationRoute
+  CleanerIndexRoute: typeof CleanerIndexRoute
+}
+
+const CleanerRouteChildren: CleanerRouteChildren = {
+  CleanerApplicationsRoute: CleanerApplicationsRoute,
+  CleanerAvailabilityRoute: CleanerAvailabilityRoute,
+  CleanerBookingsRoute: CleanerBookingsRoute,
+  CleanerPortfolioRoute: CleanerPortfolioRoute,
+  CleanerProfileRoute: CleanerProfileRoute,
+  CleanerReputationRoute: CleanerReputationRoute,
+  CleanerIndexRoute: CleanerIndexRoute,
+}
+
+const CleanerRouteWithChildren =
+  CleanerRoute._addFileChildren(CleanerRouteChildren)
+
 interface ClientRouteChildren {
   ClientBookingsRoute: typeof ClientBookingsRoute
   ClientFavouritesRoute: typeof ClientFavouritesRoute
@@ -651,24 +865,17 @@ const ClientRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRouteWithChildren,
+  CleanerRoute: CleanerRouteWithChildren,
   ClientRoute: ClientRouteWithChildren,
   ComingSoonRoute: ComingSoonRoute,
   DashboardRoute: DashboardRoute,
   JobsRoute: JobsRoute,
+  LoginRoute: LoginRoute,
   PostJobRoute: PostJobRoute,
   PricingRoute: PricingRoute,
   ProfessionalsRoute: ProfessionalsRoute,
+  RegisterRoute: RegisterRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}
