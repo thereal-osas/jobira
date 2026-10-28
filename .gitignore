@@ -4,11 +4,8 @@
 
 # Coverage and test output
 *.out
-*.cover
-*cover
-*cover.*
-*coverage*
-coverage.out
+coverage*.out
+*.coverprofile
 
 # Build output
 bin/
