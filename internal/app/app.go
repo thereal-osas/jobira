@@ -33,6 +33,7 @@ func New(cfg config.Config, db *sql.DB) (*App, error) {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recover)
+	r.Use(middleware.CORS(cfg.CORSAllowedOrigins))
 	r.Use(rateLimiter.Middleware)
 
 	app := &App{

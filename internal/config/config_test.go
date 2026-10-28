@@ -310,3 +310,51 @@ func TestLoad_DatabaseURL(t *testing.T) {
 		)
 	}
 }
+
+func TestLoad_CORSDefaultsInDevelopment(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("CORS_ALLOWED_ORIGINS", "")
+
+	cfg := Load()
+
+	if len(cfg.CORSAllowedOrigins) != len(defaultDevCORSOrigins) {
+		t.Fatalf(
+			"expected default dev origins, got %v",
+			cfg.CORSAllowedOrigins,
+		)
+	}
+}
+
+func TestLoad_CORSFromEnv(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv(
+		"CORS_ALLOWED_ORIGINS",
+		" https://app.jobira.co.uk , ,https://admin.jobira.co.uk",
+	)
+
+	cfg := Load()
+
+	expected := []string{
+		"https://app.jobira.co.uk",
+		"https://admin.jobira.co.uk",
+	}
+
+	if len(cfg.CORSAllowedOrigins) != len(expected) {
+		t.Fatalf(
+			"expected %v, got %v",
+			expected,
+			cfg.CORSAllowedOrigins,
+		)
+	}
+
+	for i, origin := range expected {
+		if cfg.CORSAllowedOrigins[i] != origin {
+			t.Fatalf(
+				"expected %q at %d, got %q",
+				origin,
+				i,
+				cfg.CORSAllowedOrigins[i],
+			)
+		}
+	}
+}

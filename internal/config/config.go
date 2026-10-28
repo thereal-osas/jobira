@@ -23,6 +23,13 @@ type Config struct {
 	StripeSuccessURL      string
 	StripeCancelURL       string
 	StripePortalReturnURL string
+
+	CORSAllowedOrigins []string
+}
+
+var defaultDevCORSOrigins = []string{
+	"http://localhost:5173",
+	"http://127.0.0.1:5173",
 }
 
 func Load() Config {
@@ -94,6 +101,14 @@ func Load() Config {
 		os.Getenv("STRIPE_PORTAL_RETURN_URL"),
 	)
 
+	corsAllowedOrigins := splitCSV(
+		os.Getenv("CORS_ALLOWED_ORIGINS"),
+	)
+	if len(corsAllowedOrigins) == 0 &&
+		appEnv != "production" {
+		corsAllowedOrigins = defaultDevCORSOrigins
+	}
+
 	if appEnv == "production" {
 		requiredSMTP := map[string]string{
 			"SMTP_HOST": smtpHost,
@@ -147,5 +162,19 @@ func Load() Config {
 		StripeSuccessURL:      stripeSuccessURL,
 		StripeCancelURL:       stripeCancelURL,
 		StripePortalReturnURL: stripePortalReturnURL,
+		CORSAllowedOrigins:    corsAllowedOrigins,
 	}
+}
+
+func splitCSV(value string) []string {
+	var result []string
+
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			result = append(result, part)
+		}
+	}
+
+	return result
 }
