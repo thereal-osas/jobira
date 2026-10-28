@@ -46,12 +46,14 @@ func (s *Service) resolveJobCoordinates(ctx context.Context, location string) (*
 		return nil, nil
 	}
 
-	location = strings.TrimSpace(location)
-	if location == "" {
+	// Until jobs have a dedicated postcode field (handover decision 15a),
+	// only geocode locations that contain a UK postcode.
+	postcode, ok := geolocation.ExtractUKPostcode(location)
+	if !ok {
 		return nil, nil
 	}
 
-	resolved, err := s.geoResolver.Resolve(ctx, "GB", location)
+	resolved, err := s.geoResolver.Resolve(ctx, "GB", postcode)
 	if err != nil || resolved == nil {
 		return nil, nil
 	}
