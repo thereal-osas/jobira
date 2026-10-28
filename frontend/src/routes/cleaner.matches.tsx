@@ -1,14 +1,12 @@
 import { useId, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ChevronDown, Loader2, MapPin, Send, Sparkles } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { CheckCircle2, ChevronDown, MapPin, Send, Sparkles } from "lucide-react";
 import { PortalTitle } from "@/components/jobira/portal-shell";
 import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { applicationsApi, matchScoreApi, type MatchedJob } from "@/lib/api";
-import { classifyApiError, errorMessage } from "@/lib/api-errors";
+import { ApplyForm } from "@/components/jobira/apply-form";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cleaner/matches")({
@@ -74,41 +72,10 @@ function CleanerMatchesPage() {
 }
 
 function MatchedJobCard({ job, applied }: { job: MatchedJob; applied: boolean }) {
-  const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [coverMessage, setCoverMessage] = useState("");
-  const [proposedRate, setProposedRate] = useState(job.budget);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [justApplied, setJustApplied] = useState(false);
   const detailsId = useId();
-
-  const applyMutation = useMutation({
-    mutationFn: () =>
-      applicationsApi.apply(job.job_id, {
-        cover_message: coverMessage.trim(),
-        proposed_rate: Math.max(0, Math.round(proposedRate)),
-      }),
-    onSuccess: () => {
-      setApplying(false);
-      void queryClient.invalidateQueries({ queryKey: ["applications"] });
-    },
-    onError: (err) =>
-      setFormError(
-        classifyApiError(err) === "limit"
-          ? "You've used today's free applications. Upgrade your plan to keep applying."
-          : errorMessage(err, "Could not submit your application."),
-      ),
-  });
-
-  const handleApply = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!coverMessage.trim()) {
-      setFormError("Write a short message introducing yourself.");
-      return;
-    }
-    setFormError(null);
-    applyMutation.mutate();
-  };
 
   return (
     <li className="dashboard-card p-5">
@@ -131,7 +98,7 @@ function MatchedJobCard({ job, applied }: { job: MatchedJob; applied: boolean })
         </div>
 
         <div className="shrink-0">
-          {applied || applyMutation.isSuccess ? (
+          {applied || justApplied ? (
             <span className="inline-flex items-center gap-1 rounded-md bg-soft-green px-3 py-2 text-xs font-semibold text-brand-leaf">
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               Applied
@@ -181,49 +148,16 @@ function MatchedJobCard({ job, applied }: { job: MatchedJob; applied: boolean })
         </div>
       )}
 
-      {applying && !applied && (
-        <form onSubmit={handleApply} className="mt-4 space-y-3 border-t border-border pt-4">
-          {formError && (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
-              {formError}
-            </p>
-          )}
-          <div>
-            <label htmlFor={`cover-${job.job_id}`} className="text-xs font-semibold text-muted-foreground">
-              Message to the client
-            </label>
-            <Textarea
-              id={`cover-${job.job_id}`}
-              className="mt-1.5 min-h-[90px] text-xs"
-              value={coverMessage}
-              onChange={(e) => setCoverMessage(e.target.value)}
-              placeholder="Introduce yourself and say why you're a good fit…"
-            />
-          </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <label htmlFor={`rate-${job.job_id}`} className="text-xs font-semibold text-muted-foreground">
-                Your proposed rate (£)
-              </label>
-              <Input
-                id={`rate-${job.job_id}`}
-                type="number"
-                min={0}
-                step={1}
-                className="mt-1.5 w-32 text-xs"
-                value={proposedRate}
-                onChange={(e) => setProposedRate(Number(e.target.value))}
-              />
-            </div>
-            <Button type="submit" size="sm" disabled={applyMutation.isPending}>
-              {applyMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              Send application
-            </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setApplying(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
+      {applying && !applied && !justApplied && (
+        <ApplyForm
+          jobId={job.job_id}
+          defaultRate={job.budget}
+          onApplied={() => {
+            setApplying(false);
+            setJustApplied(true);
+          }}
+          onCancel={() => setApplying(false)}
+        />
       )}
     </li>
   );

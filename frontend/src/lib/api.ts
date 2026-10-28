@@ -238,6 +238,15 @@ export interface RankedOffer {
   applied_at: string;
 }
 
+// topoffer.TopOfferSummary (cleaner's view of their own offer's rank)
+export interface TopOfferSummary {
+  application_id: number;
+  rank: number;
+  score: number;
+  is_top_offer: boolean;
+  reason: string[] | null;
+}
+
 // topoffer.TopOfferResult
 export interface TopOfferResult {
   job_id: number;
@@ -1042,12 +1051,13 @@ export const matchScoreApi = {
 };
 
 export const topOffersApi = {
+  // Default page size is 50; ask for the maximum (100) so every applicant is covered.
   getForJob: async (jobId: number): Promise<TopOfferResult> => {
-    return request<TopOfferResult>(`/top-offers/jobs/${jobId}`, { method: "GET" });
+    return request<TopOfferResult>(`/top-offers/jobs/${jobId}?limit=100`, { method: "GET" });
   },
 
-  getMineForApplication: async (applicationId: number): Promise<RankedOffer> => {
-    return request<RankedOffer>(`/top-offers/applications/${applicationId}/mine`, { method: "GET" });
+  getMineForApplication: async (applicationId: number): Promise<TopOfferSummary> => {
+    return request<TopOfferSummary>(`/top-offers/applications/${applicationId}/mine`, { method: "GET" });
   },
 };
 
