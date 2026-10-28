@@ -36,6 +36,7 @@ import { Route as CleanerIndexRouteImport } from './routes/cleaner.index'
 import { Route as CleanerApplicationsRouteImport } from './routes/cleaner.applications'
 import { Route as CleanerAvailabilityRouteImport } from './routes/cleaner.availability'
 import { Route as CleanerBookingsRouteImport } from './routes/cleaner.bookings'
+import { Route as CleanerMatchesRouteImport } from './routes/cleaner.matches'
 import { Route as CleanerPortfolioRouteImport } from './routes/cleaner.portfolio'
 import { Route as CleanerProfileRouteImport } from './routes/cleaner.profile'
 import { Route as CleanerReputationRouteImport } from './routes/cleaner.reputation'
@@ -184,6 +185,11 @@ const CleanerBookingsRoute = CleanerBookingsRouteImport.update({
   path: '/bookings',
   getParentRoute: () => CleanerRoute,
 } as any)
+const CleanerMatchesRoute = CleanerMatchesRouteImport.update({
+  id: '/matches',
+  path: '/matches',
+  getParentRoute: () => CleanerRoute,
+} as any)
 const CleanerPortfolioRoute = CleanerPortfolioRouteImport.update({
   id: '/portfolio',
   path: '/portfolio',
@@ -271,6 +277,7 @@ export interface FileRoutesByFullPath {
   '/cleaner/applications': typeof CleanerApplicationsRoute
   '/cleaner/availability': typeof CleanerAvailabilityRoute
   '/cleaner/bookings': typeof CleanerBookingsRoute
+  '/cleaner/matches': typeof CleanerMatchesRoute
   '/cleaner/portfolio': typeof CleanerPortfolioRoute
   '/cleaner/profile': typeof CleanerProfileRoute
   '/cleaner/reputation': typeof CleanerReputationRoute
@@ -309,6 +316,7 @@ export interface FileRoutesByTo {
   '/cleaner/applications': typeof CleanerApplicationsRoute
   '/cleaner/availability': typeof CleanerAvailabilityRoute
   '/cleaner/bookings': typeof CleanerBookingsRoute
+  '/cleaner/matches': typeof CleanerMatchesRoute
   '/cleaner/portfolio': typeof CleanerPortfolioRoute
   '/cleaner/profile': typeof CleanerProfileRoute
   '/cleaner/reputation': typeof CleanerReputationRoute
@@ -351,6 +359,7 @@ export interface FileRoutesById {
   '/cleaner/applications': typeof CleanerApplicationsRoute
   '/cleaner/availability': typeof CleanerAvailabilityRoute
   '/cleaner/bookings': typeof CleanerBookingsRoute
+  '/cleaner/matches': typeof CleanerMatchesRoute
   '/cleaner/portfolio': typeof CleanerPortfolioRoute
   '/cleaner/profile': typeof CleanerProfileRoute
   '/cleaner/reputation': typeof CleanerReputationRoute
@@ -394,6 +403,7 @@ export interface FileRouteTypes {
     | '/cleaner/applications'
     | '/cleaner/availability'
     | '/cleaner/bookings'
+    | '/cleaner/matches'
     | '/cleaner/portfolio'
     | '/cleaner/profile'
     | '/cleaner/reputation'
@@ -432,6 +442,7 @@ export interface FileRouteTypes {
     | '/cleaner/applications'
     | '/cleaner/availability'
     | '/cleaner/bookings'
+    | '/cleaner/matches'
     | '/cleaner/portfolio'
     | '/cleaner/profile'
     | '/cleaner/reputation'
@@ -473,6 +484,7 @@ export interface FileRouteTypes {
     | '/cleaner/applications'
     | '/cleaner/availability'
     | '/cleaner/bookings'
+    | '/cleaner/matches'
     | '/cleaner/portfolio'
     | '/cleaner/profile'
     | '/cleaner/reputation'
@@ -695,6 +707,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CleanerBookingsRouteImport
       parentRoute: typeof CleanerRoute
     }
+    '/cleaner/matches': {
+      id: '/cleaner/matches'
+      path: '/matches'
+      fullPath: '/cleaner/matches'
+      preLoaderRoute: typeof CleanerMatchesRouteImport
+      parentRoute: typeof CleanerRoute
+    }
     '/cleaner/portfolio': {
       id: '/cleaner/portfolio'
       path: '/portfolio'
@@ -816,6 +835,7 @@ interface CleanerRouteChildren {
   CleanerApplicationsRoute: typeof CleanerApplicationsRoute
   CleanerAvailabilityRoute: typeof CleanerAvailabilityRoute
   CleanerBookingsRoute: typeof CleanerBookingsRoute
+  CleanerMatchesRoute: typeof CleanerMatchesRoute
   CleanerPortfolioRoute: typeof CleanerPortfolioRoute
   CleanerProfileRoute: typeof CleanerProfileRoute
   CleanerReputationRoute: typeof CleanerReputationRoute
@@ -826,6 +846,7 @@ const CleanerRouteChildren: CleanerRouteChildren = {
   CleanerApplicationsRoute: CleanerApplicationsRoute,
   CleanerAvailabilityRoute: CleanerAvailabilityRoute,
   CleanerBookingsRoute: CleanerBookingsRoute,
+  CleanerMatchesRoute: CleanerMatchesRoute,
   CleanerPortfolioRoute: CleanerPortfolioRoute,
   CleanerProfileRoute: CleanerProfileRoute,
   CleanerReputationRoute: CleanerReputationRoute,

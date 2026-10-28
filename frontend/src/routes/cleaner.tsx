@@ -1,10 +1,11 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { Award, BriefcaseBusiness, CalendarDays, Camera, ClipboardList, Clock, LayoutDashboard, UserCheck } from "lucide-react";
+import { Award, BriefcaseBusiness, CalendarDays, Camera, ClipboardList, Clock, LayoutDashboard, Sparkles, UserCheck } from "lucide-react";
 import { PortalShell, type PortalNavItem } from "@/components/jobira/portal-shell";
 import { requireRole } from "@/lib/route-guards";
 
 const cleanerNavigation: PortalNavItem[] = [
   { label: "Dashboard", to: "/cleaner", icon: LayoutDashboard },
+  { label: "Matched jobs", to: "/cleaner/matches", icon: Sparkles },
   { label: "Find jobs", to: "/jobs", icon: BriefcaseBusiness },
   { label: "Proposals & Invites", to: "/cleaner/applications", icon: ClipboardList },
   { label: "My Bookings", to: "/cleaner/bookings", icon: CalendarDays },
