@@ -31,9 +31,15 @@ export interface ApiErrorResponse {
   error: string;
 }
 
+// Types in this file mirror the Go JSON tags exactly, including any
+// misspellings. Check the Go struct before adding or changing a field.
+
 export interface Job {
   id: number;
   client_id: number;
+  company_id?: number;
+  latitude?: number;
+  longitude?: number;
   title: string;
   description: string;
   location: string;
@@ -46,6 +52,7 @@ export interface Job {
 }
 
 export interface CreateJobRequest {
+  company_id?: number | null;
   title: string;
   description: string;
   location: string;
@@ -68,8 +75,10 @@ export interface Application {
   cover_message: string;
   proposed_rate: number;
   status: string;
+  viewed_at?: string;
   created_at: string;
   updated_at?: string;
+  /** Not sent by the backend; remove when the applications page is rebuilt. */
   job?: Job;
 }
 
@@ -87,6 +96,8 @@ export interface CleanerProfile {
   city: string;
   region: string;
   postcode_area: string;
+  latitude?: number;
+  longitude?: number;
   availability_status: string;
   travel_radius_miles: number;
   years_experience: number;
@@ -101,6 +112,63 @@ export interface CleanerProfile {
   verification_status: string;
   created_at: string;
   updated_at: string;
+}
+
+// Allowed values from profiles.isAllowedAvailabilityStatus. Note "part-time"
+// uses a hyphen while the others use underscores.
+export const AVAILABILITY_STATUSES = [
+  "available_immediately",
+  "full_time",
+  "part-time",
+  "weekdays_only",
+  "weekends_only",
+  "evening_only",
+  "not_available",
+] as const;
+
+export type AvailabilityStatus = (typeof AVAILABILITY_STATUSES)[number];
+
+// profiles.CreateProfileRequest / profiles.UpdateProfileRequest
+export interface ProfileRequest {
+  bio: string;
+  location: string;
+  country: string;
+  city: string;
+  region: string;
+  postcode_area: string;
+  availability_status: AvailabilityStatus;
+  travel_radius_miles: number;
+  years_experience: number;
+  hourly_rate: number;
+  services_offered: string;
+}
+
+// profiles.JobHistoryItem
+export interface JobHistoryItem {
+  application_id: number;
+  job_id: number;
+  job_title: string;
+  status: string;
+  location: string;
+  created_at: string;
+}
+
+// profiles.ProfileStrengthItem
+export interface ProfileStrengthItem {
+  code: string;
+  label: string;
+  completed: boolean;
+  points: number;
+}
+
+// profiles.ProfileStrength
+export interface ProfileStrength {
+  percentage: number;
+  completed_items: number;
+  total_items: number;
+  items: ProfileStrengthItem[];
+  next_action: string;
+  is_complete: boolean;
 }
 
 export interface ClientDashboardData {
@@ -140,21 +208,42 @@ export interface ClientDashboardData {
   upgrade_message: string;
 }
 
+// bookings.Booking
 export interface Booking {
   id: number;
   job_id: number;
-  application_id?: number;
+  application_id?: number | null;
   client_id: number;
   cleaner_id: number;
   status: string;
-  scheduled_at?: string;
-  scheduled_end_at?: string;
-  completed_at?: string;
-  cancelled_at?: string;
+  scheduled_at?: string | null;
+  scheduled_end_at?: string | null;
+  reminder_24h_sent_at?: string;
+  reminder_2h_sent_at?: string;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
   cancellation_reason?: string;
+  cancelled_by?: number;
+  no_show_status?: string;
+  no_show_reported_by?: number;
+  no_show_reported_at?: string;
+  no_show_reason?: string;
+  no_show_response?: string;
+  no_show_responded_at?: string;
+  no_show_reviewed_by?: number;
+  no_show_reviewed_at?: string;
+  no_show_review_note?: string;
   created_at: string;
   updated_at: string;
+  closed_at?: string | null;
+  closure_status?: string;
+  closure_comment?: string;
+  client_confirmed_completion?: boolean;
+  client_would_hire_again?: boolean | null;
+  client_rating?: number | null;
+  /** Not sent by the backend; remove when the bookings pages are rebuilt. */
   job?: Job;
+  /** Not sent by the backend; remove when the bookings pages are rebuilt. */
   client?: UserPayload;
 }
 
@@ -289,6 +378,8 @@ export interface RecurringAvailability {
   start_time: string;
   end_time: string;
   status: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 // POST /available-now/me response (availablenow.CleanerAvailableNow)
@@ -345,6 +436,8 @@ export interface JobInvitation {
   status: string;
   message?: string;
   created_at: string;
+  updated_at?: string;
+  /** Not sent by the backend; remove when the applications page is rebuilt. */
   job?: Job;
 }
 
@@ -368,6 +461,7 @@ export interface BookingProofSummary {
   has_before_proof: boolean;
   has_after_proof: boolean;
   is_verified_work: boolean;
+  last_uploaded_at?: string;
 }
 
 export interface VerifiedWorkSummary {
@@ -383,6 +477,7 @@ export interface SavedJobItem {
   job_id: number;
   user_id: number;
   created_at: string;
+  /** Not sent by the backend; remove when saved jobs is built (Sprint 3). */
   job?: Job;
 }
 
@@ -496,15 +591,18 @@ export interface VerificationRequest {
 export interface ReportItem {
   id: number;
   reporter_id: number;
-  reported_user_id?: number;
-  job_id?: number;
-  booking_id?: number;
+  reported_user_id: number | null;
+  job_id: number | null;
+  booking_id: number | null;
   report_type: string;
   reason: string;
   details: string;
   status: "open" | "resolved" | "dismissed";
-  admin_notes?: string;
+  admin_notes: string;
+  reviewed_by: number | null;
+  reviewed_at: string | null;
   created_at: string;
+  updated_at: string;
 }
 
 export class ApiError extends Error {
@@ -760,24 +858,43 @@ export const profilesApi = {
     return request<CleanerProfile>("/profiles/me", { method: "GET" });
   },
 
-  create: async (data: Partial<CleanerProfile>): Promise<CleanerProfile> => {
+  create: async (data: ProfileRequest): Promise<CleanerProfile> => {
     return request<CleanerProfile>("/profiles", {
       method: "POST",
       body: JSON.stringify(data),
     });
   },
 
-  update: async (data: Partial<CleanerProfile>): Promise<CleanerProfile> => {
+  // PUT replaces every field; empty values fall back to server defaults
+  // (e.g. availability_status -> "available_immediately"), so send them all.
+  update: async (data: ProfileRequest): Promise<CleanerProfile> => {
     return request<CleanerProfile>("/profiles/me", {
       method: "PUT",
       body: JSON.stringify(data),
     });
   },
 
-  getStrength: async (): Promise<{ strength_percentage: number; suggestions: string[] }> => {
-    return request<{ strength_percentage: number; suggestions: string[] }>("/profiles/me/strength", {
+  updateAvailabilityStatus: async (availability_status: AvailabilityStatus): Promise<CleanerProfile> => {
+    return request<CleanerProfile>("/profiles/me/availability", {
+      method: "PATCH",
+      body: JSON.stringify({ availability_status }),
+    });
+  },
+
+  getStrength: async (): Promise<ProfileStrength> => {
+    return request<ProfileStrength>("/profiles/me/strength", {
       method: "GET",
     });
+  },
+
+  getHistory: async (filter: "all" | "completed" | "cancelled" = "all"): Promise<JobHistoryItem[]> => {
+    const path = {
+      all: "/profiles/me/history",
+      completed: "/profiles/me/completed-jobs",
+      cancelled: "/profiles/me/cancelled-jobs",
+    }[filter];
+    const res = await request<JobHistoryItem[] | null>(path, { method: "GET" });
+    return res ?? [];
   },
 };
 

@@ -1,28 +1,22 @@
-import { useState, useEffect } from "react";
+import { useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  Award,
-  CheckCircle2,
-  CreditCard,
-  FileCheck,
-  Loader2,
-  MapPin,
-  PoundSterling,
-  Save,
-  ShieldCheck,
-  Sparkles,
-  UserCheck,
-} from "lucide-react";
+import { useQuery, useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { CheckCircle2, Circle, Clock3, Loader2, Save, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
+  AVAILABILITY_STATUSES,
   profilesApi,
-  billingApi,
+  type AvailabilityStatus,
   type CleanerProfile,
+  type ProfileRequest,
+  type ProfileStrength,
 } from "@/lib/api";
+import { errorMessage, isApiErrorStatus } from "@/lib/api-errors";
+import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cleaner/profile")({
   head: () => ({
@@ -34,440 +28,566 @@ export const Route = createFileRoute("/cleaner/profile")({
   component: CleanerProfilePage,
 });
 
-const defaultProfile: Partial<CleanerProfile> = {
-  hourly_rate: 22,
-  bio: "Experienced professional cleaner with 5+ years servicing residential apartments and commercial premises. Punctual, meticulous, and dedicated to leaving every home spotless using non-toxic eco-friendly products.",
-  location: "Islington & Central London",
-  travel_radius_miles: 10,
-  years_experience: 5,
-  is_verified: true,
-  badge: "Verified Professional",
-};
-
-const specialtyOptions = [
+const serviceOptions = [
   "General Domestic Clean",
   "Deep Clean",
   "End of Tenancy",
   "Commercial Office",
-  "Oven & Appliance Sanitization",
+  "Oven & Appliance Cleaning",
   "Carpet & Upholstery",
-  "Eco-Friendly Supplies",
   "Window Cleaning",
   "Airbnb Turnover",
 ];
 
+const availabilityLabels: Record<AvailabilityStatus, string> = {
+  available_immediately: "Available immediately",
+  full_time: "Full time",
+  "part-time": "Part time",
+  weekdays_only: "Weekdays only",
+  weekends_only: "Weekends only",
+  evening_only: "Evenings only",
+  not_available: "Not available",
+};
+
+const verificationLabels: Record<string, { label: string; tone: string }> = {
+  verified: { label: "Verified", tone: "bg-soft-green text-brand-leaf" },
+  pending: { label: "Pending review", tone: "bg-warning/15 text-warning" },
+  rejected: { label: "Not verified", tone: "bg-destructive/10 text-destructive" },
+};
+
+// The backend fills these in when a field is left blank on update.
+const serverPlaceholders = new Set(["unknown"]);
+
+function fromServer(value: string | undefined): string {
+  return value && !serverPlaceholders.has(value) ? value : "";
+}
+
+function parseServices(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isAvailabilityStatus(value: string | undefined): value is AvailabilityStatus {
+  return (AVAILABILITY_STATUSES as readonly string[]).includes(value ?? "");
+}
+
 function CleanerProfilePage() {
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-
-  const [hourlyRate, setHourlyRate] = useState<number>(22);
-  const [bio, setBio] = useState<string>("");
-  const [location, setLocation] = useState<string>("");
-  const [travelRadius, setTravelRadius] = useState<number>(10);
-  const [experienceYears, setExperienceYears] = useState<number>(5);
-  const [selectedSpecialties, setSelectedSpecialties] = useState<string[]>([
-    "General Domestic Clean",
-    "Deep Clean",
-    "End of Tenancy",
-    "Eco-Friendly Supplies",
-  ]);
-  const [hasInsurance, setHasInsurance] = useState<boolean>(true);
-  const [hasDBS, setHasDBS] = useState<boolean>(true);
-  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
-
-  const { data: profile, isLoading } = useQuery<CleanerProfile>({
+  const profileQuery = useQuery({
     queryKey: ["cleaner-profile-me"],
-    queryFn: async () => {
-      try {
-        return await profilesApi.getMine();
-      } catch {
-        return {
-          ...defaultProfile,
-          id: 1,
-          user_id: user?.id || 1,
-          full_name: user?.full_name || "Professional Cleaner",
-        } as CleanerProfile;
-      }
-    },
+    queryFn: () => profilesApi.getMine(),
+    retry: (count, error) => !isApiErrorStatus(error, 404) && count < 2,
   });
 
-  const { data: strengthData } = useQuery<{ strength_percentage: number; suggestions: string[] }>({
-    queryKey: ["cleaner-profile-strength"],
-    queryFn: async () => {
-      try {
-        return await profilesApi.getStrength();
-      } catch {
-        return {
-          strength_percentage: 85,
-          suggestions: [
-            "Upload 2 before & after work proof photos to boost your ranking",
-            "Maintain a response time under 15 minutes for new client messages",
-          ],
-        };
-      }
-    },
-  });
+  const hasNoProfile = isApiErrorStatus(profileQuery.error, 404);
 
-  useEffect(() => {
-    if (profile) {
-      if (profile.hourly_rate) setHourlyRate(profile.hourly_rate);
-      if (profile.bio) setBio(profile.bio);
-      if (profile.location) setLocation(profile.location);
-      if (profile.travel_radius_miles) setTravelRadius(profile.travel_radius_miles);
-      if (profile.years_experience) setExperienceYears(profile.years_experience);
-    } else {
-      setBio(defaultProfile.bio || "");
-      setLocation(defaultProfile.location || "");
-    }
-  }, [profile]);
-
-  const updateMutation = useMutation({
-    mutationFn: async () => {
-      return await profilesApi.update({
-        hourly_rate: hourlyRate,
-        bio: bio.trim(),
-        location: location.trim(),
-        travel_radius_miles: travelRadius,
-        years_experience: experienceYears,
-      });
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["cleaner-profile-me"] });
-      setSaveSuccess("Profile details updated successfully!");
-      setTimeout(() => setSaveSuccess(null), 4000);
-    },
-    onError: () => {
-      // Offline fallback
-      setSaveSuccess("Profile updated!");
-      setTimeout(() => setSaveSuccess(null), 4000);
-    },
-  });
-
-  const toggleSpecialty = (spec: string) => {
-    setSelectedSpecialties((prev) =>
-      prev.includes(spec) ? prev.filter((s) => s !== spec) : [...prev, spec]
+  if (profileQuery.isLoading) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8">
+        <StatePanel kind="loading" title="Loading your profile…" />
+      </div>
     );
-  };
+  }
 
-  const strength = strengthData?.strength_percentage || 85;
+  if (profileQuery.isError && !hasNoProfile) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8">
+        <ErrorState error={profileQuery.error} onRetry={() => void profileQuery.refetch()} />
+      </div>
+    );
+  }
+
+  const profile = hasNoProfile ? undefined : profileQuery.data;
 
   return (
     <div className="space-y-6 p-4 sm:p-6 lg:p-8">
-      {/* Header */}
+      {/* Remount the form when the profile record changes so its fields reset from the server copy. */}
+      <ProfileForm key={profile ? `${profile.id}-${profile.updated_at}` : "new"} profile={profile} />
+      {profile && <JobHistory />}
+    </div>
+  );
+}
+
+function ProfileForm({ profile }: { profile?: CleanerProfile }) {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const isNew = !profile;
+
+  const [bio, setBio] = useState(profile?.bio ?? "");
+  const [location, setLocation] = useState(profile?.location ?? "");
+  const [city, setCity] = useState(fromServer(profile?.city));
+  const [region, setRegion] = useState(fromServer(profile?.region));
+  const [postcodeArea, setPostcodeArea] = useState(fromServer(profile?.postcode_area));
+  const [country, setCountry] = useState(profile?.country || "UK");
+  const [hourlyRate, setHourlyRate] = useState(profile?.hourly_rate ?? 0);
+  const [travelRadius, setTravelRadius] = useState(profile?.travel_radius_miles || 10);
+  const [experienceYears, setExperienceYears] = useState(profile?.years_experience ?? 0);
+  const [services, setServices] = useState<string[]>(parseServices(profile?.services_offered));
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+
+  const availabilityStatus: AvailabilityStatus = isAvailabilityStatus(profile?.availability_status)
+    ? profile.availability_status
+    : "available_immediately";
+
+  const strengthQuery = useQuery({
+    queryKey: ["cleaner-profile-strength"],
+    queryFn: () => profilesApi.getStrength(),
+    enabled: !isNew,
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (data: ProfileRequest) => (isNew ? profilesApi.create(data) : profilesApi.update(data)),
+    onMutate: () => {
+      setFormError(null);
+      setSaveSuccess(null);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cleaner-profile-me"] });
+      void queryClient.invalidateQueries({ queryKey: ["cleaner-profile-strength"] });
+      setSaveSuccess(isNew ? "Profile created." : "Profile saved.");
+    },
+    onError: (err) => setFormError(errorMessage(err, "Could not save your profile.")),
+  });
+
+  const availabilityMutation = useMutation({
+    mutationFn: (status: AvailabilityStatus) => profilesApi.updateAvailabilityStatus(status),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["cleaner-profile-me"], updated);
+      void queryClient.invalidateQueries({ queryKey: ["cleaner-profile-strength"] });
+    },
+    onError: (err) => setFormError(errorMessage(err, "Could not update availability.")),
+  });
+
+  const toggleService = (service: string) => {
+    setServices((prev) => (prev.includes(service) ? prev.filter((s) => s !== service) : [...prev, service]));
+  };
+
+  const handleSave = () => {
+    if (!bio.trim() || !location.trim() || services.length === 0) {
+      setFormError("Bio, base location and at least one service are required.");
+      return;
+    }
+
+    saveMutation.mutate({
+      bio: bio.trim(),
+      location: location.trim(),
+      country: country.trim(),
+      city: city.trim(),
+      region: region.trim(),
+      postcode_area: postcodeArea.trim().toUpperCase(),
+      availability_status: availabilityStatus,
+      travel_radius_miles: travelRadius,
+      years_experience: Math.max(0, Math.round(experienceYears)),
+      hourly_rate: Math.max(0, Math.round(hourlyRate)),
+      services_offered: services.join(", "),
+    });
+  };
+
+  // Keep services the cleaner saved earlier even if they're not in today's option list.
+  const allServiceOptions = [...serviceOptions, ...services.filter((s) => !serviceOptions.includes(s))];
+  const verification = verificationLabels[profile?.verification_status ?? ""] ?? verificationLabels.pending;
+
+  return (
+    <>
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6 shadow-sm md:flex-row md:items-center md:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              Profile & Rates
-            </h1>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Profile & Rates</h1>
             <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
               <UserCheck className="h-3.5 w-3.5" />
               Public Pro Card
             </span>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Control what clients see when browsing professionals or viewing your bids.
+            {isNew
+              ? "Create your profile so clients can find you and you can apply for jobs."
+              : "Control what clients see when browsing professionals or viewing your proposals."}
           </p>
         </div>
 
-        <Button
-          onClick={() => updateMutation.mutate()}
-          disabled={updateMutation.isPending || isLoading}
-        >
-          {updateMutation.isPending ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <Save className="mr-2 h-4 w-4" />
-          )}
-          Save Changes
+        <Button onClick={handleSave} disabled={saveMutation.isPending}>
+          {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+          {isNew ? "Create profile" : "Save changes"}
         </Button>
       </div>
 
       {saveSuccess && (
-        <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/10 p-4 text-sm font-medium text-primary">
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/10 p-4 text-sm font-medium text-primary">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{saveSuccess}</span>
         </div>
       )}
 
-      {/* Profile Strength Meter */}
-      <div className="rounded-xl border border-primary/20 bg-gradient-to-r from-primary/5 via-card to-background p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-bold uppercase tracking-wider text-foreground">
-              Profile Strength Meter
-            </h2>
-          </div>
-          <span className="font-display text-base font-bold text-primary">{strength}%</span>
+      {formError && (
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+          {formError}
         </div>
+      )}
 
-        <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-secondary">
-          <div
-            className="h-full bg-gradient-to-r from-primary to-emerald-500 transition-all duration-700"
-            style={{ width: `${strength}%` }}
-          />
-        </div>
+      {!isNew && <StrengthChecklist query={strengthQuery} />}
 
-        {strengthData?.suggestions && strengthData.suggestions.length > 0 && (
-          <div className="mt-4 space-y-1.5 border-t border-border pt-3">
-            <p className="text-xs font-semibold text-muted-foreground">Tips to reach 100%:</p>
-            {strengthData.suggestions.map((sug, i) => (
-              <p key={i} className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                {sug}
-              </p>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Main Settings Form */}
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Left 2 Cols: Form Fields */}
         <div className="space-y-6 lg:col-span-2">
-          {/* Base Info */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="font-display text-base font-semibold">Public Overview</h2>
+          <section className="rounded-xl border border-border bg-card p-6 shadow-sm" aria-labelledby="profile-overview">
+            <h2 id="profile-overview" className="font-display text-base font-semibold">Public overview</h2>
 
             <div className="mt-4 space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-muted-foreground">Full Name</label>
-                <Input
-                  className="mt-1.5 bg-muted/40"
-                  value={user?.full_name || "Professional"}
-                  disabled
-                />
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Verified legal identity matching your payout account.
-                </p>
-              </div>
+              <Field label="Full name" htmlFor="profile-name" hint="Change your name in account settings.">
+                <Input id="profile-name" className="bg-muted/40" value={user?.full_name ?? ""} disabled />
+              </Field>
 
-              <div>
-                <label className="text-xs font-semibold text-muted-foreground">
-                  Professional Bio & Experience
-                </label>
+              <Field label="Bio" htmlFor="profile-bio" required>
                 <Textarea
-                  className="mt-1.5 min-h-[120px] text-xs leading-relaxed"
+                  id="profile-bio"
+                  className="min-h-[120px] text-xs leading-relaxed"
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
-                  placeholder="Introduce yourself to prospective clients..."
+                  placeholder="Introduce yourself to prospective clients…"
                 />
-              </div>
+              </Field>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    Base Location / Borough
-                  </label>
-                  <Input
-                    className="mt-1.5 text-xs"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="e.g. Central London, Camden, Islington"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    Years of Experience
-                  </label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={40}
-                    className="mt-1.5 text-xs"
-                    value={experienceYears}
-                    onChange={(e) => setExperienceYears(Number(e.target.value))}
-                  />
-                </div>
-              </div>
+              <Field label="Years of experience" htmlFor="profile-experience">
+                <Input
+                  id="profile-experience"
+                  type="number"
+                  min={0}
+                  max={60}
+                  className="text-xs"
+                  value={experienceYears}
+                  onChange={(e) => setExperienceYears(Number(e.target.value))}
+                />
+              </Field>
             </div>
-          </div>
+          </section>
 
-          {/* Rates & Service Radius */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="font-display text-base font-semibold">Rates & Coverage</h2>
+          <section className="rounded-xl border border-border bg-card p-6 shadow-sm" aria-labelledby="profile-location">
+            <h2 id="profile-location" className="font-display text-base font-semibold">Location & coverage</h2>
+            <p className="text-xs text-muted-foreground">
+              Your postcode area is used to work out distance to jobs. Without it, you won't appear in radius matching.
+            </p>
 
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="text-xs font-semibold text-muted-foreground">
-                  Standard Hourly Rate (£/hr)
-                </label>
-                <div className="relative mt-1.5">
-                  <span className="absolute left-3 top-2.5 text-xs font-bold text-muted-foreground">
-                    £
-                  </span>
+              <Field label="Base location" htmlFor="profile-location-input" required>
+                <Input
+                  id="profile-location-input"
+                  className="text-xs"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="e.g. Islington, London"
+                />
+              </Field>
+              <Field label="Postcode area" htmlFor="profile-postcode" hint="Outward code or full postcode, e.g. N1 or N1 9GU.">
+                <Input
+                  id="profile-postcode"
+                  className="text-xs uppercase"
+                  value={postcodeArea}
+                  onChange={(e) => setPostcodeArea(e.target.value)}
+                  placeholder="e.g. N1"
+                />
+              </Field>
+              <Field label="City" htmlFor="profile-city">
+                <Input id="profile-city" className="text-xs" value={city} onChange={(e) => setCity(e.target.value)} />
+              </Field>
+              <Field label="Region" htmlFor="profile-region">
+                <Input
+                  id="profile-region"
+                  className="text-xs"
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  placeholder="e.g. Greater London"
+                />
+              </Field>
+              <Field label="Country" htmlFor="profile-country">
+                <Input id="profile-country" className="text-xs" value={country} onChange={(e) => setCountry(e.target.value)} />
+              </Field>
+              <Field label="Travel radius" htmlFor="profile-radius">
+                <select
+                  id="profile-radius"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                  value={travelRadius}
+                  onChange={(e) => setTravelRadius(Number(e.target.value))}
+                >
+                  {[5, 10, 15, 25, 50].map((miles) => (
+                    <option key={miles} value={miles}>
+                      {miles} miles
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-border bg-card p-6 shadow-sm" aria-labelledby="profile-rates">
+            <h2 id="profile-rates" className="font-display text-base font-semibold">Rates</h2>
+            <div className="mt-4 max-w-xs">
+              <Field label="Hourly rate (£, whole pounds)" htmlFor="profile-rate">
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-xs font-bold text-muted-foreground">£</span>
                   <Input
+                    id="profile-rate"
                     type="number"
-                    min={15}
-                    max={120}
+                    min={0}
+                    step={1}
                     className="pl-7 text-xs font-bold"
                     value={hourlyRate}
                     onChange={(e) => setHourlyRate(Number(e.target.value))}
                   />
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Suggested London average: £20 - £28/hr
-                </p>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-muted-foreground">
-                  Travel Radius (Miles)
-                </label>
-                <select
-                  className="mt-1.5 h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
-                  value={travelRadius}
-                  onChange={(e) => setTravelRadius(Number(e.target.value))}
-                >
-                  <option value={5}>5 Miles (Local Only)</option>
-                  <option value={10}>10 Miles (Standard)</option>
-                  <option value={15}>15 Miles (Wide)</option>
-                  <option value={25}>25 Miles (Greater Region)</option>
-                </select>
-              </div>
+              </Field>
             </div>
-          </div>
+          </section>
 
-          {/* Specialties Checklist */}
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="font-display text-base font-semibold">Specialties & Skills</h2>
-            <p className="text-xs text-muted-foreground">
-              Select all cleaning services you provide. Clients use these to filter candidates.
-            </p>
+          <section className="rounded-xl border border-border bg-card p-6 shadow-sm" aria-labelledby="profile-services">
+            <h2 id="profile-services" className="font-display text-base font-semibold">
+              Services <span className="text-destructive">*</span>
+            </h2>
+            <p className="text-xs text-muted-foreground">Select every service you provide. Clients use these to filter.</p>
 
-            <div className="mt-4 flex flex-wrap gap-2">
-              {specialtyOptions.map((spec) => {
-                const isSelected = selectedSpecialties.includes(spec);
+            <div className="mt-4 flex flex-wrap gap-2" role="group" aria-labelledby="profile-services">
+              {allServiceOptions.map((service) => {
+                const isSelected = services.includes(service);
                 return (
                   <button
-                    key={spec}
+                    key={service}
                     type="button"
-                    onClick={() => toggleSpecialty(spec)}
-                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                    aria-pressed={isSelected}
+                    onClick={() => toggleService(service)}
+                    className={cn(
+                      "rounded-lg border px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       isSelected
                         ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
-                    }`}
+                        : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground",
+                    )}
                   >
                     {isSelected ? "✓ " : "+ "}
-                    {spec}
+                    {service}
                   </button>
                 );
               })}
             </div>
-          </div>
+          </section>
         </div>
 
-        {/* Right Col: Trust & Verification Badges */}
         <div className="space-y-6">
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="font-display text-base font-semibold">Trust & Verification</h2>
-            <p className="text-xs text-muted-foreground">
-              Verified badges give clients confidence to book without hesitation.
-            </p>
+          {!isNew && (
+            <section className="rounded-xl border border-border bg-card p-6 shadow-sm" aria-labelledby="profile-availability">
+              <h2 id="profile-availability" className="font-display text-base font-semibold">Availability status</h2>
+              <p className="text-xs text-muted-foreground">Saved immediately. Shown to clients on your profile.</p>
+              <div className="mt-4 flex items-center gap-2">
+                <select
+                  aria-labelledby="profile-availability"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
+                  value={availabilityStatus}
+                  disabled={availabilityMutation.isPending}
+                  onChange={(e) => availabilityMutation.mutate(e.target.value as AvailabilityStatus)}
+                >
+                  {AVAILABILITY_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {availabilityLabels[status]}
+                    </option>
+                  ))}
+                </select>
+                {availabilityMutation.isPending && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+              </div>
+            </section>
+          )}
 
-            <div className="mt-5 space-y-4">
-              <div className="flex items-start justify-between rounded-xl border border-border p-4">
+          {!isNew && (
+            <section className="rounded-xl border border-border bg-card p-6 shadow-sm" aria-labelledby="profile-verification">
+              <h2 id="profile-verification" className="font-display text-base font-semibold">Verification</h2>
+              <div className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-border p-4">
                 <div className="flex items-start gap-3">
-                  <div className="rounded-lg bg-emerald-500/10 p-2 text-emerald-500">
+                  <div className="rounded-lg bg-primary/10 p-2 text-primary">
                     <ShieldCheck className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-foreground">DBS Background Checked</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Clean criminal record verified
-                    </p>
+                    <p className="text-xs font-bold text-foreground">Profile verification</p>
+                    <p className="text-[11px] text-muted-foreground">Reviewed by the Jobira team.</p>
                   </div>
                 </div>
-                <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">
-                  Verified
+                <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold uppercase", verification.tone)}>
+                  {verification.label}
                 </span>
               </div>
+            </section>
+          )}
 
-              <div className="flex items-start justify-between rounded-xl border border-border p-4">
-                <div className="flex items-start gap-3">
-                  <div className="rounded-lg bg-blue-500/10 p-2 text-blue-500">
-                    <FileCheck className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-foreground">Public Liability Insurance</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Covered up to £2,000,000
-                    </p>
-                  </div>
-                </div>
-                <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400">
-                  Active
-                </span>
-              </div>
-
-              <div className="flex items-start justify-between rounded-xl border border-border p-4">
-                <div className="flex items-start gap-3">
-                  <div className="rounded-lg bg-primary/10 p-2 text-primary">
-                    <Award className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-foreground">Verified ID & Address</p>
-                    <p className="text-[11px] text-muted-foreground">Passport / UK Driving licence</p>
-                  </div>
-                </div>
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
-                  Confirmed
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="font-display text-base font-semibold">Pro Membership & Invoices</h2>
-            <p className="text-xs text-muted-foreground">
-              Manage your subscription, update payout details, or download VAT receipts.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-4 w-full"
-              onClick={async () => {
-                try {
-                  const res = await billingApi.createBillingPortalSession();
-                  if (res.url) window.location.href = res.url;
-                } catch {
-                  alert("Billing Portal launched in simulation mode.");
-                }
-              }}
-            >
-              <CreditCard className="mr-2 h-4 w-4" />
-              Manage In Stripe Customer Portal
-            </Button>
-          </div>
-
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="font-display text-base font-semibold">Preview Pro Card</h2>
+          <section className="rounded-xl border border-border bg-card p-6 shadow-sm" aria-labelledby="profile-preview">
+            <h2 id="profile-preview" className="font-display text-base font-semibold">Preview</h2>
             <p className="text-xs text-muted-foreground">How clients see your listing</p>
 
             <div className="mt-4 rounded-xl border border-border p-4 shadow-sm">
               <div className="flex items-center gap-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-full bg-secondary font-display text-sm font-bold text-foreground">
-                  {user?.full_name?.slice(0, 2).toUpperCase() || "PR"}
+                  {(user?.full_name ?? "").slice(0, 2).toUpperCase()}
                 </div>
-                <div>
-                  <p className="text-sm font-bold">{user?.full_name || "Alex K."}</p>
-                  <p className="text-[11px] text-muted-foreground">{location || "London, UK"}</p>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold">{user?.full_name}</p>
+                  <p className="truncate text-[11px] text-muted-foreground">{location || "Location not set"}</p>
                 </div>
               </div>
-
+              {services.length > 0 && (
+                <p className="mt-3 text-[11px] text-muted-foreground">{services.join(" · ")}</p>
+              )}
               <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
                 <span className="text-xs text-muted-foreground">Rate</span>
                 <span className="font-display text-base font-bold text-primary">
-                  £{hourlyRate}/hr
+                  {hourlyRate > 0 ? `£${Math.round(hourlyRate)}/hr` : "Not set"}
                 </span>
               </div>
             </div>
-          </div>
+          </section>
         </div>
       </div>
+    </>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  hint,
+  required,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  hint?: string;
+  required?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <label htmlFor={htmlFor} className="text-xs font-semibold text-muted-foreground">
+        {label}
+        {required && <span className="text-destructive"> *</span>}
+      </label>
+      <div className="mt-1.5">{children}</div>
+      {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
     </div>
+  );
+}
+
+function StrengthChecklist({ query }: { query: UseQueryResult<ProfileStrength> }) {
+  if (query.isLoading) return <StatePanel kind="loading" compact title="Checking profile strength…" />;
+  if (query.isError) return <ErrorState compact error={query.error} onRetry={() => void query.refetch()} />;
+
+  const strength = query.data;
+  if (!strength) return null;
+
+  return (
+    <section className="rounded-xl border border-primary/20 bg-gradient-to-r from-primary/5 via-card to-background p-6 shadow-sm" aria-labelledby="profile-strength">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-4 w-4 text-primary" />
+          <h2 id="profile-strength" className="text-sm font-bold uppercase tracking-wider text-foreground">
+            Profile strength
+          </h2>
+        </div>
+        <span className="font-display text-base font-bold text-primary">{strength.percentage}%</span>
+      </div>
+
+      <div
+        className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-secondary"
+        role="progressbar"
+        aria-valuenow={strength.percentage}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-labelledby="profile-strength"
+      >
+        <div className="h-full bg-gradient-to-r from-primary to-emerald-500 transition-all duration-700" style={{ width: `${strength.percentage}%` }} />
+      </div>
+
+      <p className="mt-2 text-xs text-muted-foreground">
+        {strength.completed_items} of {strength.total_items} complete
+        {!strength.is_complete && strength.next_action && <> · Next: {strength.next_action}</>}
+      </p>
+
+      {strength.items.length > 0 && (
+        <ul className="mt-4 grid gap-2 border-t border-border pt-3 sm:grid-cols-2">
+          {strength.items.map((item) => (
+            <li key={item.code} className="flex items-center gap-2 text-xs">
+              {item.completed ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-leaf" aria-hidden="true" />
+              ) : (
+                <Circle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              )}
+              <span className={item.completed ? "text-foreground" : "text-muted-foreground"}>{item.label}</span>
+              <span className="sr-only">{item.completed ? "(done)" : "(to do)"}</span>
+              <span className="ml-auto text-[10px] font-semibold text-muted-foreground">+{item.points}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const historyFilters = [
+  { value: "all", label: "All" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+] as const;
+
+function JobHistory() {
+  const [filter, setFilter] = useState<(typeof historyFilters)[number]["value"]>("all");
+
+  const historyQuery = useQuery({
+    queryKey: ["cleaner-profile-history", filter],
+    queryFn: () => profilesApi.getHistory(filter),
+  });
+
+  return (
+    <section className="rounded-xl border border-border bg-card p-6 shadow-sm" aria-labelledby="profile-history">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 id="profile-history" className="font-display text-base font-semibold">Job history</h2>
+        <div className="flex gap-1" role="tablist" aria-label="Filter job history">
+          {historyFilters.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="tab"
+              aria-selected={filter === option.value}
+              onClick={() => setFilter(option.value)}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                filter === option.value ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-4">
+        {historyQuery.isLoading ? (
+          <StatePanel kind="loading" compact />
+        ) : historyQuery.isError ? (
+          <ErrorState compact error={historyQuery.error} onRetry={() => void historyQuery.refetch()} />
+        ) : !historyQuery.data?.length ? (
+          <StatePanel kind="empty" compact title="No jobs yet" message="Jobs you apply for will show up here." />
+        ) : (
+          <ul className="divide-y divide-border">
+            {historyQuery.data.map((item) => (
+              <li key={item.application_id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{item.job_title || `Job #${item.job_id}`}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {item.location} · <Clock3 className="inline h-3 w-3" aria-hidden="true" />{" "}
+                    {new Date(item.created_at).toLocaleDateString("en-GB")}
+                  </p>
+                </div>
+                <span className="w-fit rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
+                  {item.status.replaceAll("_", " ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }
