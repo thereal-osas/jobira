@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { Award, BriefcaseBusiness, CalendarDays, Camera, ClipboardList, Clock, LayoutDashboard, UserCheck } from "lucide-react";
 import { PortalShell, type PortalNavItem } from "@/components/jobira/portal-shell";
+import { requireRole } from "@/lib/route-guards";
 
 const cleanerNavigation: PortalNavItem[] = [
   { label: "Dashboard", to: "/cleaner", icon: LayoutDashboard },
@@ -20,6 +21,7 @@ export const Route = createFileRoute("/cleaner")({
       { name: "description", content: "Manage your Jobira cleaning business, bookings, earnings, and availability." },
     ],
   }),
+  beforeLoad: requireRole("cleaner"),
   component: CleanerLayout,
 });
 
@@ -27,9 +29,6 @@ function CleanerLayout() {
   return (
     <PortalShell
       navigation={cleanerNavigation}
-      name="Professional"
-      role="Cleaner"
-      initials="PRO"
       context="Professional Workspace"
     >
       <Outlet />

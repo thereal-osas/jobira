@@ -1,8 +1,11 @@
+export type UserRole = "client" | "cleaner" | "admin";
+
 export interface UserPayload {
   id: number;
   full_name: string;
   email: string;
-  role: string;
+  role: UserRole;
+  account_status?: string;
   created_at?: string;
   updated_at?: string;
 }
@@ -11,6 +14,7 @@ export interface RegisterRequest {
   full_name: string;
   email: string;
   password: string;
+  role: "client" | "cleaner";
 }
 
 export interface LoginRequest {

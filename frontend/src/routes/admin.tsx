@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { BarChart3, BriefcaseBusiness, CalendarDays, ClipboardList, CreditCard, LayoutDashboard, MessageCircle, Settings, ShieldCheck, Star, Users } from "lucide-react";
 import { PortalShell, type PortalNavItem } from "@/components/jobira/portal-shell";
+import { requireRole } from "@/lib/route-guards";
 
 const adminNavigation: PortalNavItem[] = [
   { label: "Dashboard", to: "/admin", icon: LayoutDashboard },
@@ -16,8 +17,8 @@ const adminNavigation: PortalNavItem[] = [
   { label: "Settings", to: "/admin/settings", icon: Settings },
 ];
 
-export const Route = createFileRoute("/admin")({ component: AdminLayout });
+export const Route = createFileRoute("/admin")({ beforeLoad: requireRole("admin"), component: AdminLayout });
 
 function AdminLayout() {
-  return <PortalShell navigation={adminNavigation} name="Admin User" role="Administrator" initials="AU" context="Platform control"><Outlet /></PortalShell>;
+  return <PortalShell navigation={adminNavigation} context="Platform control"><Outlet /></PortalShell>;
 }

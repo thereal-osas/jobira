@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { ApiError } from "@/lib/api";
+import { portalPathForRole, safeRedirectPath } from "@/lib/route-guards";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
@@ -17,11 +18,15 @@ export const Route = createFileRoute("/login")({
       { property: "og:title", content: "Log In | Jobira" },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
+    redirect: safeRedirectPath(search.redirect),
+  }),
   component: LoginPage,
 });
 
 function LoginPage() {
   const navigate = useNavigate();
+  const { redirect } = Route.useSearch();
   const { login, isAuthenticated, user, isLoading: authLoading } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -32,15 +37,9 @@ function LoginPage() {
 
   useEffect(() => {
     if (isAuthenticated && user) {
-      if (user.role === "admin") {
-        void navigate({ to: "/admin" });
-      } else if (user.role === "cleaner") {
-        void navigate({ to: "/cleaner" });
-      } else {
-        void navigate({ to: "/client" });
-      }
+      void navigate({ to: redirect ?? portalPathForRole(user.role) });
     }
-  }, [isAuthenticated, user, navigate]);
+  }, [isAuthenticated, user, navigate, redirect]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,13 +53,7 @@ function LoginPage() {
     setIsSubmitting(true);
     try {
       const response = await login({ email, password });
-      if (response.user.role === "admin") {
-        void navigate({ to: "/admin" });
-      } else if (response.user.role === "cleaner") {
-        void navigate({ to: "/cleaner" });
-      } else {
-        void navigate({ to: "/client" });
-      }
+      void navigate({ to: redirect ?? portalPathForRole(response.user.role) });
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         setError(err.message || "Invalid email or password.");

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { ApiError } from "@/lib/api";
+import { portalPathForRole } from "@/lib/route-guards";
 
 export const Route = createFileRoute("/register")({
   head: () => ({
@@ -35,15 +36,9 @@ function RegisterPage() {
 
   useEffect(() => {
     if (isAuthenticated && user) {
-      if (user.role === "admin") {
-        void navigate({ to: "/admin" });
-      } else if (user.role === "cleaner" || accountType === "cleaner") {
-        void navigate({ to: "/cleaner" });
-      } else {
-        void navigate({ to: "/client" });
-      }
+      void navigate({ to: portalPathForRole(user.role) });
     }
-  }, [isAuthenticated, user, navigate, accountType]);
+  }, [isAuthenticated, user, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,15 +65,10 @@ function RegisterPage() {
         full_name: fullName.trim(),
         email: email.trim(),
         password,
+        role: accountType,
       });
 
-      if (response.user.role === "admin") {
-        void navigate({ to: "/admin" });
-      } else if (response.user.role === "cleaner" || accountType === "cleaner") {
-        void navigate({ to: "/cleaner" });
-      } else {
-        void navigate({ to: "/client" });
-      }
+      void navigate({ to: portalPathForRole(response.user.role) });
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         if (err.status === 409) {

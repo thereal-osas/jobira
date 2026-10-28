@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { BriefcaseBusiness, CalendarDays, CreditCard, Heart, Home, MapPin, PlusCircle, Settings, Star } from "lucide-react";
 import { PortalShell, type PortalNavItem } from "@/components/jobira/portal-shell";
+import { requireRole } from "@/lib/route-guards";
 
 const clientNavigation: PortalNavItem[] = [
   { label: "Home", to: "/client", icon: Home },
@@ -14,8 +15,8 @@ const clientNavigation: PortalNavItem[] = [
   { label: "Settings", to: "/client/settings", icon: Settings },
 ];
 
-export const Route = createFileRoute("/client")({ component: ClientLayout });
+export const Route = createFileRoute("/client")({ beforeLoad: requireRole("client"), component: ClientLayout });
 
 function ClientLayout() {
-  return <PortalShell navigation={clientNavigation} name="Sarah M." role="Client" initials="SC" context="Client workspace"><Outlet /></PortalShell>;
+  return <PortalShell navigation={clientNavigation} context="Client workspace"><Outlet /></PortalShell>;
 }

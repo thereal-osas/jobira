@@ -1,7 +1,7 @@
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { Bell, CheckCheck, ChevronDown, Clock, LogOut, Menu, MessageSquare, Search, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Logo } from "./logo";
@@ -11,46 +11,39 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { notificationsApi, chatApi, type NotificationItem } from "@/lib/api";
 
-const defaultSampleNotifications: NotificationItem[] = [
-  {
-    id: 1,
-    user_id: 1,
-    title: "New application received",
-    message: "A cleaner has submitted a proposal for your apartment clean.",
-    type: "application",
-    is_read: false,
-    created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-    updated_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-  },
-  {
-    id: 2,
-    user_id: 1,
-    title: "Booking confirmed",
-    message: "Your cleaning appointment for Friday at 10:00 AM has been confirmed.",
-    type: "booking",
-    is_read: false,
-    created_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-    updated_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-  },
-  {
-    id: 3,
-    user_id: 1,
-    title: "Work proof uploaded",
-    message: "Spotless completion photos have been attached to your past job.",
-    type: "workproof",
-    is_read: true,
-    created_at: new Date(Date.now() - 86400000 * 1).toISOString(),
-    updated_at: new Date(Date.now() - 86400000 * 1).toISOString(),
-  },
-];
-
 export type PortalNavItem = { label: string; to: string; icon: LucideIcon };
 
-export function PortalShell({ children, navigation, name, role, initials, context }: { children: ReactNode; navigation: PortalNavItem[]; name: string; role: string; initials: string; context: string }) {
+const roleLabels: Record<string, string> = {
+  admin: "Administrator",
+  cleaner: "Cleaner",
+  client: "Client",
+};
+
+function initialsFor(fullName: string | undefined): string {
+  if (!fullName) return "";
+  return fullName
+    .split(" ")
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+export function PortalShell({ children, navigation, context }: { children: ReactNode; navigation: PortalNavItem[]; context: string }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const path = useRouterState({ select: (state) => state.location.pathname });
+  const location = useRouterState({ select: (state) => state.location });
+  const path = location.pathname;
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthenticated, isLoading } = useAuth();
+
+  // The route guard checks the stored session before render; this catches
+  // sessions that end while the portal is open (expired token, logout elsewhere).
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      void navigate({ to: "/login", search: { redirect: location.href } });
+    }
+  }, [isLoading, isAuthenticated, navigate, location.href]);
 
   const queryClient = useQueryClient();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -74,16 +67,9 @@ export function PortalShell({ children, navigation, name, role, initials, contex
     0
   );
 
-  const { data: notifications = defaultSampleNotifications } = useQuery<NotificationItem[]>({
+  const { data: notifications = [] } = useQuery<NotificationItem[]>({
     queryKey: ["notifications-mine"],
-    queryFn: async () => {
-      try {
-        const res = await notificationsApi.listMine();
-        return res && res.length > 0 ? res : defaultSampleNotifications;
-      } catch {
-        return defaultSampleNotifications;
-      }
-    },
+    queryFn: () => notificationsApi.listMine(),
     enabled: Boolean(user),
   });
 
@@ -107,16 +93,9 @@ export function PortalShell({ children, navigation, name, role, initials, contex
     },
   });
 
-  const displayName = user?.full_name || name;
-  const displayRole = user?.role ? (user.role.charAt(0).toUpperCase() + user.role.slice(1)) : role;
-  const displayInitials = user?.full_name
-    ? user.full_name
-        .split(" ")
-        .map((n) => n[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase()
-    : initials;
+  const displayName = user?.full_name ?? "";
+  const displayRole = user ? roleLabels[user.role] ?? user.role : "";
+  const displayInitials = initialsFor(user?.full_name);
 
   const handleLogout = () => {
     logout();
@@ -140,15 +119,6 @@ export function PortalShell({ children, navigation, name, role, initials, contex
         <Button className="lg:hidden" variant="ghost" size="icon" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu /></Button>
         <label className="relative hidden min-w-0 max-w-md flex-1 md:block"><span className="sr-only">Search</span><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><input className="h-10 w-full rounded-md border border-input bg-card pl-10 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" placeholder="Search Jobira..." /></label>
         <div className="ml-auto flex items-center gap-1 sm:gap-2">
-          {path.startsWith("/cleaner") ? (
-            <Button variant="outline" size="sm" asChild className="hidden text-xs sm:inline-flex">
-              <Link to="/client">Client Portal</Link>
-            </Button>
-          ) : path.startsWith("/client") ? (
-            <Button variant="outline" size="sm" asChild className="hidden text-xs sm:inline-flex">
-              <Link to="/cleaner">Pro Portal</Link>
-            </Button>
-          ) : null}
           <ThemeButton />
           
           {/* Messages Button */}
