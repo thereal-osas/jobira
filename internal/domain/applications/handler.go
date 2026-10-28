@@ -67,6 +67,11 @@ func (h *Handler) Apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if errors.Is(err, ErrJobNotOpen) {
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, err.Error())
 		return
@@ -112,7 +117,7 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, foundApplication)
 }
 
- func (h *Handler) ListForJob(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) ListForJob(w http.ResponseWriter, r *http.Request) {
 	currentUser, err := identity.FromContext(r.Context())
 	if err != nil {
 		response.Error(w, http.StatusUnauthorized, "unauthorized")
@@ -142,9 +147,9 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusOK, applications)
- }
+}
 
- func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
 	currentUser, err := identity.FromContext(r.Context())
 	if err != nil {
 		response.Error(w, http.StatusUnauthorized, "unauthorized")
@@ -163,9 +168,9 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusOK, applications)
- }
+}
 
- func (h *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 	currentUser, err := identity.FromContext(r.Context())
 	if err != nil {
 		response.Error(w, http.StatusUnauthorized, "unauthorized")
@@ -174,7 +179,54 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 
 	applicationID, err := parseIDParam(r, "id")
 	if err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid application id ")
+		response.Error(w, http.StatusBadRequest, "invalid application id")
+		return
+	}
+
+	withdrawnApplication, err := h.service.Withdraw(
+		r.Context(),
+		applicationID,
+		currentUser.UserID,
+	)
+
+	if errors.Is(err, ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrApplicationNotFound) {
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrForbidden) {
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrApplicationCannotBeWithdrawn) {
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, withdrawnApplication)
+}
+
+func (h *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	applicationID, err := parseIDParam(r, "id")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid application id")
 		return
 	}
 
@@ -196,6 +248,11 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if errors.Is(err, ErrInvalidApplicationTransition) {
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+
 	if errors.Is(err, ErrApplicationNotFound) {
 		response.Error(w, http.StatusNotFound, err.Error())
 		return
@@ -212,9 +269,9 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusOK, updateApplication)
- }
+}
 
- func parseIDParam(r *http.Request, name string) (uint, error) {
+func parseIDParam(r *http.Request, name string) (uint, error) {
 	rawID := chi.URLParam(r, name)
 
 	parsedID, err := strconv.ParseUint(rawID, 10, 64)
@@ -223,4 +280,4 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	return uint(parsedID), nil
- }
+}

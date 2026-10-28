@@ -26,11 +26,11 @@ func (s *Service) Create(ctx context.Context, clientID uint, cleanerID uint, req
 	}
 
 	report := &CleanerReport{
-		ClientID: clientID,
+		ClientID:  clientID,
 		CleanerID: cleanerID,
-		Reason: req.Reason,
-		Details: req.Details,
-		Status: "open",
+		Reason:    req.Reason,
+		Details:   req.Details,
+		Status:    "open",
 	}
 
 	if err := s.repo.Create(ctx, report); err != nil {

@@ -6,6 +6,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/rodrigueghenda/jobira/internal/domain/geolocation"
 )
 
 var (
@@ -56,9 +58,12 @@ func (s *Service) RankJobCandidates(ctx context.Context, jobID uint, clientID ui
 	)
 
 	for _, candidate := range candidates {
-		match := calculateCandidateMatch(
-			candidate,
-		)
+		match := calculateCandidateMatch(candidate)
+
+		distance, withinRadius := candidateTravelRadius(candidate)
+
+		match.DistanceMiles = distance
+		match.WithinTravelRadius = withinRadius
 
 		matches = append(
 			matches,
@@ -106,6 +111,353 @@ func (s *Service) RankJobCandidates(ctx context.Context, jobID uint, clientID ui
 	}
 
 	return result, nil
+}
+
+func (s *Service) RankJobsForCleaner(ctx context.Context, cleanerID uint) (*CleanerJobMatches, error) {
+	if cleanerID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	candidates, err := s.repo.ListOpenJobsForCleaner(
+		ctx,
+		cleanerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	matches := make(
+		[]MatchedJob,
+		0,
+		len(candidates),
+	)
+
+	for _, candidate := range candidates {
+		withinRadius, distance := jobWithinCleanerRadius(candidate)
+
+		if !withinRadius {
+			continue
+		}
+
+		match := calculateJobMatch(
+			candidate,
+		)
+
+		if match.MatchScore == 0 {
+			continue
+		}
+
+		match.DistanceMiles = distance
+
+		matches = append(
+			matches,
+			match,
+		)
+	}
+
+	sort.SliceStable(
+		matches,
+		func(i, j int) bool {
+			if matches[i].MatchScore == matches[j].MatchScore {
+				return matches[i].JobID > matches[j].JobID
+			}
+
+			return matches[i].MatchScore >
+				matches[j].MatchScore
+		},
+	)
+
+	for i := range matches {
+		matches[i].Rank = i + 1
+	}
+
+	return &CleanerJobMatches{
+		CleanerID:    cleanerID,
+		TotalMatches: len(matches),
+		Matches:      matches,
+	}, nil
+}
+
+func jobWithinCleanerRadius(candidate JobCandidateData) (bool, *float64) {
+	//Keep older listings visible when location data is incomplete
+	// They are not confirmedto be within the cleaners radius
+	if candidate.JobLatitude == nil ||
+		candidate.JobLongitude == nil ||
+		candidate.CleanerLatitude == nil ||
+		candidate.CleanerLongitude == nil ||
+		candidate.TravelRadiusMiles <= 0 {
+		return true, nil
+	}
+
+	jobCoordinates := geolocation.Coordinates{
+		Latitude:  *candidate.JobLatitude,
+		Longitude: *candidate.JobLongitude,
+	}
+
+	cleanerCoordinates := geolocation.Coordinates{
+		Latitude:  *candidate.CleanerLatitude,
+		Longitude: *candidate.CleanerLongitude,
+	}
+
+	if !jobCoordinates.Valid() || !cleanerCoordinates.Valid() {
+		return true, nil
+	}
+
+	distance, err := geolocation.DistanceMiles(
+		cleanerCoordinates,
+		jobCoordinates,
+	)
+	if err != nil {
+		return true, nil
+	}
+
+	return distance <= float64(candidate.TravelRadiusMiles), &distance
+}
+
+func calculateJobMatch(candidate JobCandidateData) MatchedJob {
+	serviceFit := calculateJobServiceFitScore(
+		candidate.JobType,
+		candidate.ServicesOffered,
+	)
+
+	location := calculateJobLocationScore(
+		candidate.JobLocation,
+		candidate.CleanerLocation,
+		candidate.CleanerPostcodeArea,
+	)
+
+	total := clampScore(
+		serviceFit+location,
+		0,
+		100,
+	)
+
+	breakdown := JobMatchBreakdown{
+		ServiceFit: serviceFit,
+		Location:   location,
+	}
+
+	return MatchedJob{
+		JobID: candidate.JobID,
+
+		ClientID: candidate.ClientID,
+
+		Title:       candidate.Title,
+		Description: candidate.Description,
+		Location:    candidate.JobLocation,
+		JobType:     candidate.JobType,
+		ListingType: candidate.ListingType,
+		Budget:      candidate.Budget,
+
+		MatchScore: total,
+		MatchLabel: MatchLabel(total),
+
+		Breakdown: breakdown,
+
+		WhyYoureSeeingThis: buildJobMatchReasons(
+			breakdown,
+		),
+	}
+}
+
+func calculateJobServiceFitScore(jobType string, servicesOffered string) int {
+	jobType = normalizeMatchText(
+		jobType,
+	)
+
+	servicesOffered = normalizeMatchText(
+		servicesOffered,
+	)
+
+	if jobType == "" || servicesOffered == "" {
+		return 0
+	}
+
+	if strings.Contains(
+		servicesOffered,
+		jobType,
+	) {
+		return 60
+	}
+
+	jobWords := strings.Fields(
+		jobType,
+	)
+
+	if len(jobWords) == 0 {
+		return 0
+	}
+
+	matchedWords := 0
+	eligibleWords := 0
+
+	for _, word := range jobWords {
+		if len(word) < 3 {
+			continue
+		}
+
+		eligibleWords++
+
+		if strings.Contains(
+			servicesOffered,
+			word,
+		) {
+			matchedWords++
+		}
+	}
+
+	if eligibleWords == 0 {
+		return 0
+	}
+
+	if matchedWords == eligibleWords {
+		return 60
+	}
+
+	if matchedWords > 0 {
+		return 35
+	}
+
+	return 0
+}
+
+func calculateJobLocationScore(
+	jobLocation string,
+	cleanerLocation string,
+	postcodeArea string,
+) int {
+	jobLocation = normalizeMatchText(
+		jobLocation,
+	)
+
+	cleanerLocation = normalizeMatchText(
+		cleanerLocation,
+	)
+
+	postcodeArea = normalizeMatchText(
+		postcodeArea,
+	)
+
+	if jobLocation == "" {
+		return 0
+	}
+
+	if cleanerLocation != "" &&
+		jobLocation == cleanerLocation {
+		return 40
+	}
+
+	if postcodeArea != "" &&
+		containsMatchToken(
+			jobLocation,
+			postcodeArea,
+		) {
+		return 40
+	}
+
+	if cleanerLocation != "" &&
+		(strings.Contains(jobLocation, cleanerLocation) ||
+			strings.Contains(cleanerLocation, jobLocation)) {
+		return 25
+	}
+
+	return 0
+}
+
+func containsMatchToken(value string, token string) bool {
+	if value == "" || token == "" {
+		return false
+	}
+
+	for _, field := range strings.Fields(value) {
+		if field == token {
+			return true
+		}
+	}
+
+	return false
+}
+
+func buildJobMatchReasons(breakdown JobMatchBreakdown) []MatchReason {
+	reasons := make(
+		[]MatchReason,
+		0,
+		2,
+	)
+
+	if breakdown.ServiceFit > 0 {
+		message := "This job is relevant to services you offer."
+
+		if breakdown.ServiceFit >= 60 {
+			message = "This job matches a service you offer."
+		}
+
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "service_fit",
+				Label:   "Service match",
+				Message: message,
+				Points:  breakdown.ServiceFit,
+			},
+		)
+	}
+
+	if breakdown.Location > 0 {
+		message := "This job is relevant to your work location."
+
+		if breakdown.Location >= 40 {
+			message = "This job matches your location."
+		}
+
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "location",
+				Label:   "Location match",
+				Message: message,
+				Points:  breakdown.Location,
+			},
+		)
+	}
+
+	return reasons
+}
+
+func candidateTravelRadius(candidate CandidateData) (*float64, *bool) {
+	if candidate.JobLatitude == nil ||
+		candidate.JobLongitude == nil ||
+		candidate.CleanerLatitude == nil ||
+		candidate.CleanerLongitude == nil ||
+		candidate.TravelRadiusMiles <= 0 {
+		return nil, nil
+	}
+
+	jobCoordinates := geolocation.Coordinates{
+		Latitude:  *candidate.JobLatitude,
+		Longitude: *candidate.JobLongitude,
+	}
+
+	cleanerCoordinates := geolocation.Coordinates{
+		Latitude:  *candidate.CleanerLatitude,
+		Longitude: *candidate.CleanerLongitude,
+	}
+
+	if !jobCoordinates.Valid() || !cleanerCoordinates.Valid() {
+		return nil, nil
+	}
+
+	distance, err := geolocation.DistanceMiles(
+		cleanerCoordinates,
+		jobCoordinates,
+	)
+	if err != nil {
+		return nil, nil
+	}
+
+	withinRadius := distance <= float64(candidate.TravelRadiusMiles)
+
+	return &distance, &withinRadius
 }
 
 func calculateCandidateMatch(

@@ -18,32 +18,32 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 
 const workHistorySelect = `
 	SELECT
-		b.id, 
+		b.id,
 		b.job_id,
 
 		b.client_id,
 		COALESCE(client.full_name, ''),
 
 		b.cleaner_id,
-		COALESCE(clesner.full_name, ''),
+		COALESCE(cleaner.full_name, ''),
 
 		COALESCE(j.title, ''),
-		COALESCE(jjob_type, ''),
+		COALESCE(j.job_type, ''),
 		COALESCE(j.location, ''),
 		COALESCE(j.budget, 0),
 
 		b.status,
 
 		b.scheduled_at,
-		b.scheudled_end_at,
+		b.scheduled_end_at,
 		b.completed_at,
-		b.cancelled_At,
+		b.cancelled_at,
 
-		COALESCE(b.cncellation_reason, ''),
+		COALESCE(b.cancellation_reason, ''),
 		b.cancelled_by,
 
 		b.closed_at,
-		COALESCE(b.closure_status, ''), 
+		COALESCE(b.closure_status, ''),
 		COALESCE(b.closure_comment, ''),
 
 		b.client_confirmed_completion,
@@ -52,40 +52,40 @@ const workHistorySelect = `
 		r.rating,
 		r.comment,
 
-		COALESCE(wp.before_count, 0), 
+		COALESCE(wp.before_count, 0),
 		COALESCE(wp.after_count, 0),
-		COALESCE(wp.last_uploaded_At, NULL),
+		wp.last_uploaded_at,
 
 		EXISTS (
-			SELECT 1 
+			SELECT 1
 			FROM bookings previous_booking
 			WHERE previous_booking.client_id = b.client_id
-			AND previous_booking.cleaner_id = b.cleaner_id 
-			AND previous_booking.id <> b.id 
-			AND previous_booking.created_at < created_at 
-			AND previous_booking.status IN (
-				'completed'
+			  AND previous_booking.cleaner_id = b.cleaner_id
+			  AND previous_booking.id <> b.id
+			  AND previous_booking.created_at < b.created_at
+			  AND previous_booking.status IN (
+				'completed',
 				'closed'
-			)
+			  )
 		),
 
-		b.created_At,
-		b.updated_at  
+		b.created_at,
+		b.updated_at
 
-	FROM bookings b 
-	
-	INNER JOIN jobs j 
-		ON j.id = b.job_id 
+	FROM bookings b
+
+	INNER JOIN jobs j
+		ON j.id = b.job_id
 
 	INNER JOIN users client
-		ON client.id = b.client_id 
-		
-	INNER JOIN users clener
-		ON clener.id = b.cleaner_id 
-		
-	LEFT JOIN reviews r 
-		ON r.booking_id = b.id 
-		
+		ON client.id = b.client_id
+
+	INNER JOIN users cleaner
+		ON cleaner.id = b.cleaner_id
+
+	LEFT JOIN reviews r
+		ON r.booking_id = b.id
+
 	LEFT JOIN (
 		SELECT
 			booking_id,
@@ -97,13 +97,13 @@ const workHistorySelect = `
 			COUNT(*) FILTER (
 				WHERE proof_type = 'after'
 			) AS after_count,
-			 
-			MAX(created_At) AS last_uploaded_at
+
+			MAX(created_at) AS last_uploaded_at
 
 		FROM work_proofs
-		GROUP BY booking_id	
-	)	wp
-		ON wp.booking_id = b.id 
+		GROUP BY booking_id
+	) wp
+		ON wp.booking_id = b.id
 `
 
 func scanWorkHistoryEntry(scanner interface {
@@ -177,6 +177,54 @@ func scanWorkHistoryEntry(scanner interface {
 	return &entry, nil
 }
 
+func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]WorkHistoryEntry, error) {
+	query := workHistorySelect + `
+		WHERE
+			b.client_id = $1
+			OR b.cleaner_id = $1
+		ORDER BY
+			COALESCE(
+				b.completed_at,
+				b.closed_at,
+				b.cancelled_at,
+				b.created_at
+			) DESC
+	`
+
+	rows, err := r.db.QueryContext(
+		ctx,
+		query,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	entries := make(
+		[]WorkHistoryEntry,
+		0,
+	)
+
+	for rows.Next() {
+		entry, err := scanWorkHistoryEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+
+		entries = append(
+			entries,
+			*entry,
+		)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return entries, nil
+}
+
 func (r *SQLRepository) ListByCleanerID(ctx context.Context, cleanerID uint) ([]WorkHistoryEntry, error) {
 	query := workHistorySelect + `
 		WHERE b.cleaner_id = $1
@@ -233,7 +281,7 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Wo
 			b.closed_at,
 			b.cancelled_at,
 			b.created_at
-		) DESC 
+		) DESC
 	`
 
 	rows, err := r.db.QueryContext(
@@ -275,8 +323,8 @@ func (r *SQLRepository) GetByBookingID(ctx context.Context, bookingID uint, user
 	_ = userID
 
 	query := workHistorySelect + `
-		WHERE b.id = $1 
-		LIMIT 1 
+		WHERE b.id = $1
+		LIMIT 1
 	`
 
 	entry, err := scanWorkHistoryEntry(
@@ -303,8 +351,8 @@ func (r *SQLRepository) GetByBookingID(ctx context.Context, bookingID uint, user
 			COALESCE(caption, ''),
 			created_at
 		FROM work_proofs
-		WHERE booking_id = $1 
-		ORDER BY created_at ASC	 
+		WHERE booking_id = $1
+		ORDER BY created_at ASC
 	`
 
 	rows, err := r.db.QueryContext(

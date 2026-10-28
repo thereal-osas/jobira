@@ -7,10 +7,10 @@ import (
 )
 
 func RegisterRoutes(
-	r chi.Router, 
-	handler *Handler, 
-	authMiddleware func(http.Handler) http.Handler, 
-	adminOnlyMiddleware func(http.Handler) http.Handler, 
+	r chi.Router,
+	handler *Handler,
+	authMiddleware func(http.Handler) http.Handler,
+	adminOnlyMiddleware func(http.Handler) http.Handler,
 ) {
 	r.Route("/admin/moderation", func(r chi.Router) {
 		r.Use(authMiddleware)

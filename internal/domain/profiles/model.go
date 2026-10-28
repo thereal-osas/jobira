@@ -11,6 +11,8 @@ type CleanerProfile struct {
 	City               string    `json:"city"`
 	Region             string    `json:"region"`
 	PostcodeArea       string    `json:"postcode_area"`
+	Latitude           *float64  `json:"latitude,omitempty"`
+	Longitude          *float64  `json:"longitude,omitempty"`
 	AvailabilityStatus string    `json:"availability_status"`
 	TravelRadiusMiles  int       `json:"travel_radius_miles"`
 	YearsExperience    int       `json:"years_experience"`

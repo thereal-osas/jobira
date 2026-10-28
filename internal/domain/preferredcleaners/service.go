@@ -2,6 +2,8 @@ package preferredcleaners
 
 import (
 	"context"
+
+	reputationdomain "github.com/rodrigueghenda/jobira/internal/domain/reputation"
 )
 
 type BlockChecker interface {
@@ -12,19 +14,34 @@ type BlockChecker interface {
 	) (bool, error)
 }
 
+type ReputationChecker interface {
+	GetByCleanerID(
+		ctx context.Context,
+		cleanerID uint,
+	) (*reputationdomain.CleanerReputation, error)
+}
+
 type Service struct {
-	repo         Repository
-	blockChecker BlockChecker
+	repo              Repository
+	blockChecker      BlockChecker
+	ReputationChecker ReputationChecker
 }
 
 func NewService(
 	repo Repository,
 	blockChecker BlockChecker,
+
 ) *Service {
 	return &Service{
 		repo:         repo,
 		blockChecker: blockChecker,
 	}
+}
+
+func (s *Service) SetReputationChecker(
+	reputationChecker ReputationChecker,
+) {
+	s.ReputationChecker = reputationChecker
 }
 
 func (s *Service) Create(ctx context.Context, clientID uint, req CreatePreferredCleanerRequest) (*PreferredCleaners, error) {
@@ -68,12 +85,38 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreatePreferred
 	return preferred, nil
 }
 
-func (s *Service) ListMine(ctx context.Context, clientID uint) ([]PreferredCleaners, error) {
+func (s *Service) ListMine(
+	ctx context.Context,
+	clientID uint,
+) ([]PreferredCleanerSummary, error) {
 	if clientID == 0 {
 		return nil, ErrInvalidInput
 	}
 
-	return s.repo.ListByClientID(ctx, clientID)
+	cleaners, err := s.repo.ListByClientID(ctx, clientID)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.ReputationChecker == nil {
+		return cleaners, nil
+	}
+
+	for i := range cleaners {
+		reputation, err := s.ReputationChecker.GetByCleanerID(
+			ctx,
+			cleaners[i].CleanerID,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		cleaners[i].JobsCompleted = reputation.CompletedJobs
+		cleaners[i].ReliabilityScore = reputation.ReliabilityScore
+		cleaners[i].Badge = reputation.Badge
+	}
+
+	return cleaners, nil
 }
 
 func (s *Service) Remove(ctx context.Context, clientID uint, cleanerID uint) error {

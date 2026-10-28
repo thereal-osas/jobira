@@ -2,6 +2,7 @@ package bookings
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +12,12 @@ import (
 	notificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/notifications"
 	preferredcleanersdomain "github.com/rodrigueghenda/jobira/internal/domain/preferredcleaners"
 	reviewsdomain "github.com/rodrigueghenda/jobira/internal/domain/reviews"
+)
+
+const (
+	noShowGracePeriod      = 15 * time.Minute
+	bookingReminderHorizon = 24 * time.Hour
+	bookingReminder2h      = 2 * time.Hour
 )
 
 type AvailabilityChecker interface {
@@ -137,25 +144,6 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateBookingRe
 			conflictEnd,
 			0,
 		)
-		if err != nil {
-			return nil, err
-		}
-
-		if conflict {
-			return nil, ErrBookingConflict
-		}
-
-		if s.availabilityChecker != nil {
-			if err := s.availabilityChecker.ValidateBookingSlot(
-				ctx,
-				req.CleanerID,
-				parsedStart,
-				parsedEnd,
-			); err != nil {
-				return nil, err
-			}
-		}
-
 		if err != nil {
 			return nil, err
 		}
@@ -415,7 +403,7 @@ func (s *Service) Cancel(ctx context.Context, bookingID uint, userID uint, role 
 		return nil, err
 	}
 
-	if booking.Status == "completed" || booking.Status == "closed" {
+	if booking.Status == "completed" || booking.Status == "closed" || booking.Status == "cancelled" {
 		return nil, ErrInvalidInput
 	}
 
@@ -532,6 +520,288 @@ func (s *Service) Close(ctx context.Context, bookingID uint, userID uint, role s
 	return s.repo.GetByID(ctx, bookingID)
 }
 
+func (s *Service) ReportNoShow(ctx context.Context, bookingID uint, userID uint, role string, req ReportNoShowRequest) (*Booking, error) {
+	if bookingID == 0 || userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	req.Reason = strings.TrimSpace(req.Reason)
+
+	if req.Reason == "" {
+		return nil, ErrInvalidInput
+	}
+
+	booking, err := s.repo.GetByID(ctx, bookingID)
+	if err != nil {
+		return nil, err
+	}
+
+	if role != "admin" && booking.ClientID != userID {
+		return nil, ErrForbidden
+	}
+
+	if booking.Status != "confirmed" {
+		return nil, ErrInvalidStatus
+	}
+
+	if booking.ScheduledAt == nil {
+		return nil, ErrInvalidInput
+	}
+
+	reportAllowedAt := booking.ScheduledAt.Add(15 * time.Minute)
+
+	if time.Now().Before(reportAllowedAt) {
+		return nil, ErrNoShowTooEarly
+	}
+
+	if booking.NoShowStatus != "" &&
+		booking.NoShowStatus != "none" {
+		return nil, ErrNoShowAlreadyReported
+	}
+
+	if err := s.repo.ReportNoShow(
+		ctx,
+		bookingID,
+		userID,
+		req.Reason,
+	); err != nil {
+		return nil, err
+	}
+
+	if s.bookingTimeLineService != nil {
+		if err := s.bookingTimeLineService.Record(
+			ctx,
+			bookingID,
+			userID,
+			booking.Status,
+			booking.Status,
+			"Cleaner no-show reported: "+req.Reason,
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	s.sendBookingNotification(
+		ctx,
+		booking.CleanerID,
+		"No-show reported",
+		"A client has reported that you did not arrive for a scheduled booking. You can respond to this report before it is reviewed.",
+	)
+
+	return s.repo.GetByID(ctx, bookingID)
+}
+
+func (s *Service) RespondToNoShow(ctx context.Context, bookingID uint, userID uint, role string, req RespondToNoShowRequest) (*Booking, error) {
+	if bookingID == 0 || userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	req.Response = strings.TrimSpace(req.Response)
+
+	if req.Response == "" {
+		return nil, ErrInvalidInput
+	}
+
+	booking, err := s.repo.GetByID(ctx, bookingID)
+	if err != nil {
+		return nil, err
+	}
+
+	if role != "admin" && booking.CleanerID != userID {
+		return nil, ErrForbidden
+	}
+
+	if booking.NoShowStatus == "" ||
+		booking.NoShowStatus == "none" {
+		return nil, ErrNoShowNotReported
+	}
+
+	if booking.NoShowStatus == "confirmed" ||
+		booking.NoShowStatus == "rejected" {
+		return nil, ErrNoShowAlreadyReviewed
+	}
+
+	if booking.NoShowStatus == "disputed" ||
+		booking.NoShowRespondedAt != nil {
+		return nil, ErrNoShowResponseExists
+	}
+
+	if err := s.repo.RespondToNoShow(
+		ctx,
+		bookingID,
+		req.Response,
+	); err != nil {
+		return nil, err
+	}
+
+	if s.bookingTimeLineService != nil {
+		if err := s.bookingTimeLineService.Record(
+			ctx,
+			bookingID,
+			userID,
+			booking.Status,
+			booking.Status,
+			"Cleaner responded to no-show report",
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	s.sendBookingNotification(
+		ctx,
+		booking.ClientID,
+		"No-show report updated",
+		"The cleaner has responded to your no-show report. The report is awaiting review.",
+	)
+
+	return s.repo.GetByID(ctx, bookingID)
+}
+
+func (s *Service) ReviewNoShow(ctx context.Context, bookingID uint, userID uint, role string, req ReviewNoShowRequest) (*Booking, error) {
+	if bookingID == 0 || userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	if role != "admin" {
+		return nil, ErrForbidden
+	}
+
+	req.Decision = strings.ToLower(
+		strings.TrimSpace(req.Decision),
+	)
+
+	req.Note = strings.TrimSpace(req.Note)
+
+	if req.Decision != "confirmed" &&
+		req.Decision != "rejected" {
+		return nil, ErrInvalidNoShowDecision
+	}
+
+	booking, err := s.repo.GetByID(ctx, bookingID)
+	if err != nil {
+		return nil, err
+	}
+
+	if booking.NoShowStatus == "" ||
+		booking.NoShowStatus == "none" {
+		return nil, ErrNoShowNotReported
+	}
+
+	if booking.NoShowStatus == "confirmed" ||
+		booking.NoShowStatus == "rejected" {
+		return nil, ErrNoShowAlreadyReviewed
+	}
+
+	if err := s.repo.ReviewNoShow(
+		ctx,
+		bookingID,
+		userID,
+		req.Decision,
+		req.Note,
+	); err != nil {
+		return nil, err
+	}
+
+	if s.bookingTimeLineService != nil {
+		note := "No-show report " + req.Decision
+
+		if req.Note != "" {
+			note += ": " + req.Note
+		}
+
+		toStatus := booking.Status
+		if req.Decision == "confirmed" {
+			toStatus = "cancelled"
+		}
+
+		if err := s.bookingTimeLineService.Record(
+			ctx,
+			bookingID,
+			userID,
+			booking.Status,
+			toStatus,
+			note,
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	if req.Decision == "rejected" {
+		s.sendBookingNotification(
+			ctx,
+			booking.ClientID,
+			"No-show report reviewed",
+			"The no-show report was reviewed and rejected.",
+		)
+
+		s.sendBookingNotification(
+			ctx,
+			booking.CleanerID,
+			"No-show report rejected",
+			"The no-show report against this booking was reviewed and rejected. It will not affect your reliability record.",
+		)
+
+		return s.repo.GetByID(ctx, bookingID)
+	}
+
+	s.sendBookingNotification(
+		ctx,
+		booking.ClientID,
+		"No-show confirmed",
+		"The cleaner no-show report was reviewed and confirmed.",
+	)
+
+	since90Days := time.Now().AddDate(0, 0, -90)
+
+	confirmedWithin90Days, err := s.repo.CountConfirmedNoShows(
+		ctx,
+		booking.CleanerID,
+		since90Days,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	sinceSixMonths := time.Now().AddDate(0, -6, 0)
+
+	confirmedWithinSixMonths, err := s.repo.CountConfirmedNoShows(
+		ctx,
+		booking.CleanerID,
+		sinceSixMonths,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	switch {
+	case confirmedWithinSixMonths >= 3:
+		s.sendBookingNotification(
+			ctx,
+			booking.CleanerID,
+			"Account reliability review",
+			"This no-show was confirmed. Repeated confirmed no-shows have triggered an account review.",
+		)
+
+	case confirmedWithin90Days >= 2:
+		s.sendBookingNotification(
+			ctx,
+			booking.CleanerID,
+			"Reliability warning",
+			"This no-show was confirmed. Multiple confirmed no-shows within 90 days may lead to account restrictions.",
+		)
+
+	default:
+		s.sendBookingNotification(
+			ctx,
+			booking.CleanerID,
+			"No-show confirmed",
+			"This no-show was confirmed and will form part of your reliability record.",
+		)
+	}
+
+	return s.repo.GetByID(ctx, bookingID)
+}
+
 func (s *Service) sendBookingNotification(ctx context.Context, userID uint, title string, message string) {
 	if s.notificationsService == nil || userID == 0 {
 		return
@@ -544,4 +814,140 @@ func (s *Service) sendBookingNotification(ctx context.Context, userID uint, titl
 		Type:    "booking",
 	},
 	)
+}
+
+func (s *Service) ProcessBookingReminders(ctx context.Context, now time.Time) error {
+	if now.IsZero() {
+		return ErrInvalidInput
+	}
+
+	horizon := now.Add(bookingReminderHorizon)
+
+	bookings, err := s.repo.ListUpcomingForReminders(
+		ctx,
+		now,
+		horizon,
+	)
+	if err != nil {
+		return err
+	}
+
+	for i := range bookings {
+		booking := &bookings[i]
+
+		if booking.ScheduledAt == nil {
+			continue
+		}
+
+		if booking.Status != "confirmed" {
+			continue
+		}
+
+		timeUntilBooking := booking.ScheduledAt.Sub(now)
+
+		if timeUntilBooking <= 0 {
+			continue
+		}
+
+		// If the processor first sees a booking inside the 2-hour
+		// window, send only the 2-hour reminder. Sending both the
+		// 24-hour and 2-hour reminders together would be noisy
+		if timeUntilBooking <= bookingReminder2h {
+			if booking.Reminder2hSentAt != nil {
+				continue
+			}
+
+			if err := s.sendBookingReminder(
+				ctx,
+				booking,
+				"2h",
+				"Booking starts soon",
+				"Your bookin starts in about 2 hours.",
+			); err != nil {
+				return err
+			}
+
+			if err := s.repo.Mark2HourReminderSent(
+				ctx,
+				booking.ID,
+				now,
+			); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		if booking.Reminder24hSentAt != nil {
+			continue
+		}
+
+		if err := s.sendBookingReminder(
+			ctx,
+			booking,
+			"24h",
+			"Booking reminder",
+			"Your booking is coming up within the next 24 hours.",
+		); err != nil {
+			return err
+		}
+
+		if err := s.repo.Mark24HourReminderSent(
+			ctx,
+			booking.ID,
+			now,
+		); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *Service) sendBookingReminder(ctx context.Context, booking *Booking, reminderType string, title string, message string) error {
+	if booking == nil || booking.ID == 0 || booking.ClientID == 0 || booking.CleanerID == 0 {
+		return ErrInvalidInput
+	}
+
+	if s.notificationsService == nil {
+		return nil
+	}
+
+	recipients := []uint{
+		booking.ClientID,
+		booking.CleanerID,
+	}
+
+	for _, userID := range recipients {
+		dedupeKey := bookingReminderDedupeKey(
+			booking.ID,
+			userID,
+			reminderType,
+		)
+
+		_, _, err := s.notificationsService.CreateOnce(
+			ctx,
+			dedupeKey,
+			notificationsdomain.CreateNotificationsRequest{
+				UserID:  userID,
+				Title:   title,
+				Message: message,
+				Type:    "booking_reminder",
+			},
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func bookingReminderDedupeKey(bookingID uint, userID uint, reminderType string) string {
+	return "booking_reminder:" +
+		reminderType +
+		":" +
+		strconv.FormatUint(uint64(bookingID), 10) +
+		":" +
+		strconv.FormatUint(uint64(userID), 10)
 }

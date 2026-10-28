@@ -233,6 +233,45 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, profiles)
 }
 
+func (h *Handler) UpdateAvailabilityStatus(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req UpdateAvailabilityStatusRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	profile, err := h.service.UpdateAvailabilityStatus(
+		r.Context(),
+		currentUser.UserID,
+		req.AvailabilityStatus,
+	)
+
+	if errors.Is(err, ErrInvalidInput) ||
+		errors.Is(err, ErrInvalidAvailabilityStatus) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrProfileNotFound) {
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, profile)
+}
+
 func (h *Handler) UpdateVerificationStatus(w http.ResponseWriter, r *http.Request) {
 	userID, err := parseUserIDParam(r)
 	if err != nil {

@@ -34,6 +34,7 @@ func applicationColumnNames() []string {
 		"cover_message",
 		"proposed_rate",
 		"status",
+		"viewed_at",
 		"created_at",
 		"updated_at",
 	}
@@ -233,6 +234,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -250,6 +252,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 				"cover_message",
 				"proposed_rate",
 				"status",
+				"viewed_at",
 				"created_at",
 				"updated_at",
 			}).AddRow(
@@ -259,6 +262,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 				"I am available for this job.",
 				75,
 				"pending",
+				nil,
 				createdAt,
 				updatedAt,
 			),
@@ -333,6 +337,7 @@ func TestSQLRepository_GetByID_NotFound(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -372,6 +377,7 @@ func TestSQLRepository_GetByID_DatabaseError(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -412,6 +418,7 @@ func TestSQLRepository_ListByJobID_Success(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -427,6 +434,7 @@ func TestSQLRepository_ListByJobID_Success(t *testing.T) {
 			"First application",
 			75,
 			"pending",
+			nil,
 			createdAt,
 			updatedAt,
 		).
@@ -437,6 +445,7 @@ func TestSQLRepository_ListByJobID_Success(t *testing.T) {
 			"Second application",
 			80,
 			"accepted",
+			nil,
 			createdAt.Add(-time.Minute),
 			updatedAt,
 		)
@@ -492,6 +501,7 @@ func TestSQLRepository_ListByJobID_Empty(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -532,6 +542,7 @@ func TestSQLRepository_ListByJobID_QueryError(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -569,6 +580,7 @@ func TestSQLRepository_ListByJobID_ScanError(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -584,6 +596,7 @@ func TestSQLRepository_ListByJobID_ScanError(t *testing.T) {
 			"Application",
 			75,
 			"pending",
+			nil,
 			time.Now(),
 			time.Now(),
 		)
@@ -620,6 +633,7 @@ func TestSQLRepository_ListByJobID_RowsError(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -635,6 +649,7 @@ func TestSQLRepository_ListByJobID_RowsError(t *testing.T) {
 			"First application",
 			75,
 			"pending",
+			nil,
 			time.Now(),
 			time.Now(),
 		).
@@ -645,6 +660,7 @@ func TestSQLRepository_ListByJobID_RowsError(t *testing.T) {
 			"Second application",
 			80,
 			"accepted",
+			nil,
 			time.Now(),
 			time.Now(),
 		).
@@ -680,6 +696,7 @@ func TestSQLRepository_ListByCleanerID_Success(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -688,8 +705,8 @@ func TestSQLRepository_ListByCleanerID_Success(t *testing.T) {
 	`)
 
 	rows := sqlmock.NewRows(applicationColumnNames()).
-		AddRow(1, 10, 20, "First application", 75, "pending", time.Now(), time.Now()).
-		AddRow(2, 11, 20, "Second application", 90, "accepted", time.Now(), time.Now())
+		AddRow(1, 10, 20, "First application", 75, "pending", nil, time.Now(), time.Now()).
+		AddRow(2, 11, 20, "Second application", 90, "accepted", nil, time.Now(), time.Now())
 
 	mock.ExpectQuery(query).
 		WithArgs(uint(20)).
@@ -728,6 +745,7 @@ func TestSQLRepository_ListByCleanerID_Empty(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -766,6 +784,7 @@ func TestSQLRepository_ListByCleanerID_QueryError(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -799,6 +818,7 @@ func TestSQLRepository_ListByCleanerID_ScanError(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -807,7 +827,7 @@ func TestSQLRepository_ListByCleanerID_ScanError(t *testing.T) {
 	`)
 
 	rows := sqlmock.NewRows(applicationColumnNames()).
-		AddRow("bad-id", 10, 20, "Application", 75, "pending", time.Now(), time.Now())
+		AddRow("bad-id", 10, 20, "Application", 75, "pending", nil, time.Now(), time.Now())
 
 	mock.ExpectQuery(query).
 		WithArgs(uint(20)).
@@ -837,6 +857,7 @@ func TestSQLRepository_ListByCleanerID_RowsError(t *testing.T) {
 			cover_message,
 			proposed_rate,
 			status,
+			viewed_at,
 			created_at,
 			updated_at
 		FROM applications
@@ -845,7 +866,7 @@ func TestSQLRepository_ListByCleanerID_RowsError(t *testing.T) {
 	`)
 
 	rows := sqlmock.NewRows(applicationColumnNames()).
-		AddRow(1, 10, 20, "Application", 75, "pending", time.Now(), time.Now()).
+		AddRow(1, 10, 20, "Application", 75, "pending", nil, time.Now(), time.Now()).
 		RowError(0, expectedErr)
 
 	mock.ExpectQuery(query).
@@ -955,6 +976,143 @@ func TestSQLRepository_UpdateStatus_RowsAffectedError(t *testing.T) {
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_MarkViewed_Success(t *testing.T) {
+	repository, mock := newRepositoryMock(t)
+
+	query := regexp.QuoteMeta(`
+		UPDATE applications
+		SET
+			viewed_at = COALESCE(viewed_at, $1),
+			updated_at = CASE
+				WHEN viewed_at IS NULL THEN $1
+				ELSE updated_at
+			END
+		WHERE id = $2
+	`)
+
+	mock.ExpectExec(query).
+		WithArgs(
+			sqlmock.AnyArg(),
+			uint(1),
+		).
+		WillReturnResult(
+			sqlmock.NewResult(0, 1),
+		)
+
+	err := repository.MarkViewed(
+		context.Background(),
+		1,
+	)
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_MarkViewed_InvalidID(t *testing.T) {
+	repository, mock := newRepositoryMock(t)
+
+	err := repository.MarkViewed(
+		context.Background(),
+		0,
+	)
+
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf(
+			"expected ErrInvalidInput, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unexpected SQL expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_MarkViewed_NotFound(t *testing.T) {
+	repository, mock := newRepositoryMock(t)
+
+	query := regexp.QuoteMeta(`
+		UPDATE applications
+		SET
+			viewed_at = COALESCE(viewed_at, $1),
+			updated_at = CASE
+				WHEN viewed_at IS NULL THEN $1
+				ELSE updated_at
+			END
+		WHERE id = $2
+	`)
+
+	mock.ExpectExec(query).
+		WithArgs(
+			sqlmock.AnyArg(),
+			uint(999),
+		).
+		WillReturnResult(
+			sqlmock.NewResult(0, 0),
+		)
+
+	err := repository.MarkViewed(
+		context.Background(),
+		999,
+	)
+
+	if !errors.Is(err, ErrApplicationNotFound) {
+		t.Fatalf(
+			"expected ErrApplicationNotFound, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_MarkViewed_DatabaseError(t *testing.T) {
+	repository, mock := newRepositoryMock(t)
+
+	expectedErr := errors.New("database unavailable")
+
+	query := regexp.QuoteMeta(`
+		UPDATE applications
+		SET
+			viewed_at = COALESCE(viewed_at, $1),
+			updated_at = CASE
+				WHEN viewed_at IS NULL THEN $1
+				ELSE updated_at
+			END
+		WHERE id = $2
+	`)
+
+	mock.ExpectExec(query).
+		WithArgs(
+			sqlmock.AnyArg(),
+			uint(1),
+		).
+		WillReturnError(expectedErr)
+
+	err := repository.MarkViewed(
+		context.Background(),
+		1,
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf(
+			"expected %v, got %v",
+			expectedErr,
+			err,
+		)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {

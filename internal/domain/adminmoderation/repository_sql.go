@@ -16,7 +16,7 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 
 func (r *SQLRepository) ListReports(ctx context.Context) ([]CleanerReportAdminView, error) {
 	query := `
-		SELECT 
+		SELECT
 			id,
 			client_id,
 			cleaner_id,
@@ -27,9 +27,9 @@ func (r *SQLRepository) ListReports(ctx context.Context) ([]CleanerReportAdminVi
 			resolved_by,
 			resolved_at,
 			created_at,
-			updated_at 
-		FROM cleaner_reports 
-		ORDER BY created_at DESC 	
+			updated_at
+		FROM cleaner_reports
+		ORDER BY created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query)
@@ -60,10 +60,10 @@ func (r *SQLRepository) ListReports(ctx context.Context) ([]CleanerReportAdminVi
 		if err != nil {
 			return nil, err
 		}
-	
-	if resolvedAt.Valid {
-		report.ResolvedAt = &resolvedAt.Time
-	}
+
+		if resolvedAt.Valid {
+			report.ResolvedAt = &resolvedAt.Time
+		}
 		reports = append(reports, report)
 	}
 
@@ -73,10 +73,10 @@ func (r *SQLRepository) ListReports(ctx context.Context) ([]CleanerReportAdminVi
 
 	return reports, nil
 }
-	
+
 func (r *SQLRepository) ListOpenReports(ctx context.Context) ([]CleanerReportAdminView, error) {
-		query := `
-		SELECT 
+	query := `
+		SELECT
 			id,
 			client_id,
 			cleaner_id,
@@ -87,10 +87,10 @@ func (r *SQLRepository) ListOpenReports(ctx context.Context) ([]CleanerReportAdm
 			resolved_by,
 			resolved_at,
 			created_at,
-			updated_at 
+			updated_at
 		FROM cleaner_reports
-		WHERE status = 'open' 
-		ORDER BY created_at DESC 	
+		WHERE status = 'open'
+		ORDER BY created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query)
@@ -100,7 +100,6 @@ func (r *SQLRepository) ListOpenReports(ctx context.Context) ([]CleanerReportAdm
 	defer rows.Close()
 
 	var reports []CleanerReportAdminView
-	
 
 	for rows.Next() {
 		var report CleanerReportAdminView
@@ -136,58 +135,58 @@ func (r *SQLRepository) ListOpenReports(ctx context.Context) ([]CleanerReportAdm
 
 	return reports, nil
 }
-	
+
 func (r *SQLRepository) UpdateReportStatus(ctx context.Context, reportID uint, adminID uint, status string, adminNote string) error {
-	 query := `
+	query := `
 	 	UPDATE cleaner_reports
-		SET 
-			status = $1, 
-			admin_notes = $2, 
-			resolved_by = $3, 
-			resolved_at = $4, 
-			updated_at = $5 
-		WHERE id = $6 	
+		SET
+			status = $1,
+			admin_notes = $2,
+			resolved_by = $3,
+			resolved_at = $4,
+			updated_at = $5
+		WHERE id = $6
 	 `
 
-	 now := time.Now()
+	now := time.Now()
 
-	 result, err  := r.db.ExecContext(
-		ctx, 
+	result, err := r.db.ExecContext(
+		ctx,
 		query,
-		status, 
+		status,
 		adminNote,
-		adminID, 
+		adminID,
 		now,
 		now,
 		reportID,
-	 )
-	 if err != nil {
+	)
+	if err != nil {
 		return err
-	 }
+	}
 
-	 rowsAffected, err := result.RowsAffected()
-	 if err != nil {
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
 		return err
-	 }
+	}
 
-	 if rowsAffected == 0 {
+	if rowsAffected == 0 {
 		return ErrReportNotFound
-	 }
+	}
 
-	 return nil
+	return nil
 }
-	
+
 func (r *SQLRepository) ListBlockCleaners(ctx context.Context) ([]BlockedCleanerAdminView, error) {
 	query := `
-		SELECT 
-			id, 
+		SELECT
+			id,
 			client_id,
-			cleaner_id, 
-			reason, 
+			cleaner_id,
+			reason,
 			created_at
-		FROM blocked_cleaners 
-		ORDER BY created_at DESC 	
-	`	
+		FROM blocked_cleaners
+		ORDER BY created_at DESC
+	`
 	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -199,7 +198,7 @@ func (r *SQLRepository) ListBlockCleaners(ctx context.Context) ([]BlockedCleaner
 	for rows.Next() {
 		var block BlockedCleanerAdminView
 
-		err :=  rows.Scan(
+		err := rows.Scan(
 			&block.ID,
 			&block.ClientID,
 			&block.CleanerID,

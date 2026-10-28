@@ -57,9 +57,12 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`
 	INSERT INTO jobs (
 		client_id,
+		company_id,
 		title,
 		description,
 		location,
+		latitude,
+		longitude,
 		job_type,
 		listing_type,
 		budget,
@@ -67,14 +70,17 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		created_at,
 		updated_at
 	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 	RETURNING id
 	`)).
 		WithArgs(
 			job.ClientID,
+			job.CompanyID,
 			job.Title,
 			job.Description,
 			job.Location,
+			job.Latitude,
+			job.Longitude,
 			job.JobType,
 			job.ListingType,
 			job.Budget,
@@ -131,9 +137,12 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 	mock.ExpectQuery("INSERT INTO jobs").
 		WithArgs(
 			job.ClientID,
+			job.CompanyID,
 			job.Title,
 			job.Description,
 			job.Location,
+			job.Latitude,
+			job.Longitude,
 			job.JobType,
 			job.ListingType,
 			job.Budget,
@@ -163,9 +172,12 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -175,9 +187,12 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 	}).AddRow(
 		12,
 		5,
+		nil,
 		"Cleaner needed",
 		"Clean a flat",
 		"London",
+		nil,
+		nil,
 		"domestic",
 		"shift",
 		80,
@@ -259,9 +274,12 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -271,9 +289,12 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 	}).AddRow(
 		"not-an-integer",
 		5,
+		nil,
 		"Cleaner needed",
 		"Clean a flat",
 		"London",
+		nil,
+		nil,
 		"domestic",
 		"shift",
 		80,
@@ -306,9 +327,12 @@ func TestSQLRepository_List_Success(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -319,9 +343,12 @@ func TestSQLRepository_List_Success(t *testing.T) {
 		AddRow(
 			1,
 			5,
+			nil,
 			"First job",
 			"First description",
 			"London",
+			nil,
+			nil,
 			"domestic",
 			"shift",
 			50,
@@ -332,9 +359,12 @@ func TestSQLRepository_List_Success(t *testing.T) {
 		AddRow(
 			2,
 			6,
+			nil,
 			"Second job",
 			"Second description",
 			"Essex",
+			nil,
+			nil,
 			"commercial",
 			"job",
 			100,
@@ -361,6 +391,69 @@ func TestSQLRepository_List_Success(t *testing.T) {
 
 	if jobs[1].ID != 2 {
 		t.Fatalf("expected second ID 2, got %d", jobs[1].ID)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
+	db, mock := newJobsSQLMock(t)
+	repo := NewSQLRepository(db)
+
+	now := time.Now()
+
+	rows := sqlmock.NewRows([]string{
+		"id",
+		"client_id",
+		"company_id",
+		"title",
+		"description",
+		"location",
+		"latitude",
+		"longitude",
+		"job_type",
+		"listing_type",
+		"budget",
+		"status",
+		"created_at",
+		"updated_at",
+	}).AddRow(
+		1,
+		5,
+		nil,
+		"Open job",
+		"Available job",
+		"London",
+		nil,
+		nil,
+		"domestic",
+		"shift",
+		80,
+		"open",
+		now,
+		now,
+	)
+
+	mock.ExpectQuery(
+		`(?s)FROM jobs\s+WHERE status = 'open'\s+ORDER BY created_at DESC`,
+	).WillReturnRows(rows)
+
+	jobs, err := repo.List(context.Background())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if len(jobs) != 1 {
+		t.Fatalf("expected 1 open job, got %d", len(jobs))
+	}
+
+	if jobs[0].Status != "open" {
+		t.Fatalf(
+			"expected open status, got %q",
+			jobs[0].Status,
+		)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -395,9 +488,12 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -407,9 +503,12 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 	}).AddRow(
 		"invalid-id",
 		5,
+		nil,
 		"Cleaner needed",
 		"Clean flat",
 		"London",
+		nil,
+		nil,
 		"domestic",
 		"shift",
 		50,
@@ -441,9 +540,12 @@ func TestSQLRepository_List_RowsError(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -454,9 +556,12 @@ func TestSQLRepository_List_RowsError(t *testing.T) {
 		AddRow(
 			1,
 			5,
+			nil,
 			"Cleaner needed",
 			"Clean flat",
 			"London",
+			nil,
+			nil,
 			"domestic",
 			"shift",
 			50,
@@ -489,9 +594,12 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -501,9 +609,12 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 	}).AddRow(
 		1,
 		5,
+		nil,
 		"Cleaner needed",
 		"Clean flat",
 		"London",
+		nil,
+		nil,
 		"domestic",
 		"shift",
 		50,
@@ -558,9 +669,12 @@ func TestSQLRepository_ListByClientID_ScanError(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -570,9 +684,12 @@ func TestSQLRepository_ListByClientID_ScanError(t *testing.T) {
 	}).AddRow(
 		"invalid-id",
 		5,
+		nil,
 		"Cleaner needed",
 		"Clean flat",
 		"London",
+		nil,
+		nil,
 		"domestic",
 		"shift",
 		50,
@@ -605,9 +722,12 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -618,9 +738,12 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 		AddRow(
 			1,
 			5,
+			nil,
 			"Cleaner needed",
 			"Clean flat",
 			"London",
+			nil,
+			nil,
 			"domestic",
 			"shift",
 			50,
@@ -665,6 +788,8 @@ func TestSQLRepository_Update_Success(t *testing.T) {
 			job.Title,
 			job.Description,
 			job.Location,
+			job.Latitude,
+			job.Longitude,
 			job.JobType,
 			job.ListingType,
 			job.Budget,
@@ -706,6 +831,8 @@ func TestSQLRepository_Update_ExecError(t *testing.T) {
 			job.Title,
 			job.Description,
 			job.Location,
+			job.Latitude,
+			job.Longitude,
 			job.JobType,
 			job.ListingType,
 			job.Budget,
@@ -719,6 +846,10 @@ func TestSQLRepository_Update_ExecError(t *testing.T) {
 
 	if !errors.Is(err, expected) {
 		t.Fatalf("expected %v, got %v", expected, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
 	}
 }
 
@@ -846,9 +977,12 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -858,9 +992,12 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 	}).AddRow(
 		1,
 		5,
+		nil,
 		"Cleaner needed",
 		"Clean flat",
 		"London",
+		nil,
+		nil,
 		"domestic",
 		"shift",
 		100,
@@ -897,6 +1034,76 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 	}
 }
 
+func TestSQLRepository_Search_OnlyOpenJobs(t *testing.T) {
+	db, mock := newJobsSQLMock(t)
+	repo := NewSQLRepository(db)
+
+	now := time.Now()
+
+	rows := sqlmock.NewRows([]string{
+		"id",
+		"client_id",
+		"company_id",
+		"title",
+		"description",
+		"location",
+		"latitude",
+		"longitude",
+		"job_type",
+		"listing_type",
+		"budget",
+		"status",
+		"created_at",
+		"updated_at",
+	}).AddRow(
+		1,
+		5,
+		nil,
+		"Cleaner needed",
+		"Clean flat",
+		"London",
+		nil,
+		nil,
+		"domestic",
+		"shift",
+		100,
+		"open",
+		now,
+		now,
+	)
+
+	mock.ExpectQuery(
+		`(?s)FROM jobs\s+WHERE status = 'open'\s+AND LOWER\(location\) LIKE LOWER\(\$1\)`,
+	).
+		WithArgs("%London%").
+		WillReturnRows(rows)
+
+	jobs, err := repo.Search(
+		context.Background(),
+		SearchJobRequest{
+			Location: "London",
+		},
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if len(jobs) != 1 {
+		t.Fatalf("expected 1 open job, got %d", len(jobs))
+	}
+
+	if jobs[0].Status != "open" {
+		t.Fatalf(
+			"expected open status, got %q",
+			jobs[0].Status,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
 func TestSQLRepository_Search_NoFilters(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
@@ -905,9 +1112,12 @@ func TestSQLRepository_Search_NoFilters(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id",
 			"client_id",
+			"company_id",
 			"title",
 			"description",
 			"location",
+			"latitude",
+			"longitude",
 			"job_type",
 			"listing_type",
 			"budget",
@@ -953,9 +1163,12 @@ func TestSQLRepository_Search_ScanError(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -965,9 +1178,12 @@ func TestSQLRepository_Search_ScanError(t *testing.T) {
 	}).AddRow(
 		"invalid-id",
 		5,
+		nil,
 		"Cleaner needed",
 		"Clean flat",
 		"London",
+		nil,
+		nil,
 		"domestic",
 		"shift",
 		100,
@@ -999,9 +1215,12 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 	rows := sqlmock.NewRows([]string{
 		"id",
 		"client_id",
+		"company_id",
 		"title",
 		"description",
 		"location",
+		"latitude",
+		"longitude",
 		"job_type",
 		"listing_type",
 		"budget",
@@ -1012,9 +1231,12 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 		AddRow(
 			1,
 			5,
+			nil,
 			"Cleaner needed",
 			"Clean flat",
 			"London",
+			nil,
+			nil,
 			"domestic",
 			"shift",
 			100,
@@ -1035,5 +1257,319 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected rows error")
+	}
+}
+
+func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
+	db, mock := newJobsSQLMock(t)
+	repo := NewSQLRepository(db)
+
+	now := time.Now()
+
+	filters := AdminJobFilters{
+		Search:      "Cleaner",
+		Status:      "paused",
+		JobType:     "domestic",
+		ListingType: "shift",
+		ClientID:    5,
+		Limit:       25,
+		Offset:      10,
+	}
+
+	countPattern := `(?s)SELECT COUNT\(\*\).*FROM jobs.*WHERE 1 = 1.*LOWER\(title\) LIKE LOWER\(\$1\).*OR LOWER\(description\) LIKE LOWER\(\$1\).*OR LOWER\(location\) LIKE LOWER\(\$1\).*LOWER\(status\) = LOWER\(\$2\).*LOWER\(job_type\) = LOWER\(\$3\).*LOWER\(listing_type\) = LOWER\(\$4\).*client_id = \$5`
+
+	mock.ExpectQuery(countPattern).
+		WithArgs(
+			"%Cleaner%",
+			"paused",
+			"domestic",
+			"shift",
+			uint(5),
+		).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"count"}).AddRow(1),
+		)
+
+	rows := sqlmock.NewRows([]string{
+		"id",
+		"client_id",
+		"company_id",
+		"title",
+		"description",
+		"location",
+		"latitude",
+		"longitude",
+		"job_type",
+		"listing_type",
+		"budget",
+		"status",
+		"created_at",
+		"updated_at",
+	}).AddRow(
+		12,
+		5,
+		nil,
+		"Cleaner needed",
+		"Clean a flat",
+		"London",
+		nil,
+		nil,
+		"domestic",
+		"shift",
+		150,
+		"paused",
+		now,
+		now,
+	)
+
+	listPattern := `(?s)SELECT.*FROM jobs.*WHERE 1 = 1.*LOWER\(title\) LIKE LOWER\(\$1\).*OR LOWER\(description\) LIKE LOWER\(\$1\).*OR LOWER\(location\) LIKE LOWER\(\$1\).*LOWER\(status\) = LOWER\(\$2\).*LOWER\(job_type\) = LOWER\(\$3\).*LOWER\(listing_type\) = LOWER\(\$4\).*client_id = \$5.*ORDER BY created_at DESC, id DESC.*LIMIT \$6.*OFFSET \$7`
+
+	mock.ExpectQuery(listPattern).
+		WithArgs(
+			"%Cleaner%",
+			"paused",
+			"domestic",
+			"shift",
+			uint(5),
+			25,
+			10,
+		).
+		WillReturnRows(rows)
+
+	jobs, total, err := repo.ListForAdmin(
+		context.Background(),
+		filters,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if total != 1 {
+		t.Fatalf("expected total 1, got %d", total)
+	}
+
+	if len(jobs) != 1 {
+		t.Fatalf("expected 1 job, got %d", len(jobs))
+	}
+
+	if jobs[0].ID != 12 {
+		t.Fatalf("expected job ID 12, got %d", jobs[0].ID)
+	}
+
+	if jobs[0].Status != "paused" {
+		t.Fatalf("expected paused status, got %q", jobs[0].Status)
+	}
+
+	if jobs[0].JobType != "domestic" {
+		t.Fatalf("expected domestic job type, got %q", jobs[0].JobType)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_ListForAdmin_JobTypeWithoutStatus(t *testing.T) {
+	db, mock := newJobsSQLMock(t)
+	repo := NewSQLRepository(db)
+
+	mock.ExpectQuery(
+		`(?s)SELECT COUNT\(\*\).*FROM jobs.*WHERE 1 = 1.*LOWER\(job_type\) = LOWER\(\$1\)`,
+	).
+		WithArgs("commercial").
+		WillReturnRows(
+			sqlmock.NewRows([]string{"count"}).AddRow(0),
+		)
+
+	mock.ExpectQuery(
+		`(?s)SELECT.*FROM jobs.*WHERE 1 = 1.*LOWER\(job_type\) = LOWER\(\$1\).*ORDER BY created_at DESC, id DESC.*LIMIT \$2.*OFFSET \$3`,
+	).
+		WithArgs(
+			"commercial",
+			20,
+			0,
+		).
+		WillReturnRows(
+			sqlmock.NewRows([]string{
+				"id",
+				"client_id",
+				"company_id",
+				"title",
+				"description",
+				"location",
+				"latitude",
+				"longitude",
+				"job_type",
+				"listing_type",
+				"budget",
+				"status",
+				"created_at",
+				"updated_at",
+			}),
+		)
+
+	jobs, total, err := repo.ListForAdmin(
+		context.Background(),
+		AdminJobFilters{
+			JobType: "commercial",
+			Limit:   20,
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if total != 0 {
+		t.Fatalf("expected total 0, got %d", total)
+	}
+
+	if jobs == nil {
+		t.Fatal("expected empty jobs slice, got nil")
+	}
+
+	if len(jobs) != 0 {
+		t.Fatalf("expected 0 jobs, got %d", len(jobs))
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_ListForAdmin_NoFilters(t *testing.T) {
+	db, mock := newJobsSQLMock(t)
+	repo := NewSQLRepository(db)
+
+	mock.ExpectQuery(
+		`(?s)SELECT COUNT\(\*\).*FROM jobs.*WHERE 1 = 1`,
+	).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"count"}).AddRow(0),
+		)
+
+	mock.ExpectQuery(
+		`(?s)SELECT.*FROM jobs.*WHERE 1 = 1.*ORDER BY created_at DESC, id DESC.*LIMIT \$1.*OFFSET \$2`,
+	).
+		WithArgs(20, 0).
+		WillReturnRows(
+			sqlmock.NewRows([]string{
+				"id",
+				"client_id",
+				"title",
+				"description",
+				"location",
+				"latitude",
+				"longitude",
+				"job_type",
+				"listing_type",
+				"budget",
+				"status",
+				"created_at",
+				"updated_at",
+			}),
+		)
+
+	jobs, total, err := repo.ListForAdmin(
+		context.Background(),
+		AdminJobFilters{
+			Limit: 20,
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if total != 0 {
+		t.Fatalf("expected total 0, got %d", total)
+	}
+
+	if jobs == nil {
+		t.Fatal("expected empty jobs slice, got nil")
+	}
+
+	if len(jobs) != 0 {
+		t.Fatalf("expected 0 jobs, got %d", len(jobs))
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_ListForAdmin_CountError(t *testing.T) {
+	db, mock := newJobsSQLMock(t)
+	repo := NewSQLRepository(db)
+
+	expectedErr := errors.New("count failed")
+
+	mock.ExpectQuery(
+		`(?s)SELECT COUNT\(\*\).*FROM jobs`,
+	).
+		WillReturnError(expectedErr)
+
+	jobs, total, err := repo.ListForAdmin(
+		context.Background(),
+		AdminJobFilters{
+			Limit: 20,
+		},
+	)
+
+	if jobs != nil {
+		t.Fatalf("expected nil jobs, got %+v", jobs)
+	}
+
+	if total != 0 {
+		t.Fatalf("expected total 0, got %d", total)
+	}
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_ListForAdmin_QueryError(t *testing.T) {
+	db, mock := newJobsSQLMock(t)
+	repo := NewSQLRepository(db)
+
+	expectedErr := errors.New("list failed")
+
+	mock.ExpectQuery(
+		`(?s)SELECT COUNT\(\*\).*FROM jobs`,
+	).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"count"}).AddRow(1),
+		)
+
+	mock.ExpectQuery(
+		`(?s)SELECT.*FROM jobs`,
+	).
+		WithArgs(20, 0).
+		WillReturnError(expectedErr)
+
+	jobs, total, err := repo.ListForAdmin(
+		context.Background(),
+		AdminJobFilters{
+			Limit: 20,
+		},
+	)
+
+	if jobs != nil {
+		t.Fatalf("expected nil jobs, got %+v", jobs)
+	}
+
+	if total != 0 {
+		t.Fatalf("expected total 0 after query error, got %d", total)
+	}
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
 	}
 }

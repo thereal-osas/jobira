@@ -7,10 +7,11 @@ import (
 )
 
 type mockRepository struct {
-	ensureCleanerFn  func(ctx context.Context, cleanerID uint) error
-	refreshFn        func(ctx context.Context, cleanerID uint) error
-	getByCleanerIDFn func(ctx context.Context, cleanerID uint) (*CleanerReputation, error)
-	updateBadgeFn    func(ctx context.Context, cleanerID uint, badge string) error
+	ensureCleanerFn   func(ctx context.Context, cleanerID uint) error
+	refreshFn         func(ctx context.Context, cleanerID uint) error
+	getByCleanerIDFn  func(ctx context.Context, cleanerID uint) (*CleanerReputation, error)
+	updateBadgeFn     func(ctx context.Context, cleanerID uint, badge string) error
+	listLeaderboardFn func(ctx context.Context, filters LeaderboardFilters) ([]LeaderboardEntry, error)
 }
 
 func (m *mockRepository) EnsureCleaner(ctx context.Context, cleanerID uint) error {
@@ -52,7 +53,22 @@ func (m *mockRepository) UpdateBadge(
 	return nil
 }
 
+func (m *mockRepository) ListLeaderboard(
+	ctx context.Context,
+	filters LeaderboardFilters,
+) ([]LeaderboardEntry, error) {
+	if m.listLeaderboardFn != nil {
+		return m.listLeaderboardFn(
+			ctx,
+			filters,
+		)
+	}
+
+	return nil, nil
+}
+
 func TestService_GetByCleanerID_Success(t *testing.T) {
+	updateBadgeCalled := false
 	repository := &mockRepository{
 		refreshFn: func(ctx context.Context, cleanerID uint) error {
 			if cleanerID != 10 {
@@ -84,6 +100,24 @@ func TestService_GetByCleanerID_Success(t *testing.T) {
 				Badge: "Old Badge",
 			}, nil
 		},
+
+		updateBadgeFn: func(
+			ctx context.Context,
+			cleanerID uint,
+			badge string,
+		) error {
+			updateBadgeCalled = true
+
+			if cleanerID != 10 {
+				t.Fatalf("expected cleaner ID 10, got %d", cleanerID)
+			}
+
+			if badge != "Elite Cleaner" {
+				t.Fatalf("expected Elite Cleaner badge, got %q", badge)
+			}
+
+			return nil
+		},
 	}
 
 	service := NewService(repository)
@@ -103,6 +137,10 @@ func TestService_GetByCleanerID_Success(t *testing.T) {
 
 	if result.Badge != "Elite Cleaner" {
 		t.Fatalf("expected Elite Cleaner badge, got %q", result.Badge)
+	}
+
+	if !updateBadgeCalled {
+		t.Fatal("expected UpdateBadge to be called")
 	}
 }
 
@@ -910,4 +948,422 @@ func findAchievementForTest(
 	}
 
 	return nil
+}
+
+func TestService_ListLeaderboard_DefaultReliabilityRanking(t *testing.T) {
+	repository := &mockRepository{
+		listLeaderboardFn: func(
+			ctx context.Context,
+			filters LeaderboardFilters,
+		) ([]LeaderboardEntry, error) {
+			if filters.SortBy != "reliability" {
+				t.Fatalf(
+					"expected default sort reliability, got %q",
+					filters.SortBy,
+				)
+			}
+
+			if filters.SortOrder != "desc" {
+				t.Fatalf(
+					"expected default sort order desc, got %q",
+					filters.SortOrder,
+				)
+			}
+
+			if filters.Limit != 50 {
+				t.Fatalf(
+					"expected default limit 50, got %d",
+					filters.Limit,
+				)
+			}
+
+			return []LeaderboardEntry{
+				{
+					CleanerID:                1,
+					FullName:                 "Cleaner One",
+					AverageRating:            4.0,
+					TotalReviews:             10,
+					CompletedJobs:            10,
+					RepeatClients:            1,
+					RecommendationPercentage: 80,
+					CleanerCancellations:     2,
+					EligibleResponseMessages: 10,
+					RespondedMessages:        7,
+				},
+				{
+					CleanerID:                2,
+					FullName:                 "Cleaner Two",
+					AverageRating:            5.0,
+					TotalReviews:             20,
+					CompletedJobs:            20,
+					RepeatClients:            8,
+					RecommendationPercentage: 100,
+					CleanerCancellations:     0,
+					EligibleResponseMessages: 20,
+					RespondedMessages:        20,
+				},
+				{
+					CleanerID:                3,
+					FullName:                 "Cleaner Three",
+					AverageRating:            4.7,
+					TotalReviews:             15,
+					CompletedJobs:            15,
+					RepeatClients:            3,
+					RecommendationPercentage: 90,
+					CleanerCancellations:     1,
+					EligibleResponseMessages: 20,
+					RespondedMessages:        18,
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repository)
+
+	result, err := service.ListLeaderboard(
+		context.Background(),
+		LeaderboardFilters{},
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected leaderboard response, got nil")
+	}
+
+	if result.Total != 3 {
+		t.Fatalf(
+			"expected total 3, got %d",
+			result.Total,
+		)
+	}
+
+	if len(result.Items) != 3 {
+		t.Fatalf(
+			"expected 3 items, got %d",
+			len(result.Items),
+		)
+	}
+
+	if result.Items[0].CleanerID != 2 {
+		t.Fatalf(
+			"expected cleaner 2 ranked first, got cleaner %d",
+			result.Items[0].CleanerID,
+		)
+	}
+
+	if result.Items[1].CleanerID != 3 {
+		t.Fatalf(
+			"expected cleaner 3 ranked second, got cleaner %d",
+			result.Items[1].CleanerID,
+		)
+	}
+
+	if result.Items[2].CleanerID != 1 {
+		t.Fatalf(
+			"expected cleaner 1 ranked third, got cleaner %d",
+			result.Items[2].CleanerID,
+		)
+	}
+
+	for i := range result.Items {
+		expectedRank := i + 1
+
+		if result.Items[i].Rank != expectedRank {
+			t.Fatalf(
+				"expected rank %d, got %d",
+				expectedRank,
+				result.Items[i].Rank,
+			)
+		}
+	}
+
+	if result.Items[0].ReliabilityScore <=
+		result.Items[1].ReliabilityScore {
+		t.Fatal(
+			"expected first cleaner to have higher reliability score than second",
+		)
+	}
+}
+
+func TestService_ListLeaderboard_SortByCompletedJobsAscending(
+	t *testing.T,
+) {
+	repository := &mockRepository{
+		listLeaderboardFn: func(
+			ctx context.Context,
+			filters LeaderboardFilters,
+		) ([]LeaderboardEntry, error) {
+			return []LeaderboardEntry{
+				{
+					CleanerID:     1,
+					FullName:      "Cleaner One",
+					CompletedJobs: 30,
+				},
+				{
+					CleanerID:     2,
+					FullName:      "Cleaner Two",
+					CompletedJobs: 5,
+				},
+				{
+					CleanerID:     3,
+					FullName:      "Cleaner Three",
+					CompletedJobs: 15,
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repository)
+
+	result, err := service.ListLeaderboard(
+		context.Background(),
+		LeaderboardFilters{
+			SortBy:    "completed_jobs",
+			SortOrder: "asc",
+			Limit:     50,
+		},
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	expectedOrder := []uint{
+		2,
+		3,
+		1,
+	}
+
+	for i, expectedCleanerID := range expectedOrder {
+		if result.Items[i].CleanerID != expectedCleanerID {
+			t.Fatalf(
+				"position %d: expected cleaner %d, got cleaner %d",
+				i,
+				expectedCleanerID,
+				result.Items[i].CleanerID,
+			)
+		}
+
+		if result.Items[i].Rank != i+1 {
+			t.Fatalf(
+				"expected rank %d, got %d",
+				i+1,
+				result.Items[i].Rank,
+			)
+		}
+	}
+}
+
+func TestService_ListLeaderboard_PaginationPreservesGlobalRank(
+	t *testing.T,
+) {
+	repository := &mockRepository{
+		listLeaderboardFn: func(
+			ctx context.Context,
+			filters LeaderboardFilters,
+		) ([]LeaderboardEntry, error) {
+			return []LeaderboardEntry{
+				{
+					CleanerID:     1,
+					CompletedJobs: 50,
+				},
+				{
+					CleanerID:     2,
+					CompletedJobs: 40,
+				},
+				{
+					CleanerID:     3,
+					CompletedJobs: 30,
+				},
+				{
+					CleanerID:     4,
+					CompletedJobs: 20,
+				},
+				{
+					CleanerID:     5,
+					CompletedJobs: 10,
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repository)
+
+	result, err := service.ListLeaderboard(
+		context.Background(),
+		LeaderboardFilters{
+			SortBy:    "completed_jobs",
+			SortOrder: "desc",
+			Limit:     2,
+			Offset:    2,
+		},
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if result.Total != 5 {
+		t.Fatalf(
+			"expected total 5, got %d",
+			result.Total,
+		)
+	}
+
+	if result.Limit != 2 {
+		t.Fatalf(
+			"expected limit 2, got %d",
+			result.Limit,
+		)
+	}
+
+	if result.Offset != 2 {
+		t.Fatalf(
+			"expected offset 2, got %d",
+			result.Offset,
+		)
+	}
+
+	if len(result.Items) != 2 {
+		t.Fatalf(
+			"expected 2 items, got %d",
+			len(result.Items),
+		)
+	}
+
+	if result.Items[0].CleanerID != 3 {
+		t.Fatalf(
+			"expected cleaner 3 first on page, got cleaner %d",
+			result.Items[0].CleanerID,
+		)
+	}
+
+	if result.Items[0].Rank != 3 {
+		t.Fatalf(
+			"expected cleaner 3 to retain global rank 3, got %d",
+			result.Items[0].Rank,
+		)
+	}
+
+	if result.Items[1].CleanerID != 4 {
+		t.Fatalf(
+			"expected cleaner 4 second on page, got cleaner %d",
+			result.Items[1].CleanerID,
+		)
+	}
+
+	if result.Items[1].Rank != 4 {
+		t.Fatalf(
+			"expected cleaner 4 to retain global rank 4, got %d",
+			result.Items[1].Rank,
+		)
+	}
+}
+
+func TestService_ListLeaderboard_NormalisesFilters(t *testing.T) {
+	repository := &mockRepository{
+		listLeaderboardFn: func(
+			ctx context.Context,
+			filters LeaderboardFilters,
+		) ([]LeaderboardEntry, error) {
+			if filters.SortBy != "reliability" {
+				t.Fatalf(
+					"expected invalid sort to default to reliability, got %q",
+					filters.SortBy,
+				)
+			}
+
+			if filters.SortOrder != "desc" {
+				t.Fatalf(
+					"expected invalid order to default to desc, got %q",
+					filters.SortOrder,
+				)
+			}
+
+			if filters.Limit != 100 {
+				t.Fatalf(
+					"expected limit capped at 100, got %d",
+					filters.Limit,
+				)
+			}
+
+			if filters.Offset != 0 {
+				t.Fatalf(
+					"expected negative offset normalised to 0, got %d",
+					filters.Offset,
+				)
+			}
+
+			return []LeaderboardEntry{}, nil
+		},
+	}
+
+	service := NewService(repository)
+
+	result, err := service.ListLeaderboard(
+		context.Background(),
+		LeaderboardFilters{
+			SortBy:    "subscription",
+			SortOrder: "sideways",
+			Limit:     500,
+			Offset:    -20,
+		},
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected response, got nil")
+	}
+
+	if result.Total != 0 {
+		t.Fatalf(
+			"expected total 0, got %d",
+			result.Total,
+		)
+	}
+
+	if len(result.Items) != 0 {
+		t.Fatalf(
+			"expected empty items, got %d",
+			len(result.Items),
+		)
+	}
+}
+
+func TestService_ListLeaderboard_RepositoryError(t *testing.T) {
+	expectedErr := errors.New(
+		"list leaderboard failed",
+	)
+
+	repository := &mockRepository{
+		listLeaderboardFn: func(
+			ctx context.Context,
+			filters LeaderboardFilters,
+		) ([]LeaderboardEntry, error) {
+			return nil, expectedErr
+		},
+	}
+
+	service := NewService(repository)
+
+	result, err := service.ListLeaderboard(
+		context.Background(),
+		LeaderboardFilters{},
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf(
+			"expected repository error, got %v",
+			err,
+		)
+	}
+
+	if result != nil {
+		t.Fatalf(
+			"expected nil result, got %+v",
+			result,
+		)
+	}
 }

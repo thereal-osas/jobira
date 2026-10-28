@@ -393,7 +393,6 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 	}
 }
 
-
 func TestSQLRepository_CountByCleanerID_Success(
 	t *testing.T,
 ) {

@@ -40,7 +40,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if errors.Is(err, ErrAlreadyPreferred) {
-		response.Error(w, http.StatusBadRequest, err.Error())
+		response.Error(w, http.StatusConflict, err.Error())
 		return
 	}
 
@@ -113,6 +113,15 @@ func (h *Handler) Remove(w http.ResponseWriter, r *http.Request) {
 	err = h.service.Remove(r.Context(), currentUser.UserID, cleanerID)
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrPreferredCleanerNotFound) {
+		response.Error(
+			w,
+			http.StatusNotFound,
+			err.Error(),
+		)
 		return
 	}
 

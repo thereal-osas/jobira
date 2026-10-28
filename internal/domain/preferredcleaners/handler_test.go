@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
@@ -243,10 +244,10 @@ func TestHandler_Create_AlreadyPreferred(t *testing.T) {
 
 	handler.Create(recorder, req)
 
-	if recorder.Code != http.StatusBadRequest {
+	if recorder.Code != http.StatusConflict {
 		t.Fatalf(
 			"expected %d, got %d: %s",
-			http.StatusBadRequest,
+			http.StatusConflict,
 			recorder.Code,
 			recorder.Body.String(),
 		)
@@ -338,16 +339,28 @@ func TestHandler_Create_InternalServerError(t *testing.T) {
 }
 
 func TestHandler_ListMine_Success(t *testing.T) {
+	now := time.Now()
+
 	repo := &mockRepository{
 		listByClientIDFn: func(
 			context.Context,
 			uint,
-		) ([]PreferredCleaners, error) {
-			return []PreferredCleaners{
+		) ([]PreferredCleanerSummary, error) {
+			return []PreferredCleanerSummary{
 				{
-					ID:        1,
-					ClientID:  5,
-					CleanerID: 8,
+					ID:                 1,
+					CleanerID:          8,
+					FullName:           "Jane Smith",
+					City:               "London",
+					Region:             "Greater London",
+					AvailabilityStatus: "available_immediately",
+					YearsExperience:    4,
+					ServicesOffered:    "domestic,end_of_tenancy",
+					JobsCompleted:      27,
+					ReliabilityScore:   94,
+					Badge:              "trusted",
+					IsVerified:         true,
+					PreferredSince:     now,
 				},
 			}, nil
 		},
@@ -373,6 +386,31 @@ func TestHandler_ListMine_Success(t *testing.T) {
 			recorder.Code,
 			recorder.Body.String(),
 		)
+	}
+
+	body := recorder.Body.String()
+
+	expectedFields := []string{
+		`"cleaner_id":8`,
+		`"full_name":"Jane Smith"`,
+		`"city":"London"`,
+		`"availability_status":"available_immediately"`,
+		`"years_experience":4`,
+		`"jobs_completed":27`,
+		`"reliability_score":94`,
+		`"badge":"trusted"`,
+		`"is_verified":true`,
+		`"preferred_since":`,
+	}
+
+	for _, field := range expectedFields {
+		if !strings.Contains(body, field) {
+			t.Fatalf(
+				"expected response to contain %s, got %s",
+				field,
+				body,
+			)
+		}
 	}
 }
 
@@ -429,7 +467,7 @@ func TestHandler_ListMine_InternalServerError(t *testing.T) {
 		listByClientIDFn: func(
 			context.Context,
 			uint,
-		) ([]PreferredCleaners, error) {
+		) ([]PreferredCleanerSummary, error) {
 			return nil, expectedErr
 		},
 	}
@@ -487,6 +525,16 @@ func TestHandler_Remove_Success(t *testing.T) {
 			"expected %d, got %d: %s",
 			http.StatusOK,
 			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if !strings.Contains(
+		recorder.Body.String(),
+		`"message":"preferred cleaner removed"`,
+	) {
+		t.Fatalf(
+			"unexpected response body: %s",
 			recorder.Body.String(),
 		)
 	}
@@ -558,6 +606,51 @@ func TestHandler_Remove_InvalidInput(t *testing.T) {
 			"expected %d, got %d: %s",
 			http.StatusBadRequest,
 			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Remove_NotFound(t *testing.T) {
+	repo := &mockRepository{
+		deleteFn: func(
+			context.Context,
+			uint,
+			uint,
+		) error {
+			return ErrPreferredCleanerNotFound
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := httptest.NewRequest(
+		http.MethodDelete,
+		"/preferred-cleaners/999",
+		nil,
+	)
+	req = requestWithURLParam(req, "cleanerID", "999")
+	req = requestWithUser(req, 5, "client")
+
+	recorder := httptest.NewRecorder()
+
+	handler.Remove(recorder, req)
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusNotFound,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if !strings.Contains(
+		recorder.Body.String(),
+		`"error":"preferred cleaner not found"`,
+	) {
+		t.Fatalf(
+			"unexpected response body: %s",
 			recorder.Body.String(),
 		)
 	}

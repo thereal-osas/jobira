@@ -474,9 +474,9 @@ func TestHandler_GetMyProfileStrength_Success(t *testing.T) {
 		)
 	}
 
-	if result.Percentage != 90 {
+	if result.Percentage != 80 {
 		t.Fatalf(
-			"expected percentage 90 got %d",
+			"expected percentage 80 got %d",
 			result.Percentage,
 		)
 	}
@@ -485,9 +485,9 @@ func TestHandler_GetMyProfileStrength_Success(t *testing.T) {
 		t.Fatal("expected profile to be incomplete")
 	}
 
-	if result.CompletedItems != 8 {
+	if result.CompletedItems != 7 {
 		t.Fatalf(
-			"expected 8 completed items got %d",
+			"expected 7 completed items got %d",
 			result.CompletedItems,
 		)
 	}
@@ -1535,6 +1535,222 @@ func TestHandler_GetNewOnJobiraStatus_RouteMethodNotAllowed(
 	if res.Code != http.StatusMethodNotAllowed {
 		t.Fatalf(
 			"expected 405 got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+}
+
+func TestHandler_UpdateAvailabilityStatus_Success(t *testing.T) {
+	repo := &MockRepository{
+		profile: &CleanerProfile{
+			ID:                 5,
+			UserID:             10,
+			AvailabilityStatus: "available_immediately",
+		},
+	}
+
+	router := newProfilesTestRouter(
+		repo,
+		10,
+		"cleaner",
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/profiles/me/availability",
+		bytes.NewBufferString(`{
+			"availability_status":"weekends_only"
+		}`),
+	)
+
+	res := httptest.NewRecorder()
+
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusOK {
+		t.Fatalf(
+			"expected 200 got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if repo.lastAvailabilityUserID != 10 {
+		t.Fatalf(
+			"expected user ID 10 got %d",
+			repo.lastAvailabilityUserID,
+		)
+	}
+
+	if repo.lastAvailabilityStatus != "weekends_only" {
+		t.Fatalf(
+			"expected weekends_only got %q",
+			repo.lastAvailabilityStatus,
+		)
+	}
+
+	if !strings.Contains(
+		res.Body.String(),
+		`"availability_status":"weekends_only"`,
+	) {
+		t.Fatalf(
+			"expected updated availability in response: %s",
+			res.Body.String(),
+		)
+	}
+}
+
+func TestHandler_UpdateAvailabilityStatus_InvalidBody(t *testing.T) {
+	router := newProfilesTestRouter(
+		&MockRepository{},
+		10,
+		"cleaner",
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/profiles/me/availability",
+		bytes.NewBufferString("{bad"),
+	)
+
+	res := httptest.NewRecorder()
+
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected 400 got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+}
+
+func TestHandler_UpdateAvailabilityStatus_InvalidStatus(t *testing.T) {
+	repo := &MockRepository{}
+
+	router := newProfilesTestRouter(
+		repo,
+		10,
+		"cleaner",
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/profiles/me/availability",
+		bytes.NewBufferString(`{
+			"availability_status":"never-ever"
+		}`),
+	)
+
+	res := httptest.NewRecorder()
+
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected 400 got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if repo.lastAvailabilityUserID != 0 {
+		t.Fatal("repository should not be called")
+	}
+}
+
+func TestHandler_UpdateAvailabilityStatus_EmptyStatus(t *testing.T) {
+	repo := &MockRepository{}
+
+	router := newProfilesTestRouter(
+		repo,
+		10,
+		"cleaner",
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/profiles/me/availability",
+		bytes.NewBufferString(`{
+			"availability_status":""
+		}`),
+	)
+
+	res := httptest.NewRecorder()
+
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected 400 got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if repo.lastAvailabilityUserID != 0 {
+		t.Fatal("repository should not be called")
+	}
+}
+
+func TestHandler_UpdateAvailabilityStatus_NotFound(t *testing.T) {
+	router := newProfilesTestRouter(
+		&MockRepository{
+			updateAvailabilityStatusErr: ErrProfileNotFound,
+		},
+		10,
+		"cleaner",
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/profiles/me/availability",
+		bytes.NewBufferString(`{
+			"availability_status":"full_time"
+		}`),
+	)
+
+	res := httptest.NewRecorder()
+
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusNotFound {
+		t.Fatalf(
+			"expected 404 got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+}
+
+func TestHandler_UpdateAvailabilityStatus_InternalError(t *testing.T) {
+	expectedErr := errors.New("database failed")
+
+	router := newProfilesTestRouter(
+		&MockRepository{
+			updateAvailabilityStatusErr: expectedErr,
+		},
+		10,
+		"cleaner",
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/profiles/me/availability",
+		bytes.NewBufferString(`{
+			"availability_status":"evening_only"
+		}`),
+	)
+
+	res := httptest.NewRecorder()
+
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusInternalServerError {
+		t.Fatalf(
+			"expected 500 got %d: %s",
 			res.Code,
 			res.Body.String(),
 		)

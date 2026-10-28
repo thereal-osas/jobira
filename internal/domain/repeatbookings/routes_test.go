@@ -184,11 +184,10 @@ func TestRegisterRoutes_BookAgain(t *testing.T) {
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/repeat-bookings/bookings/10/book-again",
-		strings.NewReader(`{
-	"scheduled_at":"2026-09-10T10:00:00Z",
-	"scheduled_end_at":"2026-09-10T12:00:00Z",
-	"message":"Please bring the same equipment"
-}`),
+		futureBookAgainJSON(
+			t,
+			"Please bring the same equipment",
+		),
 	)
 
 	recorder := httptest.NewRecorder()

@@ -59,6 +59,61 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusCreated, createdJob)
 }
 
+func (h *Handler) Duplicate(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid job id")
+		return
+	}
+
+	duplicatedJob, err := h.service.Duplicate(
+		r.Context(),
+		id,
+		currentUser.UserID,
+	)
+
+	if errors.Is(err, ErrJobNotFound) {
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrForbidden) {
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
+
+	if errors.Is(err, subscriptionaccess.ErrDailyJobPostLimit) {
+		response.Error(
+			w,
+			http.StatusForbidden,
+			"You have reached today's free job post limit, Upgrade or pay per post to continue posting",
+		)
+		return
+	}
+
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(
+		w,
+		http.StatusCreated,
+		duplicatedJob,
+	)
+}
+
 func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r, "id")
 	if err != nil {
@@ -153,6 +208,63 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusOK, updatedJob)
+}
+
+func (h *Handler) ChangeStatus(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid job id")
+		return
+	}
+
+	var req UpdateJobStatusRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	updatedJob, err := h.service.ChangeStatus(
+		r.Context(),
+		id,
+		currentUser.UserID,
+		currentUser.Role,
+		req.Status,
+	)
+
+	if errors.Is(err, ErrJobNotFound) {
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrInvalidStatusTransition) {
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrForbidden) {
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
+
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, updatedJob)
+
 }
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {

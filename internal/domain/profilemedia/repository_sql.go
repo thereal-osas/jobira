@@ -28,7 +28,7 @@ func (r *SQLRepository) Create(ctx context.Context, media *ProfileMedia) error {
 			sort_order
 		)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING 
+		RETURNING
 				id,
 				created_at,
 				updated_at
@@ -65,7 +65,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*ProfileMedia, er
 			created_at,
 			updated_at
 		FROM profile_media
-		WHERE id = $1	
+		WHERE id = $1
 	`
 
 	media := &ProfileMedia{}
@@ -121,13 +121,13 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Profil
 			caption,
 			sort_order,
 			created_at,
-			updated_at,
+			updated_at
 		FROM profile_media
 		WHERE owner_user_id = $1
 		ORDER BY
-			media_type ASC, 
+			media_type ASC,
 			sort_order ASC,
-			created_at ASC	
+			created_at ASC
 	`
 
 	rows, err := r.db.QueryContext(
@@ -155,13 +155,13 @@ func (r *SQLRepository) ListByCompanyID(ctx context.Context, companyID uint) ([]
 			caption,
 			sort_order,
 			created_at,
-			updated_at,
+			updated_at
 		FROM profile_media
 		WHERE company_id = $1
 		ORDER BY
-			media_type ASC, 
+			media_type ASC,
 			sort_order ASC,
-			created_at ASC	
+			created_at ASC
 	`
 
 	rows, err := r.db.QueryContext(
@@ -200,7 +200,7 @@ func (r *SQLRepository) CountByUserAndType(ctx context.Context, userID uint, med
 	return count, nil
 }
 
-func (r *SQLRepository) CountPortfolioPhotos(ctx context.Context,userID uint,) (int, error) {
+func (r *SQLRepository) CountPortfolioPhotos(ctx context.Context, userID uint) (int, error) {
 	if userID == 0 {
 		return 0, ErrInvalidInput
 	}
@@ -275,7 +275,7 @@ func (r *SQLRepository) Update(ctx context.Context, media *ProfileMedia) error {
 			caption = $1,
 			sort_order = $2,
 			updated_at = $3
-		WHERE id = $4	
+		WHERE id = $4
 	`
 
 	now := time.Now()

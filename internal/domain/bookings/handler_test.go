@@ -1899,3 +1899,832 @@ func TestHandler_Close_InternalServerError(t *testing.T) {
 		)
 	}
 }
+
+func TestHandler_ReportNoShow_Success(t *testing.T) {
+	scheduledAt := time.Now().Add(-30 * time.Minute)
+	getCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					ScheduledAt:  &scheduledAt,
+					NoShowStatus: "none",
+				}, nil
+			}
+
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "reported",
+				NoShowReason: "Cleaner has not arrived",
+			}, nil
+		},
+		reportNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			reportedBy uint,
+			reason string,
+		) error {
+			if bookingID != 10 {
+				t.Fatalf(
+					"expected booking ID 10, got %d",
+					bookingID,
+				)
+			}
+
+			if reportedBy != 5 {
+				t.Fatalf(
+					"expected reporter ID 5, got %d",
+					reportedBy,
+				)
+			}
+
+			if reason != "Cleaner has not arrived" {
+				t.Fatalf(
+					"unexpected reason %q",
+					reason,
+				)
+			}
+
+			return nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"reason":"Cleaner has not arrived"}`,
+		),
+	)
+
+	req = requestWithUser(req, 5, "client")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReportNoShow(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf(
+			"expected GetByID twice, got %d",
+			getCalls,
+		)
+	}
+}
+
+func TestHandler_ReportNoShow_Unauthorized(t *testing.T) {
+	handler := newHandlerForTest(&mockRepository{})
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"reason":"Cleaner has not arrived"}`,
+		),
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReportNoShow(recorder, req)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusUnauthorized,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ReportNoShow_InvalidID(t *testing.T) {
+	handler := newHandlerForTest(&mockRepository{})
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/nope/no-show",
+		"nope",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"reason":"Cleaner has not arrived"}`,
+		),
+	)
+
+	req = requestWithUser(req, 5, "client")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReportNoShow(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ReportNoShow_InvalidJSON(t *testing.T) {
+	handler := newHandlerForTest(&mockRepository{})
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(`{"reason":`),
+	)
+
+	req = requestWithUser(req, 5, "client")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReportNoShow(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ReportNoShow_TooEarly(t *testing.T) {
+	scheduledAt := time.Now().Add(-5 * time.Minute)
+
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			id uint,
+		) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "none",
+			}, nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"reason":"Cleaner has not arrived"}`,
+		),
+	)
+
+	req = requestWithUser(req, 5, "client")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReportNoShow(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusConflict,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ReportNoShow_Forbidden(t *testing.T) {
+	scheduledAt := time.Now().Add(-30 * time.Minute)
+
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			id uint,
+		) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				ScheduledAt:  &scheduledAt,
+				NoShowStatus: "none",
+			}, nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"reason":"Cleaner has not arrived"}`,
+		),
+	)
+
+	req = requestWithUser(req, 77, "client")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReportNoShow(recorder, req)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusForbidden,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_RespondToNoShow_Success(t *testing.T) {
+	getCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			id uint,
+		) (*Booking, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					NoShowStatus: "reported",
+				}, nil
+			}
+
+			return &Booking{
+				ID:             10,
+				ClientID:       5,
+				CleanerID:      8,
+				Status:         "confirmed",
+				NoShowStatus:   "disputed",
+				NoShowResponse: "I was at the property",
+			}, nil
+		},
+		respondToNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			response string,
+		) error {
+			if bookingID != 10 {
+				t.Fatalf(
+					"expected booking ID 10, got %d",
+					bookingID,
+				)
+			}
+
+			if response != "I was at the property" {
+				t.Fatalf(
+					"unexpected response %q",
+					response,
+				)
+			}
+
+			return nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show/respond",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"response":"I was at the property"}`,
+		),
+	)
+
+	req = requestWithUser(req, 8, "cleaner")
+
+	recorder := httptest.NewRecorder()
+
+	handler.RespondToNoShow(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf(
+			"expected GetByID twice, got %d",
+			getCalls,
+		)
+	}
+}
+
+func TestHandler_RespondToNoShow_Forbidden(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			id uint,
+		) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				NoShowStatus: "reported",
+			}, nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show/respond",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"response":"I was at the property"}`,
+		),
+	)
+
+	req = requestWithUser(req, 55, "cleaner")
+
+	recorder := httptest.NewRecorder()
+
+	handler.RespondToNoShow(recorder, req)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusForbidden,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_RespondToNoShow_InvalidJSON(t *testing.T) {
+	handler := newHandlerForTest(&mockRepository{})
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show/respond",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(`{"response":`),
+	)
+
+	req = requestWithUser(req, 8, "cleaner")
+
+	recorder := httptest.NewRecorder()
+
+	handler.RespondToNoShow(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_RespondToNoShow_NotReported(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			id uint,
+		) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				NoShowStatus: "none",
+			}, nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPost,
+		"/bookings/10/no-show/respond",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"response":"I was there"}`,
+		),
+	)
+
+	req = requestWithUser(req, 8, "cleaner")
+
+	recorder := httptest.NewRecorder()
+
+	handler.RespondToNoShow(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusConflict,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ReviewNoShow_ConfirmedSuccess(t *testing.T) {
+	getCalls := 0
+	reviewCalled := false
+	countCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			id uint,
+		) (*Booking, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					NoShowStatus: "disputed",
+				}, nil
+			}
+
+			return &Booking{
+				ID:                 10,
+				ClientID:           5,
+				CleanerID:          8,
+				Status:             "cancelled",
+				NoShowStatus:       "confirmed",
+				CancellationReason: "Confirmed cleaner no-show",
+			}, nil
+		},
+		reviewNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			reviewedBy uint,
+			decision string,
+			note string,
+		) error {
+			reviewCalled = true
+
+			if bookingID != 10 {
+				t.Fatalf(
+					"expected booking ID 10, got %d",
+					bookingID,
+				)
+			}
+
+			if reviewedBy != 99 {
+				t.Fatalf(
+					"expected reviewer ID 99, got %d",
+					reviewedBy,
+				)
+			}
+
+			if decision != "confirmed" {
+				t.Fatalf(
+					"expected confirmed, got %q",
+					decision,
+				)
+			}
+
+			return nil
+		},
+		countConfirmedNoShowsFn: func(
+			ctx context.Context,
+			cleanerID uint,
+			since time.Time,
+		) (int, error) {
+			countCalls++
+			return 1, nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPatch,
+		"/bookings/10/no-show/review",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{
+				"decision":"confirmed",
+				"note":"Evidence supports report"
+			}`,
+		),
+	)
+
+	req = requestWithUser(req, 99, "admin")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReviewNoShow(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if !reviewCalled {
+		t.Fatal(
+			"expected ReviewNoShow repository method to be called",
+		)
+	}
+
+	if countCalls != 2 {
+		t.Fatalf(
+			"expected two no-show count calls, got %d",
+			countCalls,
+		)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf(
+			"expected GetByID twice, got %d",
+			getCalls,
+		)
+	}
+}
+
+func TestHandler_ReviewNoShow_RejectedSuccess(t *testing.T) {
+	getCalls := 0
+	countCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			id uint,
+		) (*Booking, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					NoShowStatus: "reported",
+				}, nil
+			}
+
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "confirmed",
+				NoShowStatus: "rejected",
+			}, nil
+		},
+		reviewNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			reviewedBy uint,
+			decision string,
+			note string,
+		) error {
+			if decision != "rejected" {
+				t.Fatalf(
+					"expected rejected, got %q",
+					decision,
+				)
+			}
+
+			return nil
+		},
+		countConfirmedNoShowsFn: func(
+			context.Context,
+			uint,
+			time.Time,
+		) (int, error) {
+			countCalls++
+			return 0, nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPatch,
+		"/bookings/10/no-show/review",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{
+				"decision":"rejected",
+				"note":"Cleaner provided evidence"
+			}`,
+		),
+	)
+
+	req = requestWithUser(req, 99, "admin")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReviewNoShow(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if countCalls != 0 {
+		t.Fatalf(
+			"expected no reliability count, got %d",
+			countCalls,
+		)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf(
+			"expected GetByID twice, got %d",
+			getCalls,
+		)
+	}
+}
+
+func TestHandler_ReviewNoShow_NonAdminForbidden(t *testing.T) {
+	handler := newHandlerForTest(&mockRepository{})
+
+	req := requestWithBookingID(
+		http.MethodPatch,
+		"/bookings/10/no-show/review",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"decision":"confirmed"}`,
+		),
+	)
+
+	req = requestWithUser(req, 5, "client")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReviewNoShow(recorder, req)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusForbidden,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ReviewNoShow_InvalidDecision(t *testing.T) {
+	handler := newHandlerForTest(&mockRepository{})
+
+	req := requestWithBookingID(
+		http.MethodPatch,
+		"/bookings/10/no-show/review",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"decision":"maybe"}`,
+		),
+	)
+
+	req = requestWithUser(req, 99, "admin")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReviewNoShow(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_ReviewNoShow_AlreadyReviewed(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			id uint,
+		) (*Booking, error) {
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "cancelled",
+				NoShowStatus: "confirmed",
+			}, nil
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPatch,
+		"/bookings/10/no-show/review",
+		"10",
+	)
+
+	req.Body = io.NopCloser(
+		strings.NewReader(
+			`{"decision":"confirmed"}`,
+		),
+	)
+
+	req = requestWithUser(req, 99, "admin")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ReviewNoShow(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusConflict,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}

@@ -11,7 +11,7 @@ func RegisterRoutes(
 	handler *Handler,
 	authMiddleware func(http.Handler) http.Handler,
 ) {
-	r.Route("/favorites", func (r chi.Router) { 
+	r.Route("/favorites", func(r chi.Router) {
 		r.Use(authMiddleware)
 
 		r.Post("/", handler.Save)

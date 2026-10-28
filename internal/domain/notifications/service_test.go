@@ -7,11 +7,14 @@ import (
 )
 
 type MockRepository struct {
-	createErr  error
-	listErr    error
-	markErr    error
-	markAllErr error
-	countErr   error
+	createErr     error
+	createOnceErr error
+	listErr       error
+	markErr       error
+	markAllErr    error
+	countErr      error
+
+	CreateOnceResult bool
 
 	notification  *Notification
 	notifications []Notification
@@ -27,6 +30,21 @@ func (m *MockRepository) Create(ctx context.Context, notification *Notification)
 	m.notification = notification
 
 	return nil
+}
+
+func (m *MockRepository) CreateOnce(ctx context.Context, notification *Notification, dedupeKey string) (bool, error) {
+	if m.createOnceErr != nil {
+		return false, m.createOnceErr
+	}
+
+	if !m.CreateOnceResult {
+		return false, nil
+	}
+
+	notification.ID = 1
+	m.notification = notification
+
+	return true, nil
 }
 
 func (m *MockRepository) ListByUserID(ctx context.Context, userID uint) ([]Notification, error) {
@@ -575,5 +593,156 @@ func TestMarkAllAsRead_RepositoryError(t *testing.T) {
 
 	if !errors.Is(err, repoErr) {
 		t.Fatalf("expected repository error, got %v", err)
+	}
+}
+
+func TestCreateNotificationOnce_Success(t *testing.T) {
+	repo := &MockRepository{
+		CreateOnceResult: true,
+	}
+
+	service := NewService(repo)
+
+	req := CreateNotificationsRequest{
+		UserID:  5,
+		Title:   " Booking reminder ",
+		Message: " Your booking starts soon ",
+		Type:    " booking_reminder ",
+	}
+
+	notification, created, err := service.CreateOnce(
+		context.Background(),
+		"booking_reminder:24h:10:5",
+		req,
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if !created {
+		t.Fatal("expected notification to be created")
+	}
+
+	if notification == nil {
+		t.Fatal("expected notification, got nil")
+	}
+
+	if notification.ID != 1 {
+		t.Fatalf("expected notification ID 1, got %d", notification.ID)
+	}
+
+	if notification.UserID != 5 {
+		t.Fatalf("expected user ID 5, got %d", notification.UserID)
+	}
+
+	if notification.Title != "Booking reminder" {
+		t.Fatalf("unexpected title: %q", notification.Title)
+	}
+
+	if notification.Message != "Your booking starts soon" {
+		t.Fatalf("unexpected message: %q", notification.Message)
+	}
+
+	if notification.Type != "booking_reminder" {
+		t.Fatalf("unexpected type: %q", notification.Type)
+	}
+
+	if repo.notification == nil {
+		t.Fatal("expected repository to receive notification")
+	}
+}
+
+func TestCreateNotificationOnce_AlreadyExists(t *testing.T) {
+	repo := &MockRepository{
+		CreateOnceResult: false,
+	}
+
+	service := NewService(repo)
+
+	req := CreateNotificationsRequest{
+		UserID:  5,
+		Title:   "Booking reminder",
+		Message: "Your booking starts soon",
+		Type:    "booking_reminder",
+	}
+
+	notification, created, err := service.CreateOnce(
+		context.Background(),
+		"booking_reminder:24h:10:5",
+		req,
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if created {
+		t.Fatal("expected notification not to be created")
+	}
+
+	if notification != nil {
+		t.Fatal("expected nil notification when duplicate exists")
+	}
+}
+
+func TestCreateNotificationOnce_RepositoryError(t *testing.T) {
+	repo := &MockRepository{
+		createOnceErr: errors.New("database error"),
+	}
+
+	service := NewService(repo)
+
+	req := CreateNotificationsRequest{
+		UserID:  5,
+		Title:   "Booking reminder",
+		Message: "Your booking starts soon",
+		Type:    "booking_reminder",
+	}
+
+	notification, created, err := service.CreateOnce(
+		context.Background(),
+		"booking_reminder:24h:10:5",
+		req,
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if created {
+		t.Fatal("expected created to be false")
+	}
+
+	if notification != nil {
+		t.Fatal("expected nil notification")
+	}
+}
+
+func TestCreateNotificationOnce_InvalidDedupeKey(t *testing.T) {
+	repo := &MockRepository{}
+	service := NewService(repo)
+
+	req := CreateNotificationsRequest{
+		UserID:  5,
+		Title:   "Booking reminder",
+		Message: "Your booking starts soon",
+		Type:    "booking_reminder",
+	}
+
+	notification, created, err := service.CreateOnce(
+		context.Background(),
+		"   ",
+		req,
+	)
+
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+
+	if created {
+		t.Fatal("expected created to be false")
+	}
+
+	if notification != nil {
+		t.Fatal("expected nil notification")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type MockRepository struct {
@@ -11,8 +12,10 @@ type MockRepository struct {
 	GetByIDFunc             func(context.Context, uint) (*Application, error)
 	ListByJobIDFunc         func(context.Context, uint) ([]Application, error)
 	ListByCleanerIDFunc     func(context.Context, uint) ([]Application, error)
+	MarkViewedFunc          func(context.Context, uint) error
 	UpdateStatusFunc        func(context.Context, uint, string) error
 	GetJobClientIDFunc      func(context.Context, uint) (uint, error)
+	GetJobStatusFunc        func(context.Context, uint) (string, error)
 	GetJobTitleFunc         func(context.Context, uint) (string, error)
 	GetUserEmailFunc        func(context.Context, uint) (string, error)
 	GetCleanerEmailByIDFunc func(context.Context, uint) (string, error)
@@ -53,11 +56,27 @@ func (m *MockRepository) UpdateStatus(ctx context.Context, id uint, status strin
 	return nil
 }
 
+func (m *MockRepository) MarkViewed(ctx context.Context, id uint) error {
+	if m.MarkViewedFunc != nil {
+		return m.MarkViewedFunc(ctx, id)
+	}
+
+	return nil
+}
+
 func (m *MockRepository) GetJobClientID(ctx context.Context, id uint) (uint, error) {
 	if m.GetJobClientIDFunc != nil {
 		return m.GetJobClientIDFunc(ctx, id)
 	}
 	return 0, nil
+}
+
+func (m *MockRepository) GetJobStatus(ctx context.Context, id uint) (string, error) {
+	if m.GetJobStatusFunc != nil {
+		return m.GetJobStatusFunc(ctx, id)
+	}
+
+	return "open", nil
 }
 
 func (m *MockRepository) GetJobTitle(ctx context.Context, id uint) (string, error) {
@@ -325,6 +344,134 @@ func TestService_Apply_CannotApplyToOwnJob(t *testing.T) {
 
 	if createCalled {
 		t.Fatal("repository Create should not be called")
+	}
+}
+
+func TestService_Apply_PausedJobRejected(t *testing.T) {
+	createCalled := false
+
+	repo := &MockRepository{
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		GetJobStatusFunc: func(ctx context.Context, jobID uint) (string, error) {
+			if jobID != 10 {
+				t.Fatalf("expected job ID 10, got %d", jobID)
+			}
+
+			return "paused", nil
+		},
+		CreateFunc: func(ctx context.Context, application *Application) error {
+			createCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Apply(
+		context.Background(),
+		10,
+		20,
+		CreateApplicationRequest{
+			CoverMessage: "Available",
+			ProposedRate: 50,
+		},
+	)
+
+	if !errors.Is(err, ErrJobNotOpen) {
+		t.Fatalf("expected ErrJobNotOpen, got %v", err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil application, got %#v", result)
+	}
+
+	if createCalled {
+		t.Fatal("repository Create must not be called for paused job")
+	}
+}
+
+func TestService_Apply_ClosedJobRejected(t *testing.T) {
+	createCalled := false
+
+	repo := &MockRepository{
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		GetJobStatusFunc: func(ctx context.Context, jobID uint) (string, error) {
+			return "closed", nil
+		},
+		CreateFunc: func(ctx context.Context, application *Application) error {
+			createCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Apply(
+		context.Background(),
+		10,
+		20,
+		CreateApplicationRequest{
+			CoverMessage: "Available",
+			ProposedRate: 50,
+		},
+	)
+
+	if !errors.Is(err, ErrJobNotOpen) {
+		t.Fatalf("expected ErrJobNotOpen, got %v", err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil application, got %#v", result)
+	}
+
+	if createCalled {
+		t.Fatal("repository Create must not be called for closed job")
+	}
+}
+
+func TestService_Apply_GetJobStatusError(t *testing.T) {
+	expectedError := errors.New("failed to load job status")
+	createCalled := false
+
+	repo := &MockRepository{
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		GetJobStatusFunc: func(ctx context.Context, jobID uint) (string, error) {
+			return "", expectedError
+		},
+		CreateFunc: func(ctx context.Context, application *Application) error {
+			createCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Apply(
+		context.Background(),
+		10,
+		20,
+		CreateApplicationRequest{
+			CoverMessage: "Available",
+			ProposedRate: 50,
+		},
+	)
+
+	if !errors.Is(err, expectedError) {
+		t.Fatalf("expected %v, got %v", expectedError, err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil application, got %#v", result)
+	}
+
+	if createCalled {
+		t.Fatal("repository Create must not be called when job status lookup fails")
 	}
 }
 
@@ -638,6 +785,335 @@ func TestService_GetByID_Forbidden(t *testing.T) {
 
 	if result != nil {
 		t.Fatalf("expected nil result, got %#v", result)
+	}
+}
+
+func TestService_GetByID_ClientMarksApplicationViewed(t *testing.T) {
+	viewedAt := time.Now()
+	getCalls := 0
+	markViewedCalls := 0
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Application{
+					ID:        id,
+					JobID:     10,
+					CleanerID: 20,
+					Status:    "pending",
+					ViewedAt:  nil,
+				}, nil
+			}
+
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+				ViewedAt:  &viewedAt,
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		MarkViewedFunc: func(ctx context.Context, id uint) error {
+			markViewedCalls++
+
+			if id != 1 {
+				t.Fatalf("expected application ID 1, got %d", id)
+			}
+
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.GetByID(
+		context.Background(),
+		1,
+		50,
+		"client",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected application")
+	}
+
+	if result.ViewedAt == nil {
+		t.Fatal("expected viewed_at to be set")
+	}
+
+	if markViewedCalls != 1 {
+		t.Fatalf("expected MarkViewed once, got %d", markViewedCalls)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected GetByID twice, got %d", getCalls)
+	}
+}
+
+func TestService_GetByID_AlreadyViewedDoesNotMarkAgain(t *testing.T) {
+	originalViewedAt := time.Now().Add(-time.Hour)
+	markViewedCalls := 0
+	getCalls := 0
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			getCalls++
+
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+				ViewedAt:  &originalViewedAt,
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		MarkViewedFunc: func(ctx context.Context, id uint) error {
+			markViewedCalls++
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.GetByID(
+		context.Background(),
+		1,
+		50,
+		"client",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result == nil || result.ViewedAt == nil {
+		t.Fatal("expected existing viewed_at")
+	}
+
+	if !result.ViewedAt.Equal(originalViewedAt) {
+		t.Fatalf(
+			"expected original viewed_at %v, got %v",
+			originalViewedAt,
+			*result.ViewedAt,
+		)
+	}
+
+	if markViewedCalls != 0 {
+		t.Fatalf(
+			"expected MarkViewed not to be called, got %d calls",
+			markViewedCalls,
+		)
+	}
+
+	if getCalls != 1 {
+		t.Fatalf("expected GetByID once, got %d", getCalls)
+	}
+}
+
+func TestService_GetByID_CleanerDoesNotMarkViewed(t *testing.T) {
+	markViewedCalls := 0
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+				ViewedAt:  nil,
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		MarkViewedFunc: func(ctx context.Context, id uint) error {
+			markViewedCalls++
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.GetByID(
+		context.Background(),
+		1,
+		20,
+		"cleaner",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected application")
+	}
+
+	if result.ViewedAt != nil {
+		t.Fatal("expected viewed_at to remain nil")
+	}
+
+	if markViewedCalls != 0 {
+		t.Fatalf(
+			"expected cleaner not to call MarkViewed, got %d calls",
+			markViewedCalls,
+		)
+	}
+}
+
+func TestService_GetByID_AdminDoesNotMarkViewed(t *testing.T) {
+	markViewedCalls := 0
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+				ViewedAt:  nil,
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			// Deliberately make the admin the job owner too.
+			// Admin role must still prevent viewed_at being changed.
+			return 99, nil
+		},
+		MarkViewedFunc: func(ctx context.Context, id uint) error {
+			markViewedCalls++
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.GetByID(
+		context.Background(),
+		1,
+		99,
+		"admin",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected application")
+	}
+
+	if result.ViewedAt != nil {
+		t.Fatal("expected viewed_at to remain nil for admin")
+	}
+
+	if markViewedCalls != 0 {
+		t.Fatalf(
+			"expected admin not to call MarkViewed, got %d calls",
+			markViewedCalls,
+		)
+	}
+}
+
+func TestService_GetByID_MarkViewedError(t *testing.T) {
+	expectedError := errors.New("failed to mark application viewed")
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+				ViewedAt:  nil,
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		MarkViewedFunc: func(ctx context.Context, id uint) error {
+			return expectedError
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.GetByID(
+		context.Background(),
+		1,
+		50,
+		"client",
+	)
+
+	if !errors.Is(err, expectedError) {
+		t.Fatalf("expected %v, got %v", expectedError, err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil result, got %#v", result)
+	}
+}
+
+func TestService_GetByID_ReloadAfterMarkViewedError(t *testing.T) {
+	expectedError := errors.New("failed to reload viewed application")
+	getCalls := 0
+	markViewedCalls := 0
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Application{
+					ID:        id,
+					JobID:     10,
+					CleanerID: 20,
+					Status:    "pending",
+					ViewedAt:  nil,
+				}, nil
+			}
+
+			return nil, expectedError
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		MarkViewedFunc: func(ctx context.Context, id uint) error {
+			markViewedCalls++
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.GetByID(
+		context.Background(),
+		1,
+		50,
+		"client",
+	)
+
+	if !errors.Is(err, expectedError) {
+		t.Fatalf("expected %v, got %v", expectedError, err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil result, got %#v", result)
+	}
+
+	if markViewedCalls != 1 {
+		t.Fatalf("expected MarkViewed once, got %d", markViewedCalls)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected GetByID twice, got %d", getCalls)
 	}
 }
 
@@ -1378,4 +1854,509 @@ func TestIsAllowedStatus(t *testing.T) {
 	}
 }
 
+func TestService_Withdraw_Success(t *testing.T) {
+	getCalls := 0
+	updateCalls := 0
 
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Application{
+					ID:        id,
+					JobID:     10,
+					CleanerID: 20,
+					Status:    "pending",
+				}, nil
+			}
+
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "withdrawn",
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			if jobID != 10 {
+				t.Fatalf("expected job ID 10, got %d", jobID)
+			}
+
+			return 50, nil
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			updateCalls++
+
+			if id != 1 {
+				t.Fatalf("expected application ID 1, got %d", id)
+			}
+
+			if status != "withdrawn" {
+				t.Fatalf("expected withdrawn status, got %q", status)
+			}
+
+			return nil
+		},
+		GetJobTitleFunc: func(ctx context.Context, jobID uint) (string, error) {
+			return "Office cleaning", nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Withdraw(
+		context.Background(),
+		1,
+		20,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected withdrawn application")
+	}
+
+	if result.Status != "withdrawn" {
+		t.Fatalf("expected withdrawn status, got %q", result.Status)
+	}
+
+	if updateCalls != 1 {
+		t.Fatalf("expected UpdateStatus once, got %d", updateCalls)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected GetByID twice, got %d", getCalls)
+	}
+}
+
+func TestService_Withdraw_AllowedStatuses(t *testing.T) {
+	statuses := []string{
+		"pending",
+		"shortlisted",
+		"invited",
+	}
+
+	for _, status := range statuses {
+		t.Run(status, func(t *testing.T) {
+			getCalls := 0
+
+			repo := &MockRepository{
+				GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+					getCalls++
+
+					if getCalls == 1 {
+						return &Application{
+							ID:        id,
+							JobID:     10,
+							CleanerID: 20,
+							Status:    status,
+						}, nil
+					}
+
+					return &Application{
+						ID:        id,
+						JobID:     10,
+						CleanerID: 20,
+						Status:    "withdrawn",
+					}, nil
+				},
+				GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+					return 50, nil
+				},
+				UpdateStatusFunc: func(ctx context.Context, id uint, newStatus string) error {
+					if newStatus != "withdrawn" {
+						t.Fatalf(
+							"expected withdrawn status, got %q",
+							newStatus,
+						)
+					}
+
+					return nil
+				},
+			}
+
+			service := NewService(repo, nil, nil, nil, nil, nil)
+
+			result, err := service.Withdraw(
+				context.Background(),
+				1,
+				20,
+			)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if result == nil {
+				t.Fatal("expected withdrawn application")
+			}
+
+			if result.Status != "withdrawn" {
+				t.Fatalf(
+					"expected withdrawn status, got %q",
+					result.Status,
+				)
+			}
+		})
+	}
+}
+
+func TestService_Withdraw_InvalidInput(t *testing.T) {
+	tests := []struct {
+		name          string
+		applicationID uint
+		cleanerID     uint
+	}{
+		{
+			name:          "ZeroApplicationID",
+			applicationID: 0,
+			cleanerID:     20,
+		},
+		{
+			name:          "ZeroCleanerID",
+			applicationID: 1,
+			cleanerID:     0,
+		},
+	}
+
+	service := NewService(
+		&MockRepository{},
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := service.Withdraw(
+				context.Background(),
+				tc.applicationID,
+				tc.cleanerID,
+			)
+
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+
+			if result != nil {
+				t.Fatalf("expected nil result, got %#v", result)
+			}
+		})
+	}
+}
+
+func TestService_Withdraw_GetByIDError(t *testing.T) {
+	expectedError := errors.New("failed to load application")
+	updateCalled := false
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return nil, expectedError
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Withdraw(
+		context.Background(),
+		1,
+		20,
+	)
+
+	if !errors.Is(err, expectedError) {
+		t.Fatalf("expected %v, got %v", expectedError, err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil result, got %#v", result)
+	}
+
+	if updateCalled {
+		t.Fatal("UpdateStatus must not run when application lookup fails")
+	}
+}
+
+func TestService_Withdraw_Forbidden(t *testing.T) {
+	updateCalled := false
+	clientLookupCalled := false
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			clientLookupCalled = true
+			return 50, nil
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Withdraw(
+		context.Background(),
+		1,
+		999,
+	)
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil result, got %#v", result)
+	}
+
+	if clientLookupCalled {
+		t.Fatal("job client must not be loaded before ownership is verified")
+	}
+
+	if updateCalled {
+		t.Fatal("another cleaner must not withdraw the application")
+	}
+}
+
+func TestService_Withdraw_NonWithdrawableStatuses(t *testing.T) {
+	statuses := []string{
+		"accepted",
+		"rejected",
+		"completed",
+		"cancelled",
+		"withdrawn",
+	}
+
+	for _, status := range statuses {
+		t.Run(status, func(t *testing.T) {
+			updateCalled := false
+			clientLookupCalled := false
+
+			repo := &MockRepository{
+				GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+					return &Application{
+						ID:        id,
+						JobID:     10,
+						CleanerID: 20,
+						Status:    status,
+					}, nil
+				},
+				GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+					clientLookupCalled = true
+					return 50, nil
+				},
+				UpdateStatusFunc: func(ctx context.Context, id uint, newStatus string) error {
+					updateCalled = true
+					return nil
+				},
+			}
+
+			service := NewService(repo, nil, nil, nil, nil, nil)
+
+			result, err := service.Withdraw(
+				context.Background(),
+				1,
+				20,
+			)
+
+			if !errors.Is(err, ErrApplicationCannotBeWithdrawn) {
+				t.Fatalf(
+					"expected ErrApplicationCannotBeWithdrawn for %q, got %v",
+					status,
+					err,
+				)
+			}
+
+			if result != nil {
+				t.Fatalf("expected nil result, got %#v", result)
+			}
+
+			if clientLookupCalled {
+				t.Fatal("job client must not be loaded for invalid transition")
+			}
+
+			if updateCalled {
+				t.Fatalf(
+					"UpdateStatus must not run for status %q",
+					status,
+				)
+			}
+		})
+	}
+}
+
+func TestService_Withdraw_GetJobClientIDError(t *testing.T) {
+	expectedError := errors.New("failed to load job owner")
+	updateCalled := false
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 0, expectedError
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Withdraw(
+		context.Background(),
+		1,
+		20,
+	)
+
+	if !errors.Is(err, expectedError) {
+		t.Fatalf("expected %v, got %v", expectedError, err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil result, got %#v", result)
+	}
+
+	if updateCalled {
+		t.Fatal("UpdateStatus must not run when job owner lookup fails")
+	}
+}
+
+func TestService_Withdraw_UpdateStatusError(t *testing.T) {
+	expectedError := errors.New("failed to withdraw application")
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			return &Application{
+				ID:        id,
+				JobID:     10,
+				CleanerID: 20,
+				Status:    "pending",
+			}, nil
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			return expectedError
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Withdraw(
+		context.Background(),
+		1,
+		20,
+	)
+
+	if !errors.Is(err, expectedError) {
+		t.Fatalf("expected %v, got %v", expectedError, err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil result, got %#v", result)
+	}
+}
+
+func TestService_Withdraw_FinalGetByIDError(t *testing.T) {
+	expectedError := errors.New("failed to reload application")
+	getCalls := 0
+
+	repo := &MockRepository{
+		GetByIDFunc: func(ctx context.Context, id uint) (*Application, error) {
+			getCalls++
+
+			if getCalls == 1 {
+				return &Application{
+					ID:        id,
+					JobID:     10,
+					CleanerID: 20,
+					Status:    "pending",
+				}, nil
+			}
+
+			return nil, expectedError
+		},
+		GetJobClientIDFunc: func(ctx context.Context, jobID uint) (uint, error) {
+			return 50, nil
+		},
+		UpdateStatusFunc: func(ctx context.Context, id uint, status string) error {
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil)
+
+	result, err := service.Withdraw(
+		context.Background(),
+		1,
+		20,
+	)
+
+	if !errors.Is(err, expectedError) {
+		t.Fatalf("expected %v, got %v", expectedError, err)
+	}
+
+	if result != nil {
+		t.Fatalf("expected nil result, got %#v", result)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected GetByID twice, got %d", getCalls)
+	}
+}
+
+func TestCanWithdrawApplication(t *testing.T) {
+	tests := []struct {
+		status  string
+		allowed bool
+	}{
+		{"pending", true},
+		{"shortlisted", true},
+		{"invited", true},
+		{" PENDING ", true},
+		{"SHORTLISTED", true},
+		{"accepted", false},
+		{"rejected", false},
+		{"completed", false},
+		{"cancelled", false},
+		{"withdrawn", false},
+		{"", false},
+		{"unknown", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.status, func(t *testing.T) {
+			result := canWithdrawApplication(tc.status)
+
+			if result != tc.allowed {
+				t.Fatalf(
+					"expected %q allowed=%v, got %v",
+					tc.status,
+					tc.allowed,
+					result,
+				)
+			}
+		})
+	}
+}

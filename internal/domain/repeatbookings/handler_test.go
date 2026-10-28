@@ -2,6 +2,7 @@ package repeatbookings
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -410,6 +411,19 @@ func TestHandler_ListMine_InternalServerError(t *testing.T) {
 	}
 }
 
+func futureBookAgainJSON(t *testing.T, message string) *strings.Reader {
+	t.Helper()
+
+	req := futureBookingAgainRequest(message)
+
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatalf("failed to marshal booking-again request: %v", err)
+	}
+
+	return strings.NewReader(string(body))
+}
+
 func TestHandler_BookAgain_Success(t *testing.T) {
 	newBookingID := uint(40)
 
@@ -449,11 +463,10 @@ func TestHandler_BookAgain_Success(t *testing.T) {
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/repeat-bookings/bookings/10/book-again",
-		strings.NewReader(`{
-	"scheduled_at":"2026-09-10T10:00:00Z",
-	"scheduled_end_at":"2026-09-10T12:00:00Z",
-	"message":"Please bring the same equipment."
-}`),
+		futureBookAgainJSON(
+			t,
+			"Please bring the same equipment.",
+		),
 	)
 	req = requestWithURLParam(req, "bookingID", "10")
 	req = requestWithUser(req, 5, "client")
@@ -590,10 +603,7 @@ func TestHandler_BookAgain_Forbidden(t *testing.T) {
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/repeat-bookings/bookings/10/book-again",
-		strings.NewReader(`{
-	"scheduled_at":"2026-09-10T10:00:00Z",
-	"scheduled_end_at":"2026-09-10T12:00:00Z"
-}`),
+		futureBookAgainJSON(t, ""),
 	)
 	req = requestWithURLParam(req, "bookingID", "10")
 	req = requestWithUser(req, 99, "client")
@@ -644,10 +654,7 @@ func TestHandler_BookAgain_InternalServerError(t *testing.T) {
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/repeat-bookings/bookings/10/book-again",
-		strings.NewReader(`{
-	"scheduled_at":"2026-09-10T10:00:00Z",
-	"scheduled_end_at":"2026-09-10T12:00:00Z"
-}`),
+		futureBookAgainJSON(t, ""),
 	)
 	req = requestWithURLParam(req, "bookingID", "10")
 	req = requestWithUser(req, 5, "client")

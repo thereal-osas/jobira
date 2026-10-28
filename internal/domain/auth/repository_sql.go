@@ -49,20 +49,33 @@ func (r *SQLRepository) CreateUser(ctx context.Context, user *User) error {
 
 func (r *SQLRepository) GetUserByEmail(ctx context.Context, email string) (*User, error) {
 	query := `
-	    SELECT id, full_name, email, password_hash, role, created_at, updated_at
-	    FROM users
-	    WHERE email = $1
-	    LIMIT 1
+		SELECT
+			id,
+			full_name,
+			email,
+			password_hash,
+			role,
+			account_status,
+			created_at,
+			updated_at
+		FROM users
+		WHERE email = $1
+		LIMIT 1
 	`
 
 	var user User
 
-	err := r.db.QueryRowContext(ctx, query, email).Scan(
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		email,
+	).Scan(
 		&user.ID,
 		&user.FullName,
 		&user.Email,
 		&user.PasswordHash,
 		&user.Role,
+		&user.AccountStatus,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -70,6 +83,7 @@ func (r *SQLRepository) GetUserByEmail(ctx context.Context, email string) (*User
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrInvalidCredentials
 		}
+
 		return nil, err
 	}
 

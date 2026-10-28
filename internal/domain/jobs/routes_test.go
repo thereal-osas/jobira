@@ -77,7 +77,9 @@ func TestRegisterRoutes_ProtectedRoutes_UseMiddleware(t *testing.T) {
 	}{
 		{"Create", http.MethodPost, "/jobs/"},
 		{"Mine", http.MethodGet, "/jobs/mine"},
+		{"Duplicate", http.MethodPost, "/jobs/1/duplicate"},
 		{"Update", http.MethodPut, "/jobs/1"},
+		{"ChangeStatus", http.MethodPatch, "/jobs/1/status"},
 		{"Delete", http.MethodDelete, "/jobs/1"},
 	}
 
@@ -100,4 +102,3 @@ func TestRegisterRoutes_ProtectedRoutes_UseMiddleware(t *testing.T) {
 		})
 	}
 }
-

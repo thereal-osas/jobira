@@ -8,14 +8,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stripe/stripe-go/v84/customer"
+	"github.com/rodrigueghenda/jobira/internal/domain/jobs"
+	"github.com/rodrigueghenda/jobira/internal/domain/payg"
+	"github.com/stripe/stripe-go/v86/customer"
 
-	"github.com/stripe/stripe-go/v84"
+	"github.com/stripe/stripe-go/v86"
 
-	portalsession "github.com/stripe/stripe-go/v84/billingportal/session"
-	checkoutsession "github.com/stripe/stripe-go/v84/checkout/session"
-	"github.com/stripe/stripe-go/v84/subscription"
-	"github.com/stripe/stripe-go/v84/webhook"
+	portalsession "github.com/stripe/stripe-go/v86/billingportal/session"
+	checkoutsession "github.com/stripe/stripe-go/v86/checkout/session"
+	"github.com/stripe/stripe-go/v86/subscription"
+	"github.com/stripe/stripe-go/v86/webhook"
 )
 
 type StripeConfig struct {
@@ -30,25 +32,39 @@ type StripeSubscriptionRetriever interface {
 	Get(subscriptionID string) (*stripe.Subscription, error)
 }
 
-type stripeSubscriptionRetriever struct{}
+type stripeSubscriptionRetriever struct {
+	secretKey string
+}
 
 type Service struct {
 	repo                  Repository
 	cfg                   StripeConfig
 	subscriptionRetriever StripeSubscriptionRetriever
+	paygService           *payg.Service
+	jobsService           *jobs.Service
 }
 
-func NewService(repo Repository, cfg StripeConfig) *Service {
+func NewService(repo Repository, cfg StripeConfig, paygService *payg.Service, jobsService *jobs.Service) *Service {
 	return &Service{
-		repo:                  repo,
-		cfg:                   cfg,
-		subscriptionRetriever: &stripeSubscriptionRetriever{},
+		repo: repo,
+		cfg:  cfg,
+		subscriptionRetriever: &stripeSubscriptionRetriever{
+			secretKey: cfg.SecretKey,
+		},
+		paygService: paygService,
+		jobsService: jobsService,
 	}
 }
 
 func (r *stripeSubscriptionRetriever) Get(
 	subscriptionID string,
 ) (*stripe.Subscription, error) {
+	if strings.TrimSpace(r.secretKey) == "" {
+		return nil, errors.New("stripe secret key is not configured")
+	}
+
+	stripe.Key = r.secretKey
+
 	return subscription.Get(
 		subscriptionID,
 		nil,
@@ -200,6 +216,71 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return err
 		}
 
+		// PAYG job-posting payment.
+		if session.Metadata["payment_type"] == "job_posting" {
+			if s.paygService == nil || s.jobsService == nil {
+				return ErrWebhookInvalid
+			}
+
+			paymentID, err := metadataUint(session.Metadata, "payment_id")
+			if err != nil {
+				return err
+			}
+
+			jobID, err := metadataUint(session.Metadata, "job_id")
+			if err != nil {
+				return err
+			}
+
+			paymentIntentID := ""
+
+			if session.PaymentIntent != nil {
+				paymentIntentID = session.PaymentIntent.ID
+			}
+
+			if strings.TrimSpace(paymentIntentID) == "" {
+				return ErrWebhookInvalid
+			}
+
+			payment, err := s.paygService.CompletePayment(
+				ctx,
+				paymentID,
+				session.ID,
+				paymentIntentID,
+			)
+			if err != nil {
+				return err
+			}
+
+			if payment == nil || payment.JobID != jobID {
+				return ErrWebhookInvalid
+			}
+
+			job, err := s.jobsService.GetByID(ctx, jobID)
+			if err != nil {
+				return err
+			}
+
+			if job.Status == jobs.StatusOpen {
+				return nil
+			}
+
+			if job.Status != jobs.StatusPendingPayment {
+				return jobs.ErrInvalidStatusTransition
+			}
+
+			_, err = s.jobsService.PublishPaidJob(
+				ctx,
+				jobID,
+			)
+			if err != nil {
+				return err
+			}
+
+			return nil
+		}
+
+		// Existing subscription checkout flow.
 		userID, err := metadataUint(session.Metadata, "user_id")
 		if err != nil {
 			return err
@@ -224,7 +305,32 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return ErrWebhookInvalid
 		}
 
-		firstCompletion, err := s.repo.MarkCheckoutSessionComplete(
+		checkoutRecord, err := s.repo.GetCheckoutSessionByStripeSessionID(
+			ctx,
+			session.ID,
+		)
+		if err != nil {
+			return err
+		}
+
+		if checkoutRecord == nil ||
+			checkoutRecord.StripeSessionID != session.ID ||
+			checkoutRecord.UserID != userID ||
+			checkoutRecord.PlanID != planID {
+			return ErrWebhookInvalid
+		}
+
+		if checkoutRecord.StripeCustomerID != "" &&
+			checkoutRecord.StripeCustomerID != stripeCustomerID {
+			return ErrWebhookInvalid
+		}
+
+		if checkoutRecord.StripeSubscriptionID != "" &&
+			checkoutRecord.StripeSubscriptionID != stripeSubscriptionID {
+			return ErrWebhookInvalid
+		}
+
+		_, err = s.repo.MarkCheckoutSessionComplete(
 			ctx,
 			session.ID,
 			stripeCustomerID,
@@ -234,10 +340,6 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return err
 		}
 
-		if !firstCompletion {
-			return nil
-		}
-
 		stripeSubscription, err := s.subscriptionRetriever.Get(
 			stripeSubscriptionID,
 		)
@@ -245,14 +347,34 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return err
 		}
 
+		// Verify that Stripe returned the exact subscription
+		// associated with this checkout and customer.
+		if stripeSubscription == nil ||
+			stripeSubscription.ID != stripeSubscriptionID ||
+			stripeSubscription.Customer == nil ||
+			stripeSubscription.Customer.ID != stripeCustomerID {
+			return ErrWebhookInvalid
+		}
+
+		// A delayed checkout webhook must not reactivate
+		// a subscription that Stripe has already cancelled.
+		//
+		// Only currently active or trialing subscriptions
+		// are eligible for checkout activation.
+		if stripeSubscription.Status != stripe.SubscriptionStatusActive &&
+			stripeSubscription.Status != stripe.SubscriptionStatusTrialing {
+			return nil
+		}
+
 		periodStart, periodEnd, err := subscriptionPeriod(
 			stripeSubscription,
 		)
+
 		if err != nil {
 			return err
 		}
 
-		return s.repo.ActivateUserSubscription(
+		return s.repo.ReplaceUserSubscriptionFromCheckout(
 			ctx,
 			userID,
 			planID,
@@ -269,13 +391,37 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 		}
 
 		if subscription.Customer == nil ||
-			strings.TrimSpace(subscription.Customer.ID) == "" {
+			strings.TrimSpace(subscription.Customer.ID) == "" ||
+			strings.TrimSpace(subscription.ID) == "" {
 			return nil
 		}
 
-		return s.repo.UpdateUserSubscriptionStatusByCustomer(
+		// Reconcile against Stripe's current subscription state.
+		// A delayed deletion event must not overwrite a newer state.
+		currentSubscription, err := s.subscriptionRetriever.Get(
+			subscription.ID,
+		)
+		if err != nil {
+			return err
+		}
+
+		if currentSubscription == nil ||
+			currentSubscription.ID != subscription.ID ||
+			currentSubscription.Customer == nil ||
+			currentSubscription.Customer.ID != subscription.Customer.ID {
+			return ErrWebhookInvalid
+		}
+
+		// Stripe uses "canceled", not "cancelled".
+		// Keep Jobira's existing internal status spelling.
+		if currentSubscription.Status != stripe.SubscriptionStatusCanceled {
+			return nil
+		}
+
+		return s.repo.UpdateUserSubscriptionStatusByStripeIDs(
 			ctx,
 			subscription.Customer.ID,
+			subscription.ID,
 			"cancelled",
 		)
 
@@ -287,14 +433,66 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 		}
 
 		if subscription.Customer == nil ||
-			strings.TrimSpace(subscription.Customer.ID) == "" {
+			strings.TrimSpace(subscription.Customer.ID) == "" ||
+			strings.TrimSpace(subscription.ID) == "" {
 			return nil
 		}
 
-		return s.repo.UpdateUserSubscriptionStatusByCustomer(
+		// Subscription events can arrive out of order.
+		// Reconcile against Stripe's current state.
+		currentSubscription, err := s.subscriptionRetriever.Get(
+			subscription.ID,
+		)
+		if err != nil {
+			return err
+		}
+
+		if currentSubscription == nil ||
+			currentSubscription.ID != subscription.ID ||
+			currentSubscription.Customer == nil ||
+			currentSubscription.Customer.ID != subscription.Customer.ID {
+			return ErrWebhookInvalid
+		}
+
+		var cancelAt *time.Time
+
+		if currentSubscription.CancelAt > 0 {
+			t := time.Unix(currentSubscription.CancelAt, 0).UTC()
+			cancelAt = &t
+		}
+
+		// Reconcile the Jobira plan with Stripe's current subscription price.
+		if currentSubscription.Items == nil ||
+			len(currentSubscription.Items.Data) != 1 {
+			return ErrWebhookInvalid
+		}
+
+		item := currentSubscription.Items.Data[0]
+
+		if item == nil || item.Price == nil ||
+			strings.TrimSpace(item.Price.ID) == "" {
+			return ErrWebhookInvalid
+		}
+
+		plan, err := s.repo.GetPlanByStripePriceID(
+			ctx,
+			item.Price.ID,
+		)
+		if err != nil {
+			return err
+		}
+
+		if plan == nil {
+			return ErrWebhookInvalid
+		}
+
+		return s.repo.ReconcileUserSubscriptionByStripeIDs(
 			ctx,
 			subscription.Customer.ID,
-			string(subscription.Status),
+			subscription.ID,
+			string(currentSubscription.Status),
+			cancelAt,
+			plan.ID,
 		)
 
 	case "invoice.paid":
@@ -329,6 +527,23 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return err
 		}
 
+		// Verify that Stripe returned the subscription referenced
+		// by this invoice and that it belongs to the same customer.
+		if stripeSubscription == nil ||
+			stripeSubscription.ID != stripeSubscriptionID ||
+			stripeSubscription.Customer == nil ||
+			stripeSubscription.Customer.ID != invoice.Customer.ID {
+			return ErrWebhookInvalid
+		}
+
+		// A previously paid invoice must not reactivate a
+		// subscription that Stripe has since cancelled or
+		// moved into another non-active state.
+		if stripeSubscription.Status != stripe.SubscriptionStatusActive &&
+			stripeSubscription.Status != stripe.SubscriptionStatusTrialing {
+			return nil
+		}
+
 		periodStart, periodEnd, err :=
 			subscriptionPeriod(
 				stripeSubscription,
@@ -337,13 +552,54 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return err
 		}
 
-		return s.repo.UpdateUserSubscriptionRenewalByCustomer(
+		err = s.repo.UpdateUserSubscriptionRenewalByStripeIDs(
 			ctx,
 			invoice.Customer.ID,
 			stripeSubscriptionID,
 			periodStart,
 			periodEnd,
 		)
+
+		if errors.Is(err, ErrStaleSubscriptionPeriod) {
+			return nil
+		}
+
+		if !errors.Is(err, ErrSubscriptionNotFound) {
+			return err
+		}
+
+		checkoutSession, err := s.repo.GetCheckoutSessionByCustomerID(
+			ctx,
+			invoice.Customer.ID,
+		)
+		if err != nil {
+			return err
+		}
+
+		if checkoutSession == nil ||
+			checkoutSession.StripeCustomerID != invoice.Customer.ID {
+			return ErrWebhookInvalid
+		}
+
+		if checkoutSession.StripeSubscriptionID != "" &&
+			checkoutSession.StripeSubscriptionID != stripeSubscriptionID {
+			return ErrWebhookInvalid
+		}
+
+		err = s.repo.ActivateUserSubscription(
+			ctx,
+			checkoutSession.UserID,
+			checkoutSession.PlanID,
+			stripeSubscriptionID,
+			periodStart,
+			periodEnd,
+		)
+
+		if errors.Is(err, ErrSubscriptionNotFound) {
+			return nil
+		}
+
+		return err
 
 	case "invoice.payment_failed":
 		var invoice stripe.Invoice
@@ -357,10 +613,46 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return nil
 		}
 
-		return s.repo.UpdateUserSubscriptionStatusByCustomer(
+		if invoice.Parent == nil ||
+			invoice.Parent.SubscriptionDetails == nil ||
+			invoice.Parent.SubscriptionDetails.Subscription == nil {
+			return nil
+		}
+
+		stripeSubscriptionID :=
+			invoice.Parent.SubscriptionDetails.Subscription.ID
+
+		if strings.TrimSpace(stripeSubscriptionID) == "" {
+			return nil
+		}
+
+		// Retrieve Stripe's current subscription state rather
+		// than trusting a potentially delayed invoice event.
+		currentSubscription, err := s.subscriptionRetriever.Get(
+			stripeSubscriptionID,
+		)
+		if err != nil {
+			return err
+		}
+
+		if currentSubscription == nil ||
+			currentSubscription.ID != stripeSubscriptionID ||
+			currentSubscription.Customer == nil ||
+			currentSubscription.Customer.ID != invoice.Customer.ID {
+			return ErrWebhookInvalid
+		}
+
+		// A failed invoice must not downgrade a subscription
+		// that Stripe now considers active.
+		if currentSubscription.Status != stripe.SubscriptionStatusPastDue {
+			return nil
+		}
+
+		return s.repo.UpdateUserSubscriptionStatusByStripeIDs(
 			ctx,
 			invoice.Customer.ID,
-			"past_due",
+			stripeSubscriptionID,
+			string(currentSubscription.Status),
 		)
 
 	case "checkout.session.expired":

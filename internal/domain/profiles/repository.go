@@ -14,4 +14,5 @@ type Repository interface {
 	GetCompletedJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error)
 	GetCancelledJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error)
 	GetFullHistory(ctx context.Context, userID uint) ([]JobHistoryItem, error)
+	UpdateAvailabilityStatus(ctx context.Context, userID uint, status string) error
 }

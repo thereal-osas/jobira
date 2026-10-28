@@ -519,6 +519,7 @@ func TestIsAllowedStatus(t *testing.T) {
 		"rejected",
 		"completed",
 		"cancelled",
+		"withdrawn",
 	}
 
 	for _, status := range validStatuses {

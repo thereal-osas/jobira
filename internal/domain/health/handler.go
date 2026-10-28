@@ -6,7 +6,7 @@ import (
 	"github.com/rodrigueghenda/jobira/internal/transport/http/response"
 )
 
-type Handler struct {}
+type Handler struct{}
 
 type HealthResponse struct {
 	Status string `json:"status"`

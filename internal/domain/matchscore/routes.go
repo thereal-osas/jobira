@@ -17,6 +17,11 @@ func RegisterRoutes(
 			r.Use(authMiddleware)
 
 			r.Get(
+				"/jobs/mine",
+				handler.GetMyJobMatches,
+			)
+
+			r.Get(
 				"/jobs/{jobID}",
 				handler.GetJobMatches,
 			)

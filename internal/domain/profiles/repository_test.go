@@ -44,6 +44,8 @@ func profileColumns() []string {
 		"city",
 		"region",
 		"postcode_area",
+		"latitude",
+		"longitude",
 		"availability_status",
 		"travel_radius_miles",
 		"jobs_completed",
@@ -82,6 +84,9 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 	repository, mock, cleanup := newProfilesRepositoryTest(t)
 	defer cleanup()
 
+	latitude := 51.5074
+	longitude := -0.1278
+
 	profile := &CleanerProfile{
 		UserID:             10,
 		Bio:                "Cleaner",
@@ -89,6 +94,8 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		City:               "London",
 		Region:             "East London",
 		PostcodeArea:       "E14",
+		Latitude:           &latitude,
+		Longitude:          &longitude,
 		AvailabilityStatus: "available_immediately",
 		TravelRadiusMiles:  10,
 		Location:           "Canary Wharf",
@@ -107,6 +114,8 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			profile.City,
 			profile.Region,
 			profile.PostcodeArea,
+			profile.Latitude,
+			profile.Longitude,
 			profile.AvailabilityStatus,
 			profile.TravelRadiusMiles,
 			profile.Location,
@@ -181,6 +190,8 @@ func TestSQLRepository_Create_Duplicate(t *testing.T) {
 			profile.City,
 			profile.Region,
 			profile.PostcodeArea,
+			profile.Latitude,
+			profile.Longitude,
 			profile.AvailabilityStatus,
 			profile.TravelRadiusMiles,
 			profile.Location,
@@ -229,6 +240,8 @@ func TestSQLRepository_Create_DatabaseError(t *testing.T) {
 			profile.City,
 			profile.Region,
 			profile.PostcodeArea,
+			profile.Latitude,
+			profile.Longitude,
 			profile.AvailabilityStatus,
 			profile.TravelRadiusMiles,
 			profile.Location,
@@ -276,6 +289,8 @@ func TestSQLRepository_GetByUserID_Success(t *testing.T) {
 					"London",
 					"East London",
 					"E14",
+					51.5074,
+					-0.1278,
 					"available_immediately",
 					15,
 					12,
@@ -372,6 +387,9 @@ func TestSQLRepository_Update_Success(t *testing.T) {
 	repository, mock, cleanup := newProfilesRepositoryTest(t)
 	defer cleanup()
 
+	latitude := 51.5054
+	longitude := -0.0235
+
 	profile := &CleanerProfile{
 		UserID:             10,
 		Bio:                "Updated",
@@ -380,6 +398,8 @@ func TestSQLRepository_Update_Success(t *testing.T) {
 		City:               "London",
 		Region:             "East",
 		PostcodeArea:       "E14",
+		Latitude:           &latitude,
+		Longitude:          &longitude,
 		AvailabilityStatus: "weekends_only",
 		TravelRadiusMiles:  20,
 		YearsExperience:    7,
@@ -390,7 +410,7 @@ func TestSQLRepository_Update_Success(t *testing.T) {
 	}
 
 	mock.ExpectExec(
-		`(?s)UPDATE cleaner_profiles.*SET.*bio = \$1.*WHERE user_id = \$15`,
+		`(?s)UPDATE cleaner_profiles.*SET.*bio = \$1.*WHERE user_id = \$17`,
 	).
 		WithArgs(
 			profile.Bio,
@@ -399,6 +419,8 @@ func TestSQLRepository_Update_Success(t *testing.T) {
 			profile.City,
 			profile.Region,
 			profile.PostcodeArea,
+			profile.Latitude,
+			profile.Longitude,
 			profile.AvailabilityStatus,
 			profile.TravelRadiusMiles,
 			profile.YearsExperience,
@@ -431,7 +453,7 @@ func TestSQLRepository_Update_NotFound(t *testing.T) {
 	}
 
 	mock.ExpectExec(
-		`(?s)UPDATE cleaner_profiles.*WHERE user_id = \$15`,
+		`(?s)UPDATE cleaner_profiles.*WHERE user_id = \$17`,
 	).
 		WithArgs(
 			profile.Bio,
@@ -440,6 +462,8 @@ func TestSQLRepository_Update_NotFound(t *testing.T) {
 			profile.City,
 			profile.Region,
 			profile.PostcodeArea,
+			profile.Latitude,
+			profile.Longitude,
 			profile.AvailabilityStatus,
 			profile.TravelRadiusMiles,
 			profile.YearsExperience,
@@ -478,7 +502,7 @@ func TestSQLRepository_Update_DatabaseError(t *testing.T) {
 	}
 
 	mock.ExpectExec(
-		`(?s)UPDATE cleaner_profiles.*WHERE user_id = \$15`,
+		`(?s)UPDATE cleaner_profiles.*WHERE user_id = \$17`,
 	).
 		WithArgs(
 			profile.Bio,
@@ -487,6 +511,8 @@ func TestSQLRepository_Update_DatabaseError(t *testing.T) {
 			profile.City,
 			profile.Region,
 			profile.PostcodeArea,
+			profile.Latitude,
+			profile.Longitude,
 			profile.AvailabilityStatus,
 			profile.TravelRadiusMiles,
 			profile.YearsExperience,
@@ -624,6 +650,8 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 					"London",
 					"East",
 					"E14",
+					51.5074,
+					-0.1278,
 					"weekends_only",
 					10,
 					20,
@@ -793,6 +821,8 @@ func TestSQLRepository_RecalculateReputation_Success(
 					"London",
 					"East",
 					"E14",
+					51.5074,
+					-0.1278,
 					"available_immediately",
 					10,
 					20,
@@ -877,8 +907,9 @@ func TestSQLRepository_GetCompletedJobs_Success(t *testing.T) {
 	now := time.Now()
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*FROM applications a.*a\.status = 'completed'.*ORDER BY`,
+		`(?s)SELECT DISTINCT ON \(a\.id\).*FROM applications a.*INNER JOIN bookings b ON b\.application_id = a\.id.*b\.status IN \('completed', 'closed'\).*ORDER BY`,
 	).
+		WithArgs(uint(10)).
 		WithArgs(uint(10)).
 		WillReturnRows(
 			sqlmock.NewRows(historyColumns()).
@@ -915,7 +946,7 @@ func TestSQLRepository_GetCancelledJobs_Success(t *testing.T) {
 	now := time.Now()
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*FROM applications a.*a\.status = 'cancelled'.*ORDER BY`,
+		`(?s)SELECT DISTINCT ON \(a\.id\).*FROM applications a.*INNER JOIN bookings b ON b\.application_id = a\.id.*b\.status = 'cancelled'.*ORDER BY`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
@@ -1011,7 +1042,7 @@ func TestSQLRepository_GetCompletedJobs_RowsError(t *testing.T) {
 		RowError(0, rowsErr)
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*FROM applications a.*a\.status = 'completed'.*ORDER BY`,
+		`(?s)SELECT DISTINCT ON \(a\.id\).*FROM applications a.*INNER JOIN bookings b ON b\.application_id = a\.id.*b\.status IN \('completed', 'closed'\).*ORDER BY`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(rows)

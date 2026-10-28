@@ -21,6 +21,8 @@ func RegisterRoutes(
 
 			r.Post("/", handler.Create)
 			r.Get("/mine", handler.ListMine)
+			r.Post("/{id}/duplicate", handler.Duplicate)
+			r.Patch("/{id}/status", handler.ChangeStatus)
 			r.Put("/{id}", handler.Update)
 			r.Delete("/{id}", handler.Delete)
 		})

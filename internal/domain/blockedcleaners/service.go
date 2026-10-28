@@ -34,9 +34,9 @@ func (s *Service) Block(ctx context.Context, clientID uint, cleanerID uint, req 
 	}
 
 	block := &BlockedCleaner{
-		ClientID: clientID,
+		ClientID:  clientID,
 		CleanerID: cleanerID,
-		Reason: req.Reason,
+		Reason:    req.Reason,
 	}
 
 	if err := s.repo.Create(ctx, block); err != nil {

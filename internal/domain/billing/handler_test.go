@@ -46,6 +46,8 @@ func newBillingTestRouter(
 	service := NewService(
 		repo,
 		cfg,
+		nil,
+		nil,
 	)
 
 	handler := NewHandler(service)
@@ -68,6 +70,8 @@ func TestHandler_NewHandler(t *testing.T) {
 	service := NewService(
 		&MockRepository{},
 		StripeConfig{},
+		nil,
+		nil,
 	)
 
 	handler := NewHandler(service)
@@ -90,6 +94,8 @@ func TestHandler_CreateCheckoutSession_Unauthorized(
 		NewService(
 			&MockRepository{},
 			StripeConfig{},
+			nil,
+			nil,
 		),
 	)
 
@@ -310,6 +316,8 @@ func TestHandler_CreateBillingPortalSession_Unauthorized(
 		NewService(
 			&MockRepository{},
 			StripeConfig{},
+			nil,
+			nil,
 		),
 	)
 
@@ -594,6 +602,8 @@ func TestHandler_ValidatePromoCode_Unauthorized(
 		NewService(
 			&MockRepository{},
 			StripeConfig{},
+			nil,
+			nil,
 		),
 	)
 

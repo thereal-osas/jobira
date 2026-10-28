@@ -15,6 +15,7 @@ type MockRepository struct {
 	createErr                   error
 	getByUserIDErr              error
 	updateErr                   error
+	updateAvailabilityStatusErr error
 	updateVerificationStatusErr error
 	searchErr                   error
 	incrementCompletedErr       error
@@ -26,6 +27,9 @@ type MockRepository struct {
 
 	createdProfile *CleanerProfile
 	updatedProfile *CleanerProfile
+
+	lastAvailabilityUserID uint
+	lastAvailabilityStatus string
 
 	lastVerificationUserID   uint
 	lastVerificationStatus   string
@@ -70,6 +74,25 @@ func (m *MockRepository) Update(
 
 	if m.updateErr != nil {
 		return m.updateErr
+	}
+
+	return nil
+}
+
+func (m *MockRepository) UpdateAvailabilityStatus(
+	ctx context.Context,
+	userID uint,
+	status string,
+) error {
+	m.lastAvailabilityUserID = userID
+	m.lastAvailabilityStatus = status
+
+	if m.updateAvailabilityStatusErr != nil {
+		return m.updateAvailabilityStatusErr
+	}
+
+	if m.profile != nil {
+		m.profile.AvailabilityStatus = status
 	}
 
 	return nil
@@ -1230,9 +1253,9 @@ func TestCalculateProfileStrength_EmptyProfile(t *testing.T) {
 		)
 	}
 
-	if result.TotalItems != 9 {
+	if result.TotalItems != 8 {
 		t.Fatalf(
-			"expected 9 total items, got %d",
+			"expected 8 total items, got %d",
 			result.TotalItems,
 		)
 	}
@@ -1278,9 +1301,9 @@ func TestCalculateProfileStrength_PartialProfile(t *testing.T) {
 		)
 	}
 
-	if result.TotalItems != 9 {
+	if result.TotalItems != 8 {
 		t.Fatalf(
-			"expected 9 total items, got %d",
+			"expected 8 total items, got %d",
 			result.TotalItems,
 		)
 	}
@@ -1307,8 +1330,6 @@ func TestCalculateProfileStrength_CompleteProfile(t *testing.T) {
 		HourlyRate:         25,
 		YearsExperience:    5,
 		TravelRadiusMiles:  20,
-		IsVerified:         true,
-		VerificationStatus: "verified",
 	}
 
 	result := calculateProfilesStrength(
@@ -1323,16 +1344,16 @@ func TestCalculateProfileStrength_CompleteProfile(t *testing.T) {
 		)
 	}
 
-	if result.CompletedItems != 9 {
+	if result.CompletedItems != 8 {
 		t.Fatalf(
-			"expected 9 completed items, got %d",
+			"expected 8 completed items, got %d",
 			result.CompletedItems,
 		)
 	}
 
-	if result.TotalItems != 9 {
+	if result.TotalItems != 8 {
 		t.Fatalf(
-			"expected 9 total items, got %d",
+			"expected 8 total items, got %d",
 			result.TotalItems,
 		)
 	}
@@ -1349,36 +1370,76 @@ func TestCalculateProfileStrength_CompleteProfile(t *testing.T) {
 	}
 }
 
-func TestCalculateProfileStrength_VerificationRequiresVerifiedState(
-	t *testing.T,
-) {
-	profile := &CleanerProfile{
-		IsVerified:         true,
-		VerificationStatus: "pending",
+func TestCalculateProfileStrength_VerificationDoesNotAffectCompleteness(t *testing.T) {
+	tests := []struct {
+		name               string
+		isVerified         bool
+		verificationStatus string
+	}{
+		{
+			name:               "not verified",
+			isVerified:         false,
+			verificationStatus: "",
+		},
+		{
+			name:               "verification pending",
+			isVerified:         false,
+			verificationStatus: "pending",
+		},
+		{
+			name:               "verified",
+			isVerified:         true,
+			verificationStatus: "verified",
+		},
 	}
 
-	result := calculateProfilesStrength(
-		profile,
-		0,
-	)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			profile := &CleanerProfile{
+				Bio:                "Experienced cleaner",
+				Location:           "East London",
+				ServicesOffered:    "Domestic cleaning",
+				AvailabilityStatus: "available_immediately",
+				HourlyRate:         25,
+				YearsExperience:    5,
+				TravelRadiusMiles:  20,
+				IsVerified:         tt.isVerified,
+				VerificationStatus: tt.verificationStatus,
+			}
 
-	var verificationItem *ProfileStrengthItem
+			result := calculateProfilesStrength(
+				profile,
+				3,
+			)
 
-	for i := range result.Items {
-		if result.Items[i].Code == "verification" {
-			verificationItem = &result.Items[i]
-			break
-		}
-	}
+			if result.Percentage != 100 {
+				t.Fatalf(
+					"expected percentage 100, got %d",
+					result.Percentage,
+				)
+			}
 
-	if verificationItem == nil {
-		t.Fatal("expected verification item")
-	}
+			if !result.IsComplete {
+				t.Fatal(
+					"expected verification status not to affect profile completeness",
+				)
+			}
 
-	if verificationItem.Completed {
-		t.Fatal(
-			"expected pending verification to be incomplete",
-		)
+			if result.CompletedItems != 8 {
+				t.Fatalf(
+					"expected 8 completed items, got %d",
+					result.CompletedItems,
+				)
+			}
+
+			for _, item := range result.Items {
+				if item.Code == "verification" {
+					t.Fatal(
+						"expected verification not to be a profile strength item",
+					)
+				}
+			}
+		})
 	}
 }
 
@@ -1415,8 +1476,10 @@ func TestGetMyProfileStrength_Success(t *testing.T) {
 			HourlyRate:         25,
 			YearsExperience:    5,
 			TravelRadiusMiles:  20,
-			IsVerified:         true,
-			VerificationStatus: "verified",
+
+			// Deliberately unverified.
+			IsVerified:         false,
+			VerificationStatus: "pending",
 		},
 	}
 
@@ -1447,6 +1510,20 @@ func TestGetMyProfileStrength_Success(t *testing.T) {
 		t.Fatalf(
 			"expected percentage 100, got %d",
 			result.Percentage,
+		)
+	}
+
+	if result.CompletedItems != 8 {
+		t.Fatalf(
+			"expected 8 completed items, got %d",
+			result.CompletedItems,
+		)
+	}
+
+	if result.TotalItems != 8 {
+		t.Fatalf(
+			"expected 8 total items, got %d",
+			result.TotalItems,
 		)
 	}
 
@@ -1494,8 +1571,6 @@ func TestCalculateProfileStrength_PortfolioRequirement(t *testing.T) {
 		HourlyRate:         20,
 		YearsExperience:    3,
 		TravelRadiusMiles:  10,
-		IsVerified:         true,
-		VerificationStatus: "verified",
 	}
 
 	tests := []struct {
@@ -1507,19 +1582,19 @@ func TestCalculateProfileStrength_PortfolioRequirement(t *testing.T) {
 		{
 			name:             "zero photos",
 			portfolioPhotos:  0,
-			expectedPercent:  90,
+			expectedPercent:  80,
 			expectedComplete: false,
 		},
 		{
 			name:             "one photo",
 			portfolioPhotos:  1,
-			expectedPercent:  90,
+			expectedPercent:  80,
 			expectedComplete: false,
 		},
 		{
 			name:             "two photos",
 			portfolioPhotos:  2,
-			expectedPercent:  90,
+			expectedPercent:  80,
 			expectedComplete: false,
 		},
 		{
@@ -1572,6 +1647,13 @@ func TestCalculateProfileStrength_PortfolioRequirement(t *testing.T) {
 				t.Fatal("expected portfolio item")
 			}
 
+			if portfolioItem.Points != 20 {
+				t.Fatalf(
+					"expected portfolio to be worth 20 points, got %d",
+					portfolioItem.Points,
+				)
+			}
+
 			expectedPortfolioComplete :=
 				tt.portfolioPhotos >= 3
 
@@ -1585,7 +1667,6 @@ func TestCalculateProfileStrength_PortfolioRequirement(t *testing.T) {
 		})
 	}
 }
-
 
 func TestGetNewOnJobiraStatus_NewCleaner(t *testing.T) {
 	repo := &MockRepository{
@@ -1932,3 +2013,244 @@ func TestCalculateNewOnJobiraStatus_ZeroCreatedAt(
 	}
 }
 
+func TestServiceUpdateAvailabilityStatusSuccess(t *testing.T) {
+	repo := &MockRepository{
+		profile: &CleanerProfile{
+			ID:                 1,
+			UserID:             7,
+			AvailabilityStatus: "weekends_only",
+		},
+	}
+
+	service := NewService(repo)
+
+	profile, err := service.UpdateAvailabilityStatus(
+		context.Background(),
+		7,
+		"weekends_only",
+	)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if repo.lastAvailabilityUserID != 7 {
+		t.Fatalf(
+			"expected user id 7, got %d",
+			repo.lastAvailabilityUserID,
+		)
+	}
+
+	if repo.lastAvailabilityStatus != "weekends_only" {
+		t.Fatalf(
+			"expected weekends_only, got %q",
+			repo.lastAvailabilityStatus,
+		)
+	}
+
+	if profile == nil {
+		t.Fatal("expected profile")
+	}
+
+	if profile.AvailabilityStatus != "weekends_only" {
+		t.Fatalf(
+			"expected returned status weekends_only, got %q",
+			profile.AvailabilityStatus,
+		)
+	}
+}
+
+func TestServiceUpdateAvailabilityStatusTrimsStatus(t *testing.T) {
+	repo := &MockRepository{
+		profile: &CleanerProfile{
+			ID:                 1,
+			UserID:             7,
+			AvailabilityStatus: "available_immediately",
+		},
+	}
+
+	service := NewService(repo)
+
+	_, err := service.UpdateAvailabilityStatus(
+		context.Background(),
+		7,
+		"  available_immediately  ",
+	)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if repo.lastAvailabilityStatus != "available_immediately" {
+		t.Fatalf(
+			"expected trimmed status available_immediately, got %q",
+			repo.lastAvailabilityStatus,
+		)
+	}
+}
+
+func TestServiceUpdateAvailabilityStatusInvalidUserID(t *testing.T) {
+	repo := &MockRepository{}
+	service := NewService(repo)
+
+	_, err := service.UpdateAvailabilityStatus(
+		context.Background(),
+		0,
+		"weekends_only",
+	)
+
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf(
+			"expected ErrInvalidInput, got %v",
+			err,
+		)
+	}
+
+	if repo.lastAvailabilityUserID != 0 {
+		t.Fatal("repository should not be called")
+	}
+}
+
+func TestServiceUpdateAvailabilityStatusInvalidStatus(t *testing.T) {
+	repo := &MockRepository{}
+	service := NewService(repo)
+
+	_, err := service.UpdateAvailabilityStatus(
+		context.Background(),
+		7,
+		"busy",
+	)
+
+	if !errors.Is(err, ErrInvalidAvailabilityStatus) {
+		t.Fatalf(
+			"expected ErrInvalidAvailabilityStatus, got %v",
+			err,
+		)
+	}
+
+	if repo.lastAvailabilityUserID != 0 {
+		t.Fatal("repository should not be called")
+	}
+}
+
+func TestServiceUpdateAvailabilityStatusEmptyStatus(t *testing.T) {
+	repo := &MockRepository{}
+	service := NewService(repo)
+
+	_, err := service.UpdateAvailabilityStatus(
+		context.Background(),
+		7,
+		"   ",
+	)
+
+	if !errors.Is(err, ErrInvalidAvailabilityStatus) {
+		t.Fatalf(
+			"expected ErrInvalidAvailabilityStatus, got %v",
+			err,
+		)
+	}
+
+	if repo.lastAvailabilityUserID != 0 {
+		t.Fatal("repository should not be called")
+	}
+}
+
+func TestServiceUpdateAvailabilityStatusRepositoryError(t *testing.T) {
+	expectedErr := errors.New("update availability failed")
+
+	repo := &MockRepository{
+		updateAvailabilityStatusErr: expectedErr,
+	}
+
+	service := NewService(repo)
+
+	profile, err := service.UpdateAvailabilityStatus(
+		context.Background(),
+		7,
+		"not_available",
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf(
+			"expected repository error, got %v",
+			err,
+		)
+	}
+
+	if profile != nil {
+		t.Fatal("expected nil profile")
+	}
+
+	if repo.lastAvailabilityUserID != 7 {
+		t.Fatalf(
+			"expected user id 7, got %d",
+			repo.lastAvailabilityUserID,
+		)
+	}
+
+	if repo.lastAvailabilityStatus != "not_available" {
+		t.Fatalf(
+			"expected not_available, got %q",
+			repo.lastAvailabilityStatus,
+		)
+	}
+}
+
+func TestServiceUpdateAvailabilityStatusProfileNotFound(t *testing.T) {
+	repo := &MockRepository{
+		updateAvailabilityStatusErr: ErrProfileNotFound,
+	}
+
+	service := NewService(repo)
+
+	profile, err := service.UpdateAvailabilityStatus(
+		context.Background(),
+		999,
+		"full_time",
+	)
+
+	if !errors.Is(err, ErrProfileNotFound) {
+		t.Fatalf(
+			"expected ErrProfileNotFound, got %v",
+			err,
+		)
+	}
+
+	if profile != nil {
+		t.Fatal("expected nil profile")
+	}
+}
+
+func TestServiceUpdateAvailabilityStatusGetProfileError(t *testing.T) {
+	expectedErr := errors.New("get profile failed")
+
+	repo := &MockRepository{
+		getByUserIDErr: expectedErr,
+	}
+
+	service := NewService(repo)
+
+	profile, err := service.UpdateAvailabilityStatus(
+		context.Background(),
+		7,
+		"evening_only",
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf(
+			"expected get profile error, got %v",
+			err,
+		)
+	}
+
+	if profile != nil {
+		t.Fatal("expected nil profile")
+	}
+
+	if repo.lastAvailabilityStatus != "evening_only" {
+		t.Fatalf(
+			"expected repository update before reload, got %q",
+			repo.lastAvailabilityStatus,
+		)
+	}
+}

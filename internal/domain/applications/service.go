@@ -64,6 +64,15 @@ func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req Cre
 		return nil, ErrCannotApplyToOwnJob
 	}
 
+	jobStatus, err := s.repo.GetJobStatus(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.ToLower(strings.TrimSpace(jobStatus)) != "open" {
+		return nil, ErrJobNotOpen
+	}
+
 	if s.subscriptionaccess != nil {
 		if err := s.subscriptionaccess.EnsureCanApply(ctx, cleanerID); err != nil {
 			return nil, err
@@ -144,13 +153,38 @@ func (s *Service) GetByID(ctx context.Context, id uint, userID uint, role string
 		return nil, err
 	}
 
-	clientID, err := s.repo.GetJobClientID(ctx, foundApplication.JobID)
+	clientID, err := s.repo.GetJobClientID(
+		ctx,
+		foundApplication.JobID,
+	)
 	if err != nil {
 		return nil, err
 	}
 
-	if role != "admin" && foundApplication.CleanerID != userID && clientID != userID {
+	if role != "admin" &&
+		foundApplication.CleanerID != userID &&
+		clientID != userID {
 		return nil, ErrForbidden
+	}
+
+	if role != "admin" &&
+		clientID == userID &&
+		foundApplication.ViewedAt == nil {
+
+		if err := s.repo.MarkViewed(
+			ctx,
+			id,
+		); err != nil {
+			return nil, err
+		}
+
+		foundApplication, err = s.repo.GetByID(
+			ctx,
+			id,
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return foundApplication, nil
@@ -180,6 +214,87 @@ func (s *Service) ListMine(ctx context.Context, cleanerID uint) ([]Application, 
 
 	return s.repo.ListByCleanerID(ctx, cleanerID)
 }
+
+func (s *Service) Withdraw(ctx context.Context, applicationID uint, cleanerID uint) (*Application, error) {
+	if applicationID == 0 || cleanerID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	foundApplication, err := s.repo.GetByID(ctx, applicationID)
+	if err != nil {
+		return nil, err
+	}
+
+	if foundApplication.CleanerID != cleanerID {
+		return nil, ErrForbidden
+	}
+
+	if !canWithdrawApplication(foundApplication.Status) {
+		return nil, ErrApplicationCannotBeWithdrawn
+	}
+
+	clientID, err := s.repo.GetJobClientID(ctx, foundApplication.JobID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.repo.UpdateStatus(
+		ctx,
+		applicationID,
+		"withdrawn",
+	); err != nil {
+		return nil, err
+	}
+
+	if s.timelineRecorder != nil {
+		if err := s.timelineRecorder.Record(
+			ctx,
+			applicationID,
+			"withdrawn",
+			cleanerID,
+			"Application withdrawn",
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	jobTitle, _ := s.repo.GetJobTitle(ctx, foundApplication.JobID)
+
+	if s.notificationsService != nil {
+		message := "A cleaner withdrew their application"
+
+		if jobTitle != "" {
+			message += " from your job: " + jobTitle
+		}
+
+		_, _ = s.notificationsService.Create(
+			ctx,
+			notificationsdomain.CreateNotificationsRequest{
+				UserID:  clientID,
+				Title:   "Application withdrawn",
+				Message: message,
+				Type:    "application_status",
+			},
+		)
+	}
+
+	updatedApplication, err := s.repo.GetByID(ctx, applicationID)
+	if err != nil {
+		return nil, err
+	}
+
+	return updatedApplication, nil
+}
+
+func canWithdrawApplication(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "pending", "shortlisted", "invited":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Service) UpdateStatus(
 	ctx context.Context,
 	applicationID uint,
@@ -200,6 +315,10 @@ func (s *Service) UpdateStatus(
 	foundApplication, err := s.repo.GetByID(ctx, applicationID)
 	if err != nil {
 		return nil, err
+	}
+
+	if !canTransitionApplicationStatus(foundApplication.Status, req.Status) {
+		return nil, ErrInvalidApplicationTransition
 	}
 
 	clientID, err := s.repo.GetJobClientID(ctx, foundApplication.JobID)
@@ -274,6 +393,43 @@ func (s *Service) UpdateStatus(
 	}
 
 	return updatedApplication, nil
+}
+
+func canTransitionApplicationStatus(currentStatus, newStatus string) bool {
+	currentStatus = strings.ToLower(strings.TrimSpace(currentStatus))
+	newStatus = strings.ToLower(strings.TrimSpace(newStatus))
+
+	if currentStatus == newStatus {
+		return true
+	}
+
+	switch currentStatus {
+	case "pending":
+		switch newStatus {
+		case "shortlisted", "invited", "accepted", "rejected":
+			return true
+		}
+
+	case "shortlisted":
+		switch newStatus {
+		case "pending", "invited", "accepted", "rejected":
+			return true
+		}
+
+	case "invited":
+		switch newStatus {
+		case "pending", "shortlisted", "accepted", "rejected":
+			return true
+		}
+
+	case "accepted":
+		return newStatus == "cancelled"
+
+	case "rejected", "completed", "cancelled", "withdrawn":
+		return false
+	}
+
+	return false
 }
 
 func isAllowedStatus(status string) bool {

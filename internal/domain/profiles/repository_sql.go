@@ -28,6 +28,8 @@ func (r *SQLRepository) Create(ctx context.Context, profile *CleanerProfile) err
 			city,
 			region,
 			postcode_area,
+			latitude,
+			longitude,
 			availability_status,
 			travel_radius_miles,
 			location,
@@ -39,8 +41,8 @@ func (r *SQLRepository) Create(ctx context.Context, profile *CleanerProfile) err
 			created_at,
 			updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-		RETURNING id	
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+		RETURNING id
 	`
 
 	now := time.Now()
@@ -59,6 +61,8 @@ func (r *SQLRepository) Create(ctx context.Context, profile *CleanerProfile) err
 		profile.City,
 		profile.Region,
 		profile.PostcodeArea,
+		profile.Latitude,
+		profile.Longitude,
 		profile.AvailabilityStatus,
 		profile.TravelRadiusMiles,
 		profile.Location,
@@ -84,7 +88,7 @@ func (r *SQLRepository) Create(ctx context.Context, profile *CleanerProfile) err
 
 func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*CleanerProfile, error) {
 	query := `
-		SELECT 
+		SELECT
 			id,
 			user_id,
 			bio,
@@ -92,7 +96,9 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*CleanerP
 			country,
 			city,
 			region,
-			postcode_area, 
+			postcode_area,
+			latitude,
+			longitude,
 			availability_status,
 			travel_radius_miles,
 			jobs_completed,
@@ -109,7 +115,7 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*CleanerP
 			updated_at
 		FROM cleaner_profiles
 		WHERE user_id = $1
-		LIMIT 1	
+		LIMIT 1
 	`
 
 	var profiles CleanerProfile
@@ -123,6 +129,8 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*CleanerP
 		&profiles.City,
 		&profiles.Region,
 		&profiles.PostcodeArea,
+		&profiles.Latitude,
+		&profiles.Longitude,
 		&profiles.AvailabilityStatus,
 		&profiles.TravelRadiusMiles,
 		&profiles.JobsCompleted,
@@ -151,25 +159,28 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*CleanerP
 }
 
 func (r *SQLRepository) Update(ctx context.Context, profile *CleanerProfile) error {
+
 	query := `
-		UPDATE cleaner_profiles
-		SET 
-			bio = $1,
-			location = $2,
-			country = $3,
-			city = $4,
-			region = $5,
-			postcode_area = $6,
-			availability_status = $7,
-			travel_radius_miles = $8, 
-			years_experience = $9,
-			hourly_rate = $10,
-			services_offered = $11,
-			reliability_score = $12,
-			badge = $13,
-			updated_at = $14
-		WHERE user_id = $15    	
-	`
+    UPDATE cleaner_profiles
+    SET
+        bio = $1,
+        location = $2,
+        country = $3,
+        city = $4,
+        region = $5,
+        postcode_area = $6,
+        latitude = $7,
+        longitude = $8,
+        availability_status = $9,
+        travel_radius_miles = $10,
+        years_experience = $11,
+        hourly_rate = $12,
+        services_offered = $13,
+        reliability_score = $14,
+        badge = $15,
+        updated_at = $16
+    WHERE user_id = $17
+`
 
 	result, err := r.db.ExecContext(
 		ctx,
@@ -180,6 +191,8 @@ func (r *SQLRepository) Update(ctx context.Context, profile *CleanerProfile) err
 		profile.City,
 		profile.Region,
 		profile.PostcodeArea,
+		profile.Latitude,
+		profile.Longitude,
 		profile.AvailabilityStatus,
 		profile.TravelRadiusMiles,
 		profile.YearsExperience,
@@ -210,11 +223,11 @@ func (r *SQLRepository) Update(ctx context.Context, profile *CleanerProfile) err
 func (r *SQLRepository) UpdateVerificationStatus(ctx context.Context, userID uint, status string, verified bool) error {
 	query := `
 		UPDATE cleaner_profiles
-		SET 
+		SET
 			verification_status = $1,
 			is_verified = $2,
 			updated_at = $3
-		WHERE user_id = $4 	
+		WHERE user_id = $4
 	`
 
 	result, err := r.db.ExecContext(
@@ -242,10 +255,42 @@ func (r *SQLRepository) UpdateVerificationStatus(ctx context.Context, userID uin
 	return nil
 }
 
+func (r *SQLRepository) UpdateAvailabilityStatus(ctx context.Context, userID uint, status string) error {
+	query := `
+		UPDATE cleaner_profiles
+		SET
+			availability_status = $1,
+			updated_at = $2
+		WHERE user_id = $3
+	`
+
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		status,
+		time.Now(),
+		userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrProfileNotFound
+	}
+
+	return nil
+}
+
 func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) ([]CleanerProfile, error) {
 	query := `
 		SELECT
-			id, 
+			id,
 			user_id,
 			bio,
 			location,
@@ -253,6 +298,8 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) (
 			city,
 			region,
 			postcode_area,
+			latitude,
+			longitude,
 			availability_status,
 			travel_radius_miles,
 			Jobs_Completed,
@@ -266,9 +313,9 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) (
 			is_verified,
 			verification_status,
 			created_at,
-			updated_at 
-		FROM cleaner_profiles 
-		WHERE 1=1	
+			updated_at
+		FROM cleaner_profiles
+		WHERE 1=1
 	`
 
 	args := []interface{}{}
@@ -369,6 +416,8 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) (
 			&profile.City,
 			&profile.Region,
 			&profile.PostcodeArea,
+			&profile.Latitude,
+			&profile.Longitude,
 			&profile.AvailabilityStatus,
 			&profile.TravelRadiusMiles,
 			&profile.JobsCompleted,
@@ -402,10 +451,10 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) (
 func (r *SQLRepository) IncrementJobsCompleted(ctx context.Context, userID uint) error {
 	query := `
 		UPDATE cleaner_profiles
-		SET 
+		SET
 			jobs_completed = jobs_completed + 1,
-			updated_at = $1 
-		WHERE user_id = $2	
+			updated_at = $1
+		WHERE user_id = $2
 	`
 
 	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
@@ -416,10 +465,10 @@ func (r *SQLRepository) IncrementJobsCompleted(ctx context.Context, userID uint)
 func (r *SQLRepository) IncrementJobsCancelled(ctx context.Context, userID uint) error {
 	query := `
 		UPDATE cleaner_profiles
-		SET 
-			jobs_cancelled = jobs_cancelled + 1, 
-			updated_at = $1 
-		WHERE user_id = $2 	
+		SET
+			jobs_cancelled = jobs_cancelled + 1,
+			updated_at = $1
+		WHERE user_id = $2
 	`
 
 	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
@@ -438,11 +487,11 @@ func (r *SQLRepository) RecalculateReputation(ctx context.Context, userID uint) 
 
 	query := `
 		UPDATE cleaner_profiles
-		SET 
-			reliability_score = $1, 
-			badge = $2, 
-			updated_at = $3 
-		WHERE user_id = $4 	
+		SET
+			reliability_score = $1,
+			badge = $2,
+			updated_at = $3
+		WHERE user_id = $4
 	`
 
 	_, err = r.db.ExecContext(
@@ -456,21 +505,22 @@ func (r *SQLRepository) RecalculateReputation(ctx context.Context, userID uint) 
 
 	return err
 }
-
 func (r *SQLRepository) GetCompletedJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
 	query := `
-		SELECT 
+		SELECT DISTINCT ON (a.id)
 			a.id,
 			a.job_id,
 			j.title,
-			a.status,
+			b.status,
 			j.location,
-			a.created_at
+			COALESCE(b.completed_at, b.closed_at, b.updated_at)
 		FROM applications a
-		INNER JOIN jobs j ON j.id = a.job_id 
-		WHERE a.cleaner_id = $1 
-		AND a.status = 'completed'
-		ORDER BY a.created_at DESC 	
+		INNER JOIN jobs j ON j.id = a.job_id
+		INNER JOIN bookings b ON b.application_id = a.id
+		WHERE a.cleaner_id = $1
+		AND b.cleaner_id = $1
+		AND b.status IN ('completed', 'closed')
+		ORDER BY a.id, COALESCE(b.completed_at, b.closed_at, b.updated_at) DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, userID)
@@ -493,7 +543,6 @@ func (r *SQLRepository) GetCompletedJobs(ctx context.Context, userID uint) ([]Jo
 			&item.Location,
 			&item.CreatedAt,
 		)
-
 		if err != nil {
 			return nil, err
 		}
@@ -510,25 +559,26 @@ func (r *SQLRepository) GetCompletedJobs(ctx context.Context, userID uint) ([]Jo
 
 func (r *SQLRepository) GetCancelledJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
 	query := `
-		SELECT 
+		SELECT DISTINCT ON (a.id)
 			a.id,
 			a.job_id,
 			j.title,
-			a.status,
+			b.status,
 			j.location,
-			a.created_at
-		FROM applications a 
-		INNER JOIN jobs j ON j.id = a.job_id 
-		WHERE a.cleaner_id = $1 
-		AND a.status = 'cancelled' 
-		ORDER BY a.created_at DESC 	
+			COALESCE(b.cancelled_at, b.updated_at)
+		FROM applications a
+		INNER JOIN jobs j ON j.id = a.job_id
+		INNER JOIN bookings b ON b.application_id = a.id
+		WHERE a.cleaner_id = $1
+		AND b.cleaner_id = $1
+		AND b.status = 'cancelled'
+		ORDER BY a.id, COALESCE(b.cancelled_at, b.updated_at) DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}
-
 	defer rows.Close()
 
 	var history []JobHistoryItem
@@ -536,16 +586,14 @@ func (r *SQLRepository) GetCancelledJobs(ctx context.Context, userID uint) ([]Jo
 	for rows.Next() {
 		var item JobHistoryItem
 
-		err := rows.Scan(
+		if err := rows.Scan(
 			&item.ApplicationID,
 			&item.JobID,
 			&item.JobTitle,
 			&item.Status,
 			&item.Location,
 			&item.CreatedAt,
-		)
-
-		if err != nil {
+		); err != nil {
 			return nil, err
 		}
 
@@ -561,24 +609,40 @@ func (r *SQLRepository) GetCancelledJobs(ctx context.Context, userID uint) ([]Jo
 
 func (r *SQLRepository) GetFullHistory(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
 	query := `
-		SELECT 
+		SELECT DISTINCT ON (a.id)
 			a.id,
 			a.job_id,
 			j.title,
-			a.status,
+			COALESCE(b.status, a.status),
 			j.location,
-			a.created_at 
-		FROM applications a 
-		INNER JOIN jobs j ON j.id = a.job_id 
-		WHERE a.cleaner_id = $1 
-		ORDER BY a.created_at DESC 	
+			COALESCE(
+				b.closed_at,
+				b.cancelled_at,
+				b.completed_at,
+				b.updated_at,
+				a.created_at
+			)
+		FROM applications a
+		INNER JOIN jobs j ON j.id = a.job_id
+		LEFT JOIN bookings b
+			ON b.application_id = a.id
+			AND b.cleaner_id = $1
+		WHERE a.cleaner_id = $1
+		ORDER BY
+			a.id,
+			COALESCE(
+				b.closed_at,
+				b.cancelled_at,
+				b.completed_at,
+				b.updated_at,
+				a.created_at
+			) DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}
-
 	defer rows.Close()
 
 	var history []JobHistoryItem
@@ -586,16 +650,14 @@ func (r *SQLRepository) GetFullHistory(ctx context.Context, userID uint) ([]JobH
 	for rows.Next() {
 		var item JobHistoryItem
 
-		err := rows.Scan(
+		if err := rows.Scan(
 			&item.ApplicationID,
 			&item.JobID,
 			&item.JobTitle,
 			&item.Status,
 			&item.Location,
 			&item.CreatedAt,
-		)
-
-		if err != nil {
+		); err != nil {
 			return nil, err
 		}
 

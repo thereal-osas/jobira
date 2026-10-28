@@ -23,14 +23,14 @@ func (r *SQLRepository) Create(ctx context.Context, block *BlockedCleaner) error
 			created_at
 		)
 			VALUES ($1, $2, $3, $4)
-			RETURNING id, created_at 
+			RETURNING id, created_at
 	`
 
 	now := time.Now()
 
 	return r.db.QueryRowContext(
 		ctx,
-		query, 
+		query,
 		block.ClientID,
 		block.CleanerID,
 		block.Reason,
@@ -43,8 +43,8 @@ func (r *SQLRepository) Create(ctx context.Context, block *BlockedCleaner) error
 func (r *SQLRepository) Delete(ctx context.Context, clientID uint, cleanerID uint) error {
 	query := `
 		DELETE FROM blocked_cleaners
-		WHERE client_id = $1 
-		AND cleaner_id = $2 
+		WHERE client_id = $1
+		AND cleaner_id = $2
 	`
 	result, err := r.db.ExecContext(ctx, query, clientID, cleanerID)
 	if err != nil {
@@ -59,22 +59,21 @@ func (r *SQLRepository) Delete(ctx context.Context, clientID uint, cleanerID uin
 	if rowsAffected == 0 {
 		return ErrBlockedNotFound
 	}
-	
+
 	return err
 }
 
-
 func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]BlockedCleaner, error) {
 	query := `
-		SELECT 
+		SELECT
 			id,
 			client_id,
 			cleaner_id,
 			reason,
-			created_at 
-		FROM blocked_cleaners 
-		WHERE client_id = $1 
-		ORDER BY created_at DESC 	
+			created_at
+		FROM blocked_cleaners
+		WHERE client_id = $1
+		ORDER BY created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, clientID)
@@ -113,10 +112,10 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Bl
 func (r *SQLRepository) Exists(ctx context.Context, clientID uint, cleanerID uint) (bool, error) {
 	query := `
 		SELECT EXISTS (
-			SELECT 1 
+			SELECT 1
 			FROM blocked_cleaners
-			WHERE client_id = $1  
-			AND cleaner_id = $2 
+			WHERE client_id = $1
+			AND cleaner_id = $2
 		)
 	`
 

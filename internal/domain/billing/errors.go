@@ -14,4 +14,5 @@ var (
 	ErrPromoCodeInvalid        = errors.New("promo code invalid")
 	ErrCheckoutSessionNotFound = errors.New("checkout session not found")
 	ErrSubscriptionNotFound    = errors.New("subscription not found")
+	ErrStaleSubscriptionPeriod = errors.New("stale subscription period")
 )

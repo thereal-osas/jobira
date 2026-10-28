@@ -16,21 +16,21 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 }
 
 func (r *SQLRepository) ListPlans(ctx context.Context) ([]AdminSubscriptionPlan, error) {
-	query := ` 
+	query := `
 	SELECT
-		id, 
-		name, 
+		id,
+		name,
 		role_type,
-		price_pence, 
-		billing_interval, 
-		application_limit, 
-		job_post_limit, 
+		price_pence,
+		billing_interval,
+		application_limit,
+		job_post_limit,
 		cleaner_seat_limit,
-		is_active, 
+		is_active,
 		created_at,
-		updated_at 
-	FROM subscription_plans 
-	ORDER BY id ASC 	
+		updated_at
+	FROM subscription_plans
+	ORDER BY id ASC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query)
@@ -74,19 +74,19 @@ func (r *SQLRepository) ListPlans(ctx context.Context) ([]AdminSubscriptionPlan,
 func (r *SQLRepository) CreatePlan(ctx context.Context, plan *AdminSubscriptionPlan) error {
 	query := `
 		INSERT INTO subscription_plans (
-			name, 
+			name,
 			role_type,
-			price_pence, 
-			billing_interval, 
-			application_limit, 
-			job_post_limit, 
+			price_pence,
+			billing_interval,
+			application_limit,
+			job_post_limit,
 			cleaner_seat_limit,
-			is_active, 
+			is_active,
 			created_at,
-			updated_at 
+			updated_at
 		)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $8)
-	RETURNING id, is_active, created_at, updated_at 
+	RETURNING id, is_active, created_at, updated_at
 	`
 	now := time.Now()
 
@@ -100,7 +100,7 @@ func (r *SQLRepository) CreatePlan(ctx context.Context, plan *AdminSubscriptionP
 		plan.ApplicationLimit,
 		plan.JobPostLimit,
 		plan.CleanerSeatLimit,
-		now, 
+		now,
 	).Scan(
 		&plan.ID,
 		&plan.IsActive,
@@ -109,24 +109,24 @@ func (r *SQLRepository) CreatePlan(ctx context.Context, plan *AdminSubscriptionP
 	)
 }
 
-func (r *SQLRepository)	UpdatePlan(ctx context.Context, plan *AdminSubscriptionPlan) error {
+func (r *SQLRepository) UpdatePlan(ctx context.Context, plan *AdminSubscriptionPlan) error {
 	query := `
 		UPDATE subscription_plans
-		SET 
-			name = $1, 
-			role_type = $2, 
-			price_pence = $3, 
-			billing_interval = $4, 
-			application_limit = $5, 
-			job_post_limit = $6, 
-			cleaner_seat_limit = $7, 
-			is_active = $8, 
+		SET
+			name = $1,
+			role_type = $2,
+			price_pence = $3,
+			billing_interval = $4,
+			application_limit = $5,
+			job_post_limit = $6,
+			cleaner_seat_limit = $7,
+			is_active = $8,
 			updated_at = $9
-		WHERE id = $10 	 
+		WHERE id = $10
 	`
 
 	result, err := r.db.ExecContext(
-		ctx, 
+		ctx,
 		query,
 		plan.Name,
 		plan.RoleType,
@@ -159,9 +159,9 @@ func (r *SQLRepository)	UpdatePlan(ctx context.Context, plan *AdminSubscriptionP
 func (r *SQLRepository) DisablePlan(ctx context.Context, planID uint) error {
 	query := `
 		UPDATE subscription_plans
-		SET is_active = false, 
-			updated_at = $1 
-		WHERE id = $2 	
+		SET is_active = false,
+			updated_at = $1
+		WHERE id = $2
 	`
 
 	result, err := r.db.ExecContext(ctx, query, time.Now(), planID)
@@ -181,26 +181,26 @@ func (r *SQLRepository) DisablePlan(ctx context.Context, planID uint) error {
 	return nil
 }
 
-func (r *SQLRepository)	ListUserSubscriptions(ctx context.Context) ([]AdminUserSubscription, error) {
+func (r *SQLRepository) ListUserSubscriptions(ctx context.Context) ([]AdminUserSubscription, error) {
 	query := `
 	SELECT
-		us.id, 
+		us.id,
 		us.user_id,
 		u.email,
-		u.full_name, 
-		us.plan_id, 
+		u.full_name,
+		us.plan_id,
 		sp.name,
 		us.status,
 		us.trial_started_at,
 		us.trial_ends_at,
-		us.current_period_start, 
+		us.current_period_start,
 		us.current_period_end,
 		us.created_at,
-		us.updated_at 
-	FROM user_subscriptions us 
-	INNER JOIN users u ON u.id = us.user_id 
-	LEFT JOIN subscription_plans sp ON sp.id = us.plan_id 
-	ORDER BY us.created_at DESC 	
+		us.updated_at
+	FROM user_subscriptions us
+	INNER JOIN users u ON u.id = us.user_id
+	LEFT JOIN subscription_plans sp ON sp.id = us.plan_id
+	ORDER BY us.created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query)
@@ -349,24 +349,24 @@ func (r *SQLRepository) GetUserSubscriptions(ctx context.Context, userID uint) (
 	return &sub, nil
 }
 
-func (r *SQLRepository)	CreateOrUpdateUserSubscription(ctx context.Context, userID uint, planID uint, status string) error {
+func (r *SQLRepository) CreateOrUpdateUserSubscription(ctx context.Context, userID uint, planID uint, status string) error {
 	now := time.Now()
 
 	query := `
 		INSERT INTO user_subscriptions (
 			user_id,
 			plan_id,
-			status, 
+			status,
 			trial_started_at,
-			created_at, 
+			created_at,
 			updated_at
 		)
 		VALUES ($1, $2, $3, $4, $4, $4)
 		ON CONFLICT (user_id)
-		DO UPDATE SET 
-			plan_id = EXCLUDED.plan_id, 
-			status = EXCLUDED.status, 
-			updated_at = EXCLUDED.updated_at 
+		DO UPDATE SET
+			plan_id = EXCLUDED.plan_id,
+			status = EXCLUDED.status,
+			updated_at = EXCLUDED.updated_at
 	`
 
 	_, err := r.db.ExecContext(ctx, query, userID, planID, status, now)

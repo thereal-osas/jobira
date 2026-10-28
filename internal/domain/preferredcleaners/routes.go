@@ -9,7 +9,7 @@ import (
 func RegisterRoutes(
 	r chi.Router,
 	handler *Handler,
-	authMiddleware func(http.Handler) http.Handler, 
+	authMiddleware func(http.Handler) http.Handler,
 ) {
 	r.Route("/preferred-cleaners", func(r chi.Router) {
 		r.Use(authMiddleware)
@@ -19,4 +19,3 @@ func RegisterRoutes(
 		r.Delete("/{cleanerID}", handler.Remove)
 	})
 }
-

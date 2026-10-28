@@ -3,6 +3,7 @@ package reputation
 import (
 	"context"
 	"math"
+	"sort"
 )
 
 var jobMilestones = []struct {
@@ -54,6 +55,10 @@ func (s *Service) GetByCleanerID(ctx context.Context, cleanerID uint) (*CleanerR
 
 	enrichReputation(reputation)
 
+	if err := s.repo.UpdateBadge(ctx, cleanerID, reputation.Badge); err != nil {
+		return nil, err
+	}
+
 	return reputation, nil
 }
 
@@ -81,6 +86,280 @@ func (s *Service) Refresh(ctx context.Context, cleanerID uint) (*CleanerReputati
 		return nil, err
 	}
 	return reputation, nil
+}
+
+func (s *Service) ListLeaderboard(
+	ctx context.Context,
+	filters LeaderboardFilters,
+) (*LeaderboardResponse, error) {
+	normaliseLeaderboardFilters(&filters)
+
+	entries, err := s.repo.ListLeaderboard(
+		ctx,
+		filters,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range entries {
+		enrichLeaderboardEntry(&entries[i])
+	}
+
+	sortLeaderboardEntries(
+		entries,
+		filters.SortBy,
+		filters.SortOrder,
+	)
+
+	total := len(entries)
+
+	for i := range entries {
+		entries[i].Rank = i + 1
+	}
+
+	start := filters.Offset
+
+	if start > total {
+		start = total
+	}
+
+	end := start + filters.Limit
+
+	if end > total {
+		end = total
+	}
+
+	items := entries[start:end]
+
+	if items == nil {
+		items = []LeaderboardEntry{}
+	}
+
+	return &LeaderboardResponse{
+		Items:  items,
+		Total:  total,
+		Limit:  filters.Limit,
+		Offset: filters.Offset,
+	}, nil
+}
+
+func normaliseLeaderboardFilters(
+	filters *LeaderboardFilters,
+) {
+	if filters == nil {
+		return
+	}
+
+	switch filters.SortBy {
+	case "reliability",
+		"rating",
+		"completed_jobs",
+		"repeat_clients",
+		"response_rate",
+		"recommendation":
+	default:
+		filters.SortBy = "reliability"
+	}
+
+	switch filters.SortOrder {
+	case "asc", "desc":
+	default:
+		filters.SortOrder = "desc"
+	}
+
+	if filters.Limit <= 0 {
+		filters.Limit = 50
+	}
+
+	if filters.Limit > 100 {
+		filters.Limit = 100
+	}
+
+	if filters.Offset < 0 {
+		filters.Offset = 0
+	}
+}
+
+func enrichLeaderboardEntry(
+	entry *LeaderboardEntry,
+) {
+	if entry == nil {
+		return
+	}
+
+	reputation := &CleanerReputation{
+		CleanerID:                entry.CleanerID,
+		AverageRating:            entry.AverageRating,
+		TotalReviews:             entry.TotalReviews,
+		CompletedJobs:            entry.CompletedJobs,
+		RepeatClients:            entry.RepeatClients,
+		WouldHireAgainCount:      entry.WouldHireAgainCount,
+		RecommendationPercentage: entry.RecommendationPercentage,
+
+		TotalBookings:        entry.TotalBookings,
+		CleanerCancellations: entry.CleanerCancellations,
+
+		EligibleResponseMessages: entry.EligibleResponseMessages,
+		RespondedMessages:        entry.RespondedMessages,
+		AverageResponseMinutes:   entry.AverageResponseMinutes,
+
+		Badge: entry.Badge,
+	}
+
+	enrichReputation(reputation)
+
+	entry.CompletionRate = reputation.CompletionRate
+	entry.CancellationRate = reputation.CancellationRate
+	entry.ReliabilityScore = reputation.ReliabilityScore
+	entry.ResponseRate = reputation.ResponseRate
+	entry.Badge = reputation.Badge
+	entry.ReliabilityStatus = reputation.ReliabilityStatus
+}
+
+func sortLeaderboardEntries(
+	entries []LeaderboardEntry,
+	sortBy string,
+	sortOrder string,
+) {
+	sort.SliceStable(
+		entries,
+		func(i int, j int) bool {
+			comparison := compareLeaderboardEntries(
+				entries[i],
+				entries[j],
+				sortBy,
+			)
+
+			if comparison == 0 {
+				comparison = compareLeaderboardTieBreakers(
+					entries[i],
+					entries[j],
+				)
+			}
+
+			if sortOrder == "asc" {
+				return comparison < 0
+			}
+
+			return comparison > 0
+		},
+	)
+}
+
+func compareLeaderboardEntries(
+	left LeaderboardEntry,
+	right LeaderboardEntry,
+	sortBy string,
+) int {
+	switch sortBy {
+	case "rating":
+		return compareFloat64(
+			left.AverageRating,
+			right.AverageRating,
+		)
+
+	case "completed_jobs":
+		return compareInt(
+			left.CompletedJobs,
+			right.CompletedJobs,
+		)
+
+	case "repeat_clients":
+		return compareInt(
+			left.RepeatClients,
+			right.RepeatClients,
+		)
+
+	case "response_rate":
+		return compareInt(
+			left.ResponseRate,
+			right.ResponseRate,
+		)
+
+	case "recommendation":
+		return compareInt(
+			left.RecommendationPercentage,
+			right.RecommendationPercentage,
+		)
+
+	default:
+		return compareInt(
+			left.ReliabilityScore,
+			right.ReliabilityScore,
+		)
+	}
+}
+
+func compareLeaderboardTieBreakers(
+	left LeaderboardEntry,
+	right LeaderboardEntry,
+) int {
+	if comparison := compareInt(
+		left.ReliabilityScore,
+		right.ReliabilityScore,
+	); comparison != 0 {
+		return comparison
+	}
+
+	if comparison := compareFloat64(
+		left.AverageRating,
+		right.AverageRating,
+	); comparison != 0 {
+		return comparison
+	}
+
+	if comparison := compareInt(
+		left.TotalReviews,
+		right.TotalReviews,
+	); comparison != 0 {
+		return comparison
+	}
+
+	if comparison := compareInt(
+		left.CompletedJobs,
+		right.CompletedJobs,
+	); comparison != 0 {
+		return comparison
+	}
+
+	if left.CleanerID < right.CleanerID {
+		return 1
+	}
+
+	if left.CleanerID > right.CleanerID {
+		return -1
+	}
+
+	return 0
+}
+
+func compareInt(
+	left int,
+	right int,
+) int {
+	switch {
+	case left < right:
+		return -1
+	case left > right:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func compareFloat64(
+	left float64,
+	right float64,
+) int {
+	switch {
+	case left < right:
+		return -1
+	case left > right:
+		return 1
+	default:
+		return 0
+	}
 }
 
 func enrichReputation(reputation *CleanerReputation) {

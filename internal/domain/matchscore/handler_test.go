@@ -423,3 +423,214 @@ func TestHandler_GetJobMatches_InternalServerError(
 		)
 	}
 }
+
+func TestHandler_GetMyJobMatches_Success(
+	t *testing.T,
+) {
+	repo := &mockRepository{
+		listOpenJobsForCleanerFn: func(
+			_ context.Context,
+			cleanerID uint,
+		) ([]JobCandidateData, error) {
+			if cleanerID != 20 {
+				t.Fatalf(
+					"expected cleaner ID 20, got %d",
+					cleanerID,
+				)
+			}
+
+			return []JobCandidateData{
+				{
+					JobID:       101,
+					ClientID:    5,
+					CleanerID:   cleanerID,
+					Title:       "End of tenancy clean",
+					Description: "Two-bedroom flat",
+					JobLocation: "East London",
+					JobType:     "end_of_tenancy",
+					ListingType: "job",
+					Budget:      150,
+
+					CleanerLocation:     "East London",
+					CleanerPostcodeArea: "E14",
+					ServicesOffered:     "domestic, end of tenancy",
+					AvailabilityStatus:  "available",
+				},
+			}, nil
+		},
+	}
+
+	handler := newMatchScoreHandlerForTest(
+		repo,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/match-score/jobs/mine",
+		nil,
+	)
+
+	req = requestWithMatchScoreUser(
+		req,
+		20,
+		"cleaner",
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.GetMyJobMatches(
+		recorder,
+		req,
+	)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	var result CleanerJobMatches
+
+	if err := json.NewDecoder(
+		recorder.Body,
+	).Decode(
+		&result,
+	); err != nil {
+		t.Fatalf(
+			"failed to decode response: %v",
+			err,
+		)
+	}
+
+	if result.CleanerID != 20 {
+		t.Fatalf(
+			"expected cleaner ID 20, got %d",
+			result.CleanerID,
+		)
+	}
+
+	if result.TotalMatches != 1 {
+		t.Fatalf(
+			"expected 1 match, got %d",
+			result.TotalMatches,
+		)
+	}
+
+	if len(result.Matches) != 1 {
+		t.Fatalf(
+			"expected 1 match result, got %d",
+			len(result.Matches),
+		)
+	}
+
+	match := result.Matches[0]
+
+	if match.JobID != 101 {
+		t.Fatalf(
+			"expected job ID 101, got %d",
+			match.JobID,
+		)
+	}
+
+	if match.MatchScore != 100 {
+		t.Fatalf(
+			"expected match score 100, got %d",
+			match.MatchScore,
+		)
+	}
+
+	if match.Rank != 1 {
+		t.Fatalf(
+			"expected rank 1, got %d",
+			match.Rank,
+		)
+	}
+
+	if len(match.WhyYoureSeeingThis) == 0 {
+		t.Fatal(
+			"expected why you're seeing this reasons",
+		)
+	}
+}
+
+func TestHandler_GetMyJobMatches_Unauthorized(
+	t *testing.T,
+) {
+	handler := newMatchScoreHandlerForTest(
+		&mockRepository{},
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/match-score/jobs/mine",
+		nil,
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.GetMyJobMatches(
+		recorder,
+		req,
+	)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusUnauthorized,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_GetMyJobMatches_InternalServerError(
+	t *testing.T,
+) {
+	expectedErr := errors.New(
+		"database failed",
+	)
+
+	repo := &mockRepository{
+		listOpenJobsForCleanerFn: func(
+			context.Context,
+			uint,
+		) ([]JobCandidateData, error) {
+			return nil, expectedErr
+		},
+	}
+
+	handler := newMatchScoreHandlerForTest(
+		repo,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/match-score/jobs/mine",
+		nil,
+	)
+
+	req = requestWithMatchScoreUser(
+		req,
+		20,
+		"cleaner",
+	)
+
+	recorder := httptest.NewRecorder()
+
+	handler.GetMyJobMatches(
+		recorder,
+		req,
+	)
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusInternalServerError,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}

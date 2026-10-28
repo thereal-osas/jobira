@@ -19,6 +19,7 @@ func RegisterRoutes(
 		r.Get("/jobs/{jobID}", handler.ListForJob)
 		r.Get("/{id}", handler.GetByID)
 		r.Patch("/{id}/status", handler.UpdateStatus)
-		
+		r.Patch("/{id}/withdraw", handler.Withdraw)
+
 	})
 }

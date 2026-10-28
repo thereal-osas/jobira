@@ -21,19 +21,19 @@ func (s *Service) Create(ctx context.Context, clientID uint, cleanerID uint, req
 	}
 
 	note := &ClientCleanerNote{
-		ClientID: clientID,
+		ClientID:  clientID,
 		CleanerID: cleanerID,
-		Note: req.Note,
+		Note:      req.Note,
 	}
 
-	if err := s.repo.Create(ctx, note); err != nil { 
+	if err := s.repo.Create(ctx, note); err != nil {
 		return nil, err
 	}
 
 	return note, nil
 }
 
-func (s *Service) GetByCleanerID(ctx context.Context, clientID uint, cleanerID uint) ([] ClientCleanerNote, error) {
+func (s *Service) GetByCleanerID(ctx context.Context, clientID uint, cleanerID uint) ([]ClientCleanerNote, error) {
 	if clientID == 0 || cleanerID == 0 {
 		return nil, ErrInvalidInput
 	}

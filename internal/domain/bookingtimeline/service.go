@@ -13,7 +13,7 @@ func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
-func (s *Service) Record(ctx context.Context, bookingID uint, changedBy uint, fromStatus string, toStatus string, note string,) error {
+func (s *Service) Record(ctx context.Context, bookingID uint, changedBy uint, fromStatus string, toStatus string, note string) error {
 	fromStatus = strings.TrimSpace(fromStatus)
 	toStatus = strings.TrimSpace(toStatus)
 	note = strings.TrimSpace(note)
@@ -32,7 +32,7 @@ func (s *Service) Record(ctx context.Context, bookingID uint, changedBy uint, fr
 	)
 }
 
-func (s *Service) GetTimeline(ctx context.Context, bookingID uint, userID uint, role string,) (*BookingTimeline, error) {
+func (s *Service) GetTimeline(ctx context.Context, bookingID uint, userID uint, role string) (*BookingTimeline, error) {
 	if bookingID == 0 || userID == 0 {
 		return nil, ErrInvalidInput
 	}
@@ -52,8 +52,8 @@ func (s *Service) GetTimeline(ctx context.Context, bookingID uint, userID uint, 
 	}
 
 	return &BookingTimeline{
-		BookingID: bookingID,
+		BookingID:     bookingID,
 		CurrentStatus: currentStatus,
-		History: history,
-	},nil
+		History:       history,
+	}, nil
 }

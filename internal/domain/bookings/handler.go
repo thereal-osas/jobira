@@ -263,6 +263,188 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, booking)
 }
 
+func (h *Handler) ReportNoShow(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	bookingID, err := parseIDParam(r, "bookingID")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid booking id")
+		return
+	}
+
+	var req ReportNoShowRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	booking, err := h.service.ReportNoShow(
+		r.Context(),
+		bookingID,
+		currentUser.UserID,
+		currentUser.Role,
+		req,
+	)
+
+	switch {
+	case errors.Is(err, ErrInvalidInput):
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+
+	case errors.Is(err, ErrBookingNotFound):
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+
+	case errors.Is(err, ErrForbidden):
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+
+	case errors.Is(err, ErrInvalidStatus):
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+
+	case errors.Is(err, ErrNoShowTooEarly):
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+
+	case errors.Is(err, ErrNoShowAlreadyReported):
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+
+	case err != nil:
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, booking)
+}
+
+func (h *Handler) RespondToNoShow(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	bookingID, err := parseIDParam(r, "bookingID")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid booking id")
+		return
+	}
+
+	var req RespondToNoShowRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	booking, err := h.service.RespondToNoShow(
+		r.Context(),
+		bookingID,
+		currentUser.UserID,
+		currentUser.Role,
+		req,
+	)
+
+	switch {
+	case errors.Is(err, ErrInvalidInput):
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+
+	case errors.Is(err, ErrBookingNotFound):
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+
+	case errors.Is(err, ErrForbidden):
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+
+	case errors.Is(err, ErrNoShowNotReported):
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+
+	case errors.Is(err, ErrNoShowAlreadyReviewed):
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+
+	case errors.Is(err, ErrNoShowResponseExists):
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+
+	case err != nil:
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, booking)
+}
+
+func (h *Handler) ReviewNoShow(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	bookingID, err := parseIDParam(r, "bookingID")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid booking id")
+		return
+	}
+
+	var req ReviewNoShowRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	booking, err := h.service.ReviewNoShow(
+		r.Context(),
+		bookingID,
+		currentUser.UserID,
+		currentUser.Role,
+		req,
+	)
+
+	switch {
+	case errors.Is(err, ErrInvalidInput):
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	case errors.Is(err, ErrBookingNotFound):
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+
+	case errors.Is(err, ErrForbidden):
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+
+	case errors.Is(err, ErrNoShowNotReported):
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+
+	case errors.Is(err, ErrNoShowAlreadyReviewed):
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+
+	case errors.Is(err, ErrInvalidNoShowDecision):
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+
+	case err != nil:
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, booking)
+}
+
 func parseIDParam(r *http.Request, name string) (uint, error) {
 	rawID := chi.URLParam(r, name)
 

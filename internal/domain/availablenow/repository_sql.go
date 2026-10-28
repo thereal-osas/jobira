@@ -37,17 +37,17 @@ func (r *SQLRepository) Upsert(ctx context.Context, availability *CleanerAvailab
 	)
 		ON CONFLICT (cleaner_id)
 		DO UPDATE SET
-			is_available = EXCLUDED.is_available,
-			available_from = EXCLUDED.available_from, 
-			available_until = EXCLUDED.available_until,
-			location = EXCLUDED.location, 
-			travel_radius_miles = EXCLUDED.travel_radus_miles
-			job_types = EXCLUDED.job_types, 
-			updated_at = EXCLUDED.updated_at 
-		RETURNING 
+        		is_available = EXCLUDED.is_available,
+        		available_from = EXCLUDED.available_from,
+        		available_until = EXCLUDED.available_until,
+        		location = EXCLUDED.location,
+        		travel_radius_miles = EXCLUDED.travel_radius_miles,
+        		job_types = EXCLUDED.job_types,
+       			updated_at = EXCLUDED.updated_at
+		RETURNING
 			id,
-			created_at, 
-			updated_at	
+			created_at,
+			updated_at
 	`
 
 	now := time.Now()
@@ -72,20 +72,20 @@ func (r *SQLRepository) Upsert(ctx context.Context, availability *CleanerAvailab
 
 func (r *SQLRepository) GetByCleanerID(ctx context.Context, cleanerID uint) (*CleanerAvailableNow, error) {
 	query := `
-		SELECT 
-			id, 
-			cleaner_id, 
+		SELECT
+			id,
+			cleaner_id,
 			is_available,
-			available_from, 
-			available_until, 
-			location, 
+			available_from,
+			available_until,
+			location,
 			travel_radius_miles,
 			job_types,
-			created_at, 
+			created_at,
 			updated_at
 		FROM cleaner_available_now
 		WHERE cleaner_id = $1
-		LIMIT 1	
+		LIMIT 1
 	`
 
 	var availability CleanerAvailableNow
@@ -121,10 +121,10 @@ func (r *SQLRepository) GetByCleanerID(ctx context.Context, cleanerID uint) (*Cl
 func (r *SQLRepository) Disable(ctx context.Context, cleanerID uint) error {
 	query := `
 		UPDATE cleaner_available_now
-		SET 
-			is_available = FALSE, 
-			updated_at = $1 
-		WHERE cleaner_id, = $2	
+		SET
+			is_available = FALSE,
+			updated_at = $1
+		WHERE cleaner_id = $2
 	`
 
 	result, err := r.db.ExecContext(
@@ -194,7 +194,7 @@ func (r *SQLRepository) ListAvailableCleaners(
 				WHERE vr.user_id = can.cleaner_id
 				AND vr.verification_type = 'dbs'
 				AND vr.status = 'approved'
-			) AS dbs_verified
+			) AS dbs_verified,
 
 			COALESCE(
 				cr.average_response_minutes,

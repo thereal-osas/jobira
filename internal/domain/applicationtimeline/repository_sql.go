@@ -31,7 +31,7 @@ func (r *SQLRepository) Create(ctx context.Context, event *Event) error {
 			created_at
 		)
 		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, created_at	
+		RETURNING id, created_at
 	`
 
 	if event.CreatedAt.IsZero() {
@@ -61,7 +61,7 @@ func (r *SQLRepository) Create(ctx context.Context, event *Event) error {
 func (r *SQLRepository) ListByApplicationID(ctx context.Context, applicationID uint) ([]Event, error) {
 	query := `
 		SELECT
-			id, 
+			id,
 			application_id,
 			status,
 			actor_user_id,
@@ -69,7 +69,7 @@ func (r *SQLRepository) ListByApplicationID(ctx context.Context, applicationID u
 			created_at
 		FROM application_timeline
 		WHERE application_id = $1
-		ORDER BY created_at ASC, id ASC	
+		ORDER BY created_at ASC, id ASC
 	`
 	rows, err := r.db.QueryContext(
 		ctx,
@@ -120,7 +120,7 @@ func (r *SQLRepository) ListByApplicationID(ctx context.Context, applicationID u
 }
 func (r *SQLRepository) GetCurrentStatus(ctx context.Context, applicationID uint) (string, error) {
 	query := `
-		SELECT status 
+		SELECT status
 		FROM applications
 		WHERE id = $1
 		LIMIT 1
@@ -150,7 +150,7 @@ func (r *SQLRepository) GetApplicationCleanerID(ctx context.Context, application
 		SELECT cleaner_id
 		FROM applications
 		WHERE id = $1
-		LIMITE 1
+		LIMIT 1
 	`
 
 	var cleanerID uint
@@ -175,11 +175,11 @@ func (r *SQLRepository) GetApplicationCleanerID(ctx context.Context, application
 func (r *SQLRepository) GetApplicationClientID(ctx context.Context, applicationID uint) (uint, error) {
 	query := `
 		SELECT j.client_id
-		FROM applications a 
+		FROM applications a
 		INNER JOIN jobs j
-			ON j.id = a.job_id 
-		WHERE a.id = $1 
-		LIMIT 1	
+			ON j.id = a.job_id
+		WHERE a.id = $1
+		LIMIT 1
 	`
 
 	var clientID uint

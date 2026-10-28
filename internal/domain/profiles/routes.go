@@ -21,6 +21,7 @@ func RegisterRoutes(
 		r.Get("/me", handler.GetMine)
 		r.Get("/me/strength", handler.GetMyProfileStrength)
 		r.Put("/me", handler.Update)
+		r.Patch("/me/availability", handler.UpdateAvailabilityStatus)
 
 		r.Get("/me/history", handler.GetFullHistory)
 		r.Get("/me/completed-jobs", handler.GetCompletedJobs)

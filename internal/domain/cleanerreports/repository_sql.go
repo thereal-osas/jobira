@@ -23,10 +23,10 @@ func (r *SQLRepository) Create(ctx context.Context, report *CleanerReport) error
 			details,
 			status,
 			created_at,
-			updated_at 
+			updated_at
 		)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			RETURNING id, status, created_at, updated_at 
+			RETURNING id, status, created_at, updated_at
 	`
 
 	now := time.Now()
@@ -34,8 +34,8 @@ func (r *SQLRepository) Create(ctx context.Context, report *CleanerReport) error
 	report.Status = "open"
 
 	return r.db.QueryRowContext(
-		ctx, 
-		query, 
+		ctx,
+		query,
 		report.ClientID,
 		report.CleanerID,
 		report.Reason,
@@ -61,10 +61,10 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Cl
 			details,
 			status,
 			created_at,
-			updated_at 
-		FROM cleaner_reports 
-		WHERE client_id = $1 
-		ORDER BY created_at DESC 		
+			updated_at
+		FROM cleaner_reports
+		WHERE client_id = $1
+		ORDER BY created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query, clientID)

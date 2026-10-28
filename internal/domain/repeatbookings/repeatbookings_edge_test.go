@@ -38,6 +38,11 @@ type mockAvailabilityChecker struct {
 		context.Context,
 		uint,
 	) ([]availabilitydomain.CleanerAvailability, error)
+
+	getSettingsFn func(
+		context.Context,
+		uint,
+	) (*availabilitydomain.AvailabilitySettings, error)
 }
 
 func (m *mockAvailabilityChecker) ListByCleanerID(
@@ -49,6 +54,20 @@ func (m *mockAvailabilityChecker) ListByCleanerID(
 	}
 
 	return nil, nil
+}
+
+func (m *mockAvailabilityChecker) GetSettings(
+	ctx context.Context,
+	cleanerID uint,
+) (*availabilitydomain.AvailabilitySettings, error) {
+	if m.getSettingsFn != nil {
+		return m.getSettingsFn(ctx, cleanerID)
+	}
+
+	return &availabilitydomain.AvailabilitySettings{
+		CleanerID: cleanerID,
+		Timezone:  "Europe/London",
+	}, nil
 }
 
 func TestService_Create_BlockCheckerError_Edge(t *testing.T) {
@@ -260,10 +279,7 @@ func TestService_BookingAgain_BlockCheckerError_Edge(
 		context.Background(),
 		10,
 		5,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-		},
+		futureBookingAgainRequest(""),
 	)
 
 	if request != nil {
@@ -319,10 +335,7 @@ func TestService_BookingAgain_Blocked_Edge(t *testing.T) {
 		context.Background(),
 		10,
 		5,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-		},
+		futureBookingAgainRequest(""),
 	)
 
 	if request != nil {
@@ -380,10 +393,7 @@ func TestService_BookingAgain_AvailabilityError_Edge(
 		context.Background(),
 		10,
 		5,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-		},
+		futureBookingAgainRequest(""),
 	)
 
 	if request != nil {
@@ -440,10 +450,7 @@ func TestService_BookingAgain_NoAvailability_Edge(
 		context.Background(),
 		10,
 		5,
-		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
-		},
+		futureBookingAgainRequest(""),
 	)
 
 	if request != nil {
@@ -464,6 +471,16 @@ func TestService_BookingAgain_NoAvailability_Edge(
 func TestService_BookingAgain_WrongDateAvailability_Edge(
 	t *testing.T,
 ) {
+	requestedAt := time.Now().
+		UTC().
+		Add(48 * time.Hour).
+		Truncate(time.Second)
+
+	requestedEndAt := requestedAt.Add(2 * time.Hour)
+
+	wrongAvailableDate := requestedAt.
+		Add(24 * time.Hour).
+		Format("2006-01-02")
 	repo := &mockRepository{
 		getOriginBookingFn: func(
 			context.Context,
@@ -487,7 +504,7 @@ func TestService_BookingAgain_WrongDateAvailability_Edge(
 			return []availabilitydomain.CleanerAvailability{
 				{
 					CleanerID:     8,
-					AvailableDate: "2026-08-11",
+					AvailableDate: wrongAvailableDate,
 					StartTime:     "09:00",
 					EndTime:       "17:00",
 					Status:        "available",
@@ -508,8 +525,8 @@ func TestService_BookingAgain_WrongDateAvailability_Edge(
 		10,
 		5,
 		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
+			ScheduledAt:    requestedAt.Format(time.RFC3339),
+			ScheduledEndAt: requestedEndAt.Format(time.RFC3339),
 		},
 	)
 
@@ -531,6 +548,13 @@ func TestService_BookingAgain_WrongDateAvailability_Edge(
 func TestService_BookingAgain_UnavailableStatus_Edge(
 	t *testing.T,
 ) {
+	requestedAt := time.Now().
+		UTC().
+		Add(48 * time.Hour).
+		Truncate(time.Second)
+
+	requestedEndAt := requestedAt.Add(2 * time.Hour)
+
 	repo := &mockRepository{
 		getOriginBookingFn: func(
 			context.Context,
@@ -554,7 +578,7 @@ func TestService_BookingAgain_UnavailableStatus_Edge(
 			return []availabilitydomain.CleanerAvailability{
 				{
 					CleanerID:     8,
-					AvailableDate: "2026-08-10",
+					AvailableDate: requestedAt.Format("2006-01-02"),
 					StartTime:     "09:00",
 					EndTime:       "17:00",
 					Status:        "unavailable",
@@ -575,8 +599,8 @@ func TestService_BookingAgain_UnavailableStatus_Edge(
 		10,
 		5,
 		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
+			ScheduledAt:    requestedAt.Format(time.RFC3339),
+			ScheduledEndAt: requestedEndAt.Format(time.RFC3339),
 		},
 	)
 
@@ -599,6 +623,23 @@ func TestService_BookingAgain_AvailableSuccess_Edge(
 	t *testing.T,
 ) {
 	transactionCalled := false
+
+	tomorrow := time.Now().
+		UTC().
+		Add(48 * time.Hour)
+
+	scheduledAt := time.Date(
+		tomorrow.Year(),
+		tomorrow.Month(),
+		tomorrow.Day(),
+		10,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+
+	scheduledEndAt := scheduledAt.Add(2 * time.Hour)
 
 	repo := &mockRepository{
 		getOriginBookingFn: func(
@@ -660,7 +701,7 @@ func TestService_BookingAgain_AvailableSuccess_Edge(
 			return []availabilitydomain.CleanerAvailability{
 				{
 					CleanerID:     8,
-					AvailableDate: "2026-09-10",
+					AvailableDate: scheduledAt.Format("2006-01-02"),
 					StartTime:     "09:00",
 					EndTime:       "17:00",
 					Status:        "available",
@@ -681,8 +722,8 @@ func TestService_BookingAgain_AvailableSuccess_Edge(
 		10,
 		5,
 		BookingAgainRequest{
-			ScheduledAt:    "2026-09-10T10:00:00Z",
-			ScheduledEndAt: "2026-09-10T12:00:00Z",
+			ScheduledAt:    scheduledAt.Format(time.RFC3339),
+			ScheduledEndAt: scheduledEndAt.Format(time.RFC3339),
 			Message:        "  Please return again.  ",
 		},
 	)
@@ -711,6 +752,109 @@ func TestService_BookingAgain_AvailableSuccess_Edge(
 	if !transactionCalled {
 		t.Fatal(
 			"expected CreateBookAgainTransaction to be called",
+		)
+	}
+}
+
+func TestService_BookingAgain_ConvertsUTCToCleanerTimezone(t *testing.T) {
+	repo := &mockRepository{
+		getOriginBookingFn: func(
+			ctx context.Context,
+			bookingID uint,
+		) (*BookingSnapshot, error) {
+			return &BookingSnapshot{
+				ID:        10,
+				JobID:     7,
+				ClientID:  5,
+				CleanerID: 8,
+				Status:    "completed",
+			}, nil
+		},
+
+		createRepeatBookingsFn: func(
+			ctx context.Context,
+			booking *BookingSnapshot,
+			scheduledAt time.Time,
+			scheduledEndAt time.Time,
+		) (uint, error) {
+			return 40, nil
+		},
+
+		createBookAgainRequestFn: func(
+			ctx context.Context,
+			request *RepeatBookingRequest,
+		) error {
+			request.ID = 50
+			return nil
+		},
+	}
+
+	availabilityChecker := &mockAvailabilityChecker{
+		listByCleanerIDFn: func(
+			ctx context.Context,
+			cleanerID uint,
+		) ([]availabilitydomain.CleanerAvailability, error) {
+			return []availabilitydomain.CleanerAvailability{
+				{
+					CleanerID:     8,
+					AvailableDate: "2027-07-02",
+					StartTime:     "10:00",
+					EndTime:       "12:00",
+					Status:        "available",
+				},
+			}, nil
+		},
+
+		getSettingsFn: func(
+			ctx context.Context,
+			cleanerID uint,
+		) (*availabilitydomain.AvailabilitySettings, error) {
+			return &availabilitydomain.AvailabilitySettings{
+				CleanerID: cleanerID,
+				Timezone:  "Europe/London",
+			}, nil
+		},
+	}
+
+	service := NewService(
+		repo,
+		nil,
+		nil,
+		availabilityChecker,
+	)
+
+	request, err := service.BookingAgain(
+		context.Background(),
+		10,
+		5,
+		BookingAgainRequest{
+			ScheduledAt:    "2027-07-02T09:00:00Z",
+			ScheduledEndAt: "2027-07-02T11:00:00Z",
+			Message:        "Timezone regression test",
+		},
+	)
+	if err != nil {
+		t.Fatalf(
+			"expected UTC booking window to match Europe/London availability, got %v",
+			err,
+		)
+	}
+
+	if request == nil {
+		t.Fatal("expected repeat-booking request")
+	}
+
+	if request.ID != 50 {
+		t.Fatalf(
+			"expected request ID 50, got %d",
+			request.ID,
+		)
+	}
+
+	if request.NewBookingID == nil || *request.NewBookingID != 40 {
+		t.Fatalf(
+			"expected new booking ID 40, got %v",
+			request.NewBookingID,
 		)
 	}
 }

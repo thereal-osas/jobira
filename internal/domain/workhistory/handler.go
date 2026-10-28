@@ -45,6 +45,7 @@ func (h *Handler) GetMine(w http.ResponseWriter, r *http.Request) {
 			http.StatusBadRequest,
 			err.Error(),
 		)
+		return
 	}
 
 	if errors.Is(err, ErrForbidden) {

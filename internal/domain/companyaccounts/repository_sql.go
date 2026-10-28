@@ -277,7 +277,7 @@ func (r *SQLRepository) GetCleanerSeatLimit(ctx context.Context, companyID uint)
 
 func (r *SQLRepository) GetByID(ctx context.Context, companyID uint) (*Company, error) {
 	query := `
-		SELECT 
+		SELECT
 			id,
 			owner_id,
 			name,
@@ -286,7 +286,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, companyID uint) (*Company, 
 			updated_at
 		FROM companies
 		WHERE id = $1
-		LIMIT 1		
+		LIMIT 1
 	`
 
 	var company Company
@@ -313,7 +313,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, companyID uint) (*Company, 
 
 func (r *SQLRepository) GetMember(ctx context.Context, companyID uint, userID uint) (*CompanyMember, error) {
 	query := `
-		SELECT 
+		SELECT
 			cm.id,
 			cm.company_id,
 			cm.user_id,
@@ -333,26 +333,26 @@ func (r *SQLRepository) GetMember(ctx context.Context, companyID uint, userID ui
 
 			COALESCE(
 			cp.badge,
-			cp.badge,
+			cr.badge,
 			'New Cleaner'
 			),
 
 			cm.created_at
 
-		FROM company_members cm 
-		
-		JOIN users u 
-			ON u.id = cm.user_id 
+		FROM company_members cm
 
-		LEFT JOIN cleaner_profiles cp 
+		JOIN users u
+			ON u.id = cm.user_id
+
+		LEFT JOIN cleaner_profiles cp
 			ON cp.user_id = cm.user_id
-		
-		LEFT JOIN cleaner_reputation cr 
-			ON cr.cleaner_id = cm.user_id 
-		
-		WHERE cm.company_id = $1 
-		AND cm.user_id = $2 
-		LIMIT 1	
+
+		LEFT JOIN cleaner_reputation cr
+			ON cr.cleaner_id = cm.user_id
+
+		WHERE cm.company_id = $1
+		AND cm.user_id = $2
+		LIMIT 1
 	`
 
 	var member CompanyMember
@@ -393,8 +393,8 @@ func (r *SQLRepository) GetMember(ctx context.Context, companyID uint, userID ui
 func (r *SQLRepository) CountActiveCleanerSeats(ctx context.Context, companyID uint) (int, error) {
 	query := `
 		SELECT COUNT(*)
-		FROM compnay_members
-		WHERE company_id = $1 
+		FROM company_members
+		WHERE company_id = $1
 		AND role = 'cleaner'
 		AND status = 'active'
 	`

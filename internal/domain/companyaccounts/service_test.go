@@ -1115,3 +1115,474 @@ func TestService_GetDashboard_Success(
 		)
 	}
 }
+
+func TestService_AddMember_AdminCanAddCleaner(t *testing.T) {
+	addCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+		getCleanerSeatLimitFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 3, nil
+		},
+		countActiveCleanerSeatsFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 1, nil
+		},
+		addMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			role string,
+		) error {
+			if role != "cleaner" {
+				t.Fatalf("expected cleaner, got %q", role)
+			}
+
+			addCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.AddMember(
+		context.Background(),
+		10,
+		6,
+		AddMemberRequest{
+			UserID: 8,
+			Role:   "cleaner",
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if !addCalled {
+		t.Fatal("expected cleaner to be added")
+	}
+}
+
+func TestService_AddMember_AdminCannotAddAdmin(t *testing.T) {
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.AddMember(
+		context.Background(),
+		10,
+		6,
+		AddMemberRequest{
+			UserID: 9,
+			Role:   "admin",
+		},
+	)
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestService_RemoveMember_AdminCannotRemoveAdmin(t *testing.T) {
+	removeCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 6 {
+				return &CompanyMember{
+					CompanyID: companyID,
+					UserID:    6,
+					Role:      "admin",
+					Status:    "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 5,
+			}, nil
+		},
+		removeMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) error {
+			removeCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.RemoveMember(
+		context.Background(),
+		10,
+		6,
+		7,
+	)
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+
+	if removeCalled {
+		t.Fatal("admin must not remove another admin")
+	}
+}
+
+func TestService_RemoveMember_AdminCanRemoveCleaner(t *testing.T) {
+	removeCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 6 {
+				return &CompanyMember{
+					CompanyID: companyID,
+					UserID:    6,
+					Role:      "admin",
+					Status:    "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "cleaner",
+				Status:    "active",
+			}, nil
+		},
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 5,
+			}, nil
+		},
+		removeMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) error {
+			removeCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.RemoveMember(
+		context.Background(),
+		10,
+		6,
+		8,
+	)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if !removeCalled {
+		t.Fatal("expected cleaner removal")
+	}
+}
+
+func TestService_UpdateMemberStatus_AdminCannotChangeAdmin(t *testing.T) {
+	updateCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 6 {
+				return &CompanyMember{
+					CompanyID: companyID,
+					UserID:    6,
+					Role:      "admin",
+					Status:    "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 5,
+			}, nil
+		},
+		updateMemberStatusFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			status string,
+		) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.UpdateMemberStatus(
+		context.Background(),
+		10,
+		6,
+		7,
+		UpdateMemberStatusRequest{
+			Status: "inactive",
+		},
+	)
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+
+	if updateCalled {
+		t.Fatal("admin must not change another admin's status")
+	}
+}
+
+func TestService_UpdateMemberRole_AdminForbidden(t *testing.T) {
+	updateCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+		updateMemberRoleFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			role string,
+		) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.UpdateMemberRole(
+		context.Background(),
+		10,
+		6,
+		8,
+		UpdateMemberRolesRequest{
+			Role: "admin",
+		},
+	)
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+
+	if updateCalled {
+		t.Fatal("admin must not change company member roles")
+	}
+}
+
+func TestService_UpdateMemberRole_OwnerCanPromoteCleaner(t *testing.T) {
+	updateCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 5 {
+				return &CompanyMember{
+					CompanyID: companyID,
+					UserID:    5,
+					Role:      "owner",
+					Status:    "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "cleaner",
+				Status:    "active",
+			}, nil
+		},
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 5,
+			}, nil
+		},
+		updateMemberRoleFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			role string,
+		) error {
+			if role != "admin" {
+				t.Fatalf("expected admin, got %q", role)
+			}
+
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.UpdateMemberRole(
+		context.Background(),
+		10,
+		5,
+		8,
+		UpdateMemberRolesRequest{
+			Role: "admin",
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if !updateCalled {
+		t.Fatal("expected owner to promote cleaner")
+	}
+}
+
+func TestService_UpdateMemberRole_DemoteAdminChecksCleanerSeatLimit(t *testing.T) {
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 5 {
+				return &CompanyMember{
+					CompanyID: companyID,
+					UserID:    5,
+					Role:      "owner",
+					Status:    "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "admin",
+				Status:    "active",
+			}, nil
+		},
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 5,
+			}, nil
+		},
+		getCleanerSeatLimitFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 3, nil
+		},
+		countActiveCleanerSeatsFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 3, nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.UpdateMemberRole(
+		context.Background(),
+		10,
+		5,
+		7,
+		UpdateMemberRolesRequest{
+			Role: "cleaner",
+		},
+	)
+
+	if !errors.Is(err, ErrSeatLimitReached) {
+		t.Fatalf(
+			"expected ErrSeatLimitReached, got %v",
+			err,
+		)
+	}
+}

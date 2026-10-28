@@ -27,7 +27,11 @@ func (h *Handler) GetJobMatches(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 	)
 	if err != nil {
-		response.Error(w, http.StatusUnauthorized, "invalid job id")
+		response.Error(
+			w,
+			http.StatusUnauthorized,
+			"unauthorized",
+		)
 		return
 	}
 
@@ -38,6 +42,7 @@ func (h *Handler) GetJobMatches(w http.ResponseWriter, r *http.Request) {
 			http.StatusBadRequest,
 			"invalid job id",
 		)
+		return
 	}
 
 	result, err := h.service.RankJobCandidates(
@@ -47,21 +52,92 @@ func (h *Handler) GetJobMatches(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if errors.Is(err, ErrInvalidInput) {
-		response.Error(w, http.StatusBadRequest, err.Error())
+		response.Error(
+			w,
+			http.StatusBadRequest,
+			err.Error(),
+		)
 		return
 	}
 
 	if errors.Is(err, ErrForbidden) {
-		response.Error(w, http.StatusForbidden, err.Error())
+		response.Error(
+			w,
+			http.StatusForbidden,
+			err.Error(),
+		)
+		return
+	}
+
+	if errors.Is(err, ErrJobNotFound) {
+		response.Error(
+			w,
+			http.StatusNotFound,
+			err.Error(),
+		)
 		return
 	}
 
 	if err != nil {
-		response.Error(w, http.StatusInternalServerError, err.Error())
+		response.Error(
+			w,
+			http.StatusInternalServerError,
+			err.Error(),
+		)
 		return
 	}
 
-	response.JSON(w, http.StatusOK, result)
+	response.JSON(
+		w,
+		http.StatusOK,
+		result,
+	)
+}
+
+func (h *Handler) GetMyJobMatches(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	currentUser, err := identity.FromContext(
+		r.Context(),
+	)
+	if err != nil {
+		response.Error(
+			w,
+			http.StatusUnauthorized,
+			"unauthorized",
+		)
+		return
+	}
+
+	result, err := h.service.RankJobsForCleaner(
+		r.Context(),
+		currentUser.UserID,
+	)
+
+	if errors.Is(err, ErrInvalidInput) {
+		response.Error(
+			w,
+			http.StatusBadRequest,
+			err.Error(),
+		)
+		return
+	}
+
+	if err != nil {
+		response.Error(
+			w,
+			http.StatusInternalServerError,
+			err.Error(),
+		)
+		return
+	}
+
+	response.JSON(
+		w,
+		http.StatusOK,
+		result,
+	)
 }
 
 func parseJobID(r *http.Request) (uint, error) {

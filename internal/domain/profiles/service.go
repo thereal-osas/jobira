@@ -5,11 +5,16 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/rodrigueghenda/jobira/internal/domain/geolocation"
+	reputationdomain "github.com/rodrigueghenda/jobira/internal/domain/reputation"
 )
 
 type Service struct {
-	repo             Repository
-	portfolioCounter PortfolioCounter
+	repo              Repository
+	portfolioCounter  PortfolioCounter
+	reputationChecker ReputationChecker
+	locationResolver  geolocation.Resolver
 }
 
 type PortfolioCounter interface {
@@ -19,16 +24,34 @@ type PortfolioCounter interface {
 	) (int, error)
 }
 
+type ReputationChecker interface {
+	GetByCleanerID(
+		ctx context.Context,
+		userID uint,
+	) (*reputationdomain.CleanerReputation, error)
+}
+
 func NewService(repo Repository) *Service {
 	return &Service{
 		repo: repo,
 	}
 }
 
+func (s *Service) SetLocationResolver(resolver geolocation.Resolver,
+) {
+	s.locationResolver = resolver
+}
+
 func (s *Service) SetPortfolioCounter(
 	counter PortfolioCounter,
 ) {
 	s.portfolioCounter = counter
+}
+
+func (s *Service) SetReputationChecker(
+	checker ReputationChecker,
+) {
+	s.reputationChecker = checker
 }
 
 func (s *Service) Create(ctx context.Context, userID uint, req CreateProfileRequest) (*CleanerProfile, error) {
@@ -74,6 +97,10 @@ func (s *Service) Create(ctx context.Context, userID uint, req CreateProfileRequ
 		VerificationStatus: "pending",
 	}
 
+	if err := s.resolveProfileCoordinates(ctx, profile); err != nil {
+		return nil, err
+	}
+
 	if err := s.repo.Create(ctx, profile); err != nil {
 		return nil, err
 	}
@@ -86,7 +113,23 @@ func (s *Service) GetMine(ctx context.Context, userID uint) (*CleanerProfile, er
 		return nil, ErrInvalidInput
 	}
 
-	return s.repo.GetByUserID(ctx, userID)
+	profile, err := s.repo.GetByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.reputationChecker != nil {
+		reputation, err := s.reputationChecker.GetByCleanerID(ctx, userID)
+		if err == nil && reputation != nil {
+			profile.JobsCompleted = reputation.CompletedJobs
+			profile.JobsCancelled = reputation.CleanerCancellations
+			profile.ResponseRate = reputation.ResponseRate
+			profile.ReliabilityScore = reputation.ReliabilityScore
+			profile.Badge = reputation.Badge
+		}
+	}
+
+	return profile, nil
 }
 
 func (s *Service) GetMyProfileStrength(
@@ -168,12 +211,30 @@ func (s *Service) Update(ctx context.Context, userID uint, req UpdateProfileRequ
 		return nil, err
 	}
 
+	// Work on a copy so failed validation or postcode resolution
+	// cannot modify the repository's existing profile in memory.
+	profileCopy := *foundProfile
+	foundProfile = &profileCopy
+
+	locationChanged :=
+		!strings.EqualFold(strings.TrimSpace(foundProfile.Location), req.Location) ||
+			!strings.EqualFold(strings.TrimSpace(foundProfile.Country), req.Country) ||
+			!strings.EqualFold(strings.TrimSpace(foundProfile.City), req.City) ||
+			!strings.EqualFold(strings.TrimSpace(foundProfile.Region), req.Region) ||
+			!strings.EqualFold(strings.TrimSpace(foundProfile.PostcodeArea), req.PostcodeArea)
+
+	if locationChanged {
+		foundProfile.Latitude = nil
+		foundProfile.Longitude = nil
+	}
+
 	foundProfile.Bio = req.Bio
 	foundProfile.Location = req.Location
 	foundProfile.Country = req.Country
 	foundProfile.City = req.City
 	foundProfile.Region = req.Region
 	foundProfile.PostcodeArea = req.PostcodeArea
+
 	foundProfile.AvailabilityStatus = req.AvailabilityStatus
 	foundProfile.TravelRadiusMiles = req.TravelRadiusMiles
 	foundProfile.ReliabilityScore = calculateReliabilityScore(foundProfile)
@@ -182,7 +243,35 @@ func (s *Service) Update(ctx context.Context, userID uint, req UpdateProfileRequ
 	foundProfile.HourlyRate = req.HourlyRate
 	foundProfile.ServicesOffered = req.ServicesOffered
 
+	if locationChanged {
+		if err := s.resolveProfileCoordinates(ctx, foundProfile); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := s.repo.Update(ctx, foundProfile); err != nil {
+		return nil, err
+	}
+
+	return s.repo.GetByUserID(ctx, userID)
+}
+
+func (s *Service) UpdateAvailabilityStatus(ctx context.Context, userID uint, status string) (*CleanerProfile, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	status = strings.TrimSpace(status)
+
+	if !isAllowedAvailabilityStatus(status) {
+		return nil, ErrInvalidAvailabilityStatus
+	}
+
+	if err := s.repo.UpdateAvailabilityStatus(
+		ctx,
+		userID,
+		status,
+	); err != nil {
 		return nil, err
 	}
 
@@ -423,6 +512,36 @@ func (s *Service) GetCancelledJobs(ctx context.Context, userID uint) ([]JobHisto
 	return s.repo.GetCancelledJobs(ctx, userID)
 }
 
+func (s *Service) resolveProfileCoordinates(ctx context.Context, profile *CleanerProfile) error {
+	if s.locationResolver == nil {
+		return nil
+	}
+
+	country := geolocation.NormalizeCountryCode(profile.Country)
+	postcode := geolocation.NormalizePostalCode(profile.PostcodeArea)
+
+	if postcode == "" || strings.EqualFold(postcode, "unknown") {
+		return nil
+	}
+
+	location, err := s.locationResolver.Resolve(
+		ctx,
+		country,
+		postcode,
+	)
+	if err != nil {
+		return err
+	}
+
+	latitude := location.Coordinates.Latitude
+	longitude := location.Coordinates.Longitude
+
+	profile.Latitude = &latitude
+	profile.Longitude = &longitude
+
+	return nil
+}
+
 func calculateNewOnJobiraStatus(
 	profile *CleanerProfile,
 	now time.Time,
@@ -533,17 +652,10 @@ func calculateProfilesStrength(profile *CleanerProfile, portfolioPhotoCount int)
 			Points:    10,
 		},
 		{
-			Code:  "verification",
-			Label: "Complete your verification",
-			Completed: profile.IsVerified &&
-				profile.VerificationStatus == "verified",
-			Points: 10,
-		},
-		{
 			Code:      "portfolio",
 			Label:     "Show your work",
 			Completed: portfolioPhotoCount >= 3,
-			Points:    10,
+			Points:    20,
 		},
 	}
 

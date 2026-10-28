@@ -22,6 +22,10 @@ type AvailabilityChecker interface {
 		ctx context.Context,
 		cleanerID uint,
 	) ([]availabilitydomain.CleanerAvailability, error)
+	GetSettings(
+		ctx context.Context,
+		cleanerID uint,
+	) (*availabilitydomain.AvailabilitySettings, error)
 }
 
 type Service struct {
@@ -124,12 +128,8 @@ func (s *Service) ListMine(ctx context.Context, clientID uint) ([]RepeatBooking,
 
 	return s.repo.ListByClientID(ctx, clientID)
 }
-func (s *Service) BookingAgain(
-	ctx context.Context,
-	originalBookingID uint,
-	clientID uint,
-	req BookingAgainRequest,
-) (*RepeatBookingRequest, error) {
+
+func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clientID uint, req BookingAgainRequest) (*RepeatBookingRequest, error) {
 	req.ScheduledAt = strings.TrimSpace(
 		req.ScheduledAt,
 	)
@@ -215,6 +215,8 @@ func (s *Service) BookingAgain(
 		}
 	}
 
+	notificationScheduledAt := scheduledAt
+
 	if s.availabilityService != nil {
 		availabilityRecords, err :=
 			s.availabilityService.ListByCleanerID(
@@ -227,18 +229,36 @@ func (s *Service) BookingAgain(
 
 		isAvailable := false
 
+		settings, err := s.availabilityService.GetSettings(
+			ctx,
+			originalBooking.CleanerID,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		location, err := time.LoadLocation(settings.Timezone)
+		if err != nil {
+			return nil, ErrInvalidInput
+		}
+
+		localScheduledAt := scheduledAt.In(location)
+		localScheduledEndAt := scheduledEndAt.In(location)
+
+		notificationScheduledAt = localScheduledAt
+
 		requestedDate :=
-			scheduledAt.Format(
+			localScheduledAt.Format(
 				"2006-01-02",
 			)
 
 		requestedStart :=
-			scheduledAt.Format(
+			localScheduledAt.Format(
 				"15:04",
 			)
 
 		requestedEnd :=
-			scheduledEndAt.Format(
+			localScheduledEndAt.Format(
 				"15:04",
 			)
 
@@ -315,7 +335,7 @@ func (s *Service) BookingAgain(
 					Title: "New repeat booking",
 
 					Message: "A previous client has booked you again for " +
-						scheduledAt.Format(
+						notificationScheduledAt.Format(
 							"2 January 2006 at 15:04",
 						),
 

@@ -35,7 +35,7 @@ type CleaningTeamMember struct {
 	CleanerID   uint   `json:"cleaner_id"`
 	CleanerName string `json:"cleaner_name"`
 
-	ServiceRole string   `json:"serivce_role"`
+	ServiceRole string   `json:"service_role"`
 	Services    []string `json:"services"`
 
 	Location string `json:"location"`

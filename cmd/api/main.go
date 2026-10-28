@@ -18,6 +18,17 @@ import (
 func main() {
 	cfg := config.Load()
 
+	log.Printf(
+		"STRIPE DEBUG: prefix=%q length=%d",
+		func() string {
+			if len(cfg.StripeSecretKey) >= 8 {
+				return cfg.StripeSecretKey[:8]
+			}
+			return cfg.StripeSecretKey
+		}(),
+		len(cfg.StripeSecretKey),
+	)
+
 	database, err := db.NewPostgres(cfg)
 	if err != nil {
 		log.Fatalf(

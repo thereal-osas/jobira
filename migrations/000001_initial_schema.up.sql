@@ -17,7 +17,7 @@ SET idle_in_transaction_session_timeout = 0;
 SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
-SELECT pg_catalog.set_config('search_path', '', false);
+SELECT pg_catalog.set_config('search_path', 'public', false);
 SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
@@ -274,7 +274,7 @@ CREATE TABLE public.bookings (
     client_id bigint NOT NULL,
     cleaner_id bigint NOT NULL,
     status text DEFAULT 'pending'::text NOT NULL,
-    scheduled_at timestamp without time zone,
+    scheduled_at timestamp with time zone,
     completed_at timestamp without time zone,
     cancelled_at timestamp without time zone,
     cancellation_reason text,
@@ -1351,6 +1351,8 @@ CREATE TABLE public.user_usage (
     free_job_visibility_delay_minutes integer DEFAULT 20 NOT NULL,
     daily_job_post_limit integer DEFAULT 5 NOT NULL
 );
+
+
 
 --
 -- Name: user_usage_id_seq; Type: SEQUENCE; Schema: public; Owner: -

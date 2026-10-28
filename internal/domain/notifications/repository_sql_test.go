@@ -52,10 +52,10 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			type,
 			is_read,
 			created_at,
-			updated_at 
+			updated_at
 		)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)
-			RETURNING id 
+			RETURNING id
 	`)
 
 	mock.ExpectQuery(query).
@@ -129,10 +129,10 @@ func TestSQLRepository_Create_DatabaseError(t *testing.T) {
 			type,
 			is_read,
 			created_at,
-			updated_at 
+			updated_at
 		)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)
-			RETURNING id 
+			RETURNING id
 	`)
 
 	mock.ExpectQuery(query).
@@ -158,7 +158,6 @@ func TestSQLRepository_Create_DatabaseError(t *testing.T) {
 	}
 }
 
-
 func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -172,16 +171,16 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		ORDER BY created_at DESC
 	`)
 
@@ -281,16 +280,16 @@ func TestSQLRepository_ListByUserID_Empty(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		ORDER BY created_at DESC
 	`)
 
@@ -341,16 +340,16 @@ func TestSQLRepository_ListByUserID_QueryError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		ORDER BY created_at DESC
 	`)
 
@@ -392,16 +391,16 @@ func TestSQLRepository_ListByUserID_ScanError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		ORDER BY created_at DESC
 	`)
 
@@ -463,16 +462,16 @@ func TestSQLRepository_ListByUserID_RowsError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		ORDER BY created_at DESC
 	`)
 
@@ -545,16 +544,16 @@ func TestSQLRepository_ListUnreadByUserID_Success(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		AND is_read = false
 		ORDER BY created_at DESC
 	`)
@@ -635,16 +634,16 @@ func TestSQLRepository_ListUnreadByUserID_QueryError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		AND is_read = false
 		ORDER BY created_at DESC
 	`)
@@ -686,16 +685,16 @@ func TestSQLRepository_ListUnreadByUserID_ScanError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		AND is_read = false
 		ORDER BY created_at DESC
 	`)
@@ -758,16 +757,16 @@ func TestSQLRepository_ListUnreadByUserID_RowsError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id, 
+			id,
 			user_id,
 			title,
 			message,
 			type,
-			is_read, 
+			is_read,
 			created_at,
-			updated_at 
-		FROM notifications 
-		WHERE user_id = $1 
+			updated_at
+		FROM notifications
+		WHERE user_id = $1
 		AND is_read = false
 		ORDER BY created_at DESC
 	`)
@@ -841,8 +840,8 @@ func TestSQLRepository_CountUnreadByUserID_Success(t *testing.T) {
 	query := regexp.QuoteMeta(`
 		SELECT COUNT(*)
 		FROM notifications
-		WHERE user_id = $1 
-		AND is_read = false 
+		WHERE user_id = $1
+		AND is_read = false
 	`)
 
 	mock.ExpectQuery(query).
@@ -882,8 +881,8 @@ func TestSQLRepository_CountUnreadByUserID_DatabaseError(t *testing.T) {
 	query := regexp.QuoteMeta(`
 		SELECT COUNT(*)
 		FROM notifications
-		WHERE user_id = $1 
-		AND is_read = false 
+		WHERE user_id = $1
+		AND is_read = false
 	`)
 
 	mock.ExpectQuery(query).
@@ -919,11 +918,11 @@ func TestSQLRepository_MarkAsRead_Success(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		UPDATE notifications
-		SET 	
-			is_read = true, 
+		SET
+			is_read = true,
 			updated_at = $1
-		WHERE id = $2 
-		AND user_id = $3 	
+		WHERE id = $2
+		AND user_id = $3
 	`)
 
 	mock.ExpectExec(query).
@@ -962,11 +961,11 @@ func TestSQLRepository_MarkAsRead_DatabaseError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		UPDATE notifications
-		SET 	
-			is_read = true, 
+		SET
+			is_read = true,
 			updated_at = $1
-		WHERE id = $2 
-		AND user_id = $3 	
+		WHERE id = $2
+		AND user_id = $3
 	`)
 
 	mock.ExpectExec(query).
@@ -1004,11 +1003,11 @@ func TestSQLRepository_MarkAsRead_RowsAffectedError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		UPDATE notifications
-		SET 	
-			is_read = true, 
+		SET
+			is_read = true,
 			updated_at = $1
-		WHERE id = $2 
-		AND user_id = $3 	
+		WHERE id = $2
+		AND user_id = $3
 	`)
 
 	mock.ExpectExec(query).
@@ -1047,11 +1046,11 @@ func TestSQLRepository_MarkAsRead_NotFound(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		UPDATE notifications
-		SET 	
-			is_read = true, 
+		SET
+			is_read = true,
 			updated_at = $1
-		WHERE id = $2 
-		AND user_id = $3 	
+		WHERE id = $2
+		AND user_id = $3
 	`)
 
 	mock.ExpectExec(query).
@@ -1094,10 +1093,10 @@ func TestSQLRepository_MarkAllAsRead_Success(t *testing.T) {
 	query := regexp.QuoteMeta(`
 		UPDATE notifications
 		SET
-			is_read = true, 
-			updated_at = $1 
-		WHERE user_id = $2 
-		AND is_read = false 	
+			is_read = true,
+			updated_at = $1
+		WHERE user_id = $2
+		AND is_read = false
 	`)
 
 	mock.ExpectExec(query).
@@ -1135,10 +1134,10 @@ func TestSQLRepository_MarkAllAsRead_DatabaseError(t *testing.T) {
 	query := regexp.QuoteMeta(`
 		UPDATE notifications
 		SET
-			is_read = true, 
-			updated_at = $1 
-		WHERE user_id = $2 
-		AND is_read = false 	
+			is_read = true,
+			updated_at = $1
+		WHERE user_id = $2
+		AND is_read = false
 	`)
 
 	mock.ExpectExec(query).
@@ -1162,4 +1161,240 @@ func TestSQLRepository_MarkAllAsRead_DatabaseError(t *testing.T) {
 	}
 }
 
+func TestSQLRepository_CreateOnce_Success(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create SQL mock: %v", err)
+	}
+	defer db.Close()
 
+	repo := NewSQLRepository(db)
+
+	notification := &Notification{
+		UserID:  5,
+		Title:   "Booking reminder",
+		Message: "Your booking starts in 24 hours",
+		Type:    "booking_reminder",
+	}
+
+	dedupeKey := "booking_reminder:24h:10:5"
+
+	query := regexp.QuoteMeta(`
+		INSERT INTO notifications (
+			user_id,
+			title,
+			message,
+			type,
+			is_read,
+			dedupe_key,
+			created_at,
+			updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+		ON CONFLICT (dedupe_key)
+			WHERE dedupe_key IS NOT NULL
+		DO NOTHING
+		RETURNING id
+	`)
+
+	mock.ExpectQuery(query).
+		WithArgs(
+			notification.UserID,
+			notification.Title,
+			notification.Message,
+			notification.Type,
+			false,
+			dedupeKey,
+			sqlmock.AnyArg(),
+		).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"id"}).
+				AddRow(20),
+		)
+
+	created, err := repo.CreateOnce(
+		context.Background(),
+		notification,
+		dedupeKey,
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if !created {
+		t.Fatal("expected notification to be created")
+	}
+
+	if notification.ID != 20 {
+		t.Fatalf(
+			"expected notification ID 20, got %d",
+			notification.ID,
+		)
+	}
+
+	if notification.IsRead {
+		t.Fatal("expected notification to be unread")
+	}
+
+	if notification.CreatedAt.IsZero() {
+		t.Fatal("expected CreatedAt to be set")
+	}
+
+	if notification.UpdatedAt.IsZero() {
+		t.Fatal("expected UpdatedAt to be set")
+	}
+
+	if !notification.CreatedAt.Equal(notification.UpdatedAt) {
+		t.Fatal("expected CreatedAt and UpdatedAt to match")
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_CreateOnce_Duplicate(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create SQL mock: %v", err)
+	}
+	defer db.Close()
+
+	repo := NewSQLRepository(db)
+
+	notification := &Notification{
+		UserID:  5,
+		Title:   "Booking reminder",
+		Message: "Your booking starts in 24 hours",
+		Type:    "booking_reminder",
+	}
+
+	dedupeKey := "booking_reminder:24h:10:5"
+
+	query := regexp.QuoteMeta(`
+		INSERT INTO notifications (
+			user_id,
+			title,
+			message,
+			type,
+			is_read,
+			dedupe_key,
+			created_at,
+			updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+		ON CONFLICT (dedupe_key)
+			WHERE dedupe_key IS NOT NULL
+		DO NOTHING
+		RETURNING id
+	`)
+
+	mock.ExpectQuery(query).
+		WithArgs(
+			notification.UserID,
+			notification.Title,
+			notification.Message,
+			notification.Type,
+			false,
+			dedupeKey,
+			sqlmock.AnyArg(),
+		).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"id"}),
+		)
+
+	created, err := repo.CreateOnce(
+		context.Background(),
+		notification,
+		dedupeKey,
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if created {
+		t.Fatal("expected duplicate notification not to be created")
+	}
+
+	if notification.ID != 0 {
+		t.Fatalf(
+			"expected notification ID to remain 0, got %d",
+			notification.ID,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_CreateOnce_DatabaseError(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create SQL mock: %v", err)
+	}
+	defer db.Close()
+
+	repo := NewSQLRepository(db)
+
+	notification := &Notification{
+		UserID:  5,
+		Title:   "Booking reminder",
+		Message: "Your booking starts in 24 hours",
+		Type:    "booking_reminder",
+	}
+
+	dedupeKey := "booking_reminder:24h:10:5"
+	repoErr := errors.New("database unavailable")
+
+	query := regexp.QuoteMeta(`
+		INSERT INTO notifications (
+			user_id,
+			title,
+			message,
+			type,
+			is_read,
+			dedupe_key,
+			created_at,
+			updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+		ON CONFLICT (dedupe_key)
+			WHERE dedupe_key IS NOT NULL
+		DO NOTHING
+		RETURNING id
+	`)
+
+	mock.ExpectQuery(query).
+		WithArgs(
+			notification.UserID,
+			notification.Title,
+			notification.Message,
+			notification.Type,
+			false,
+			dedupeKey,
+			sqlmock.AnyArg(),
+		).
+		WillReturnError(repoErr)
+
+	created, err := repo.CreateOnce(
+		context.Background(),
+		notification,
+		dedupeKey,
+	)
+
+	if created {
+		t.Fatal("expected created to be false")
+	}
+
+	if !errors.Is(err, repoErr) {
+		t.Fatalf(
+			"expected database error, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}

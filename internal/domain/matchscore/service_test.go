@@ -7,8 +7,9 @@ import (
 )
 
 type mockRepository struct {
-	listCandidatesFn     func(context.Context, uint, uint) ([]CandidateData, error)
-	jobBelongsToClientFn func(context.Context, uint, uint) (bool, error)
+	listCandidatesFn         func(context.Context, uint, uint) ([]CandidateData, error)
+	jobBelongsToClientFn     func(context.Context, uint, uint) (bool, error)
+	listOpenJobsForCleanerFn func(context.Context, uint) ([]JobCandidateData, error)
 }
 
 func (m *mockRepository) ListCandidates(
@@ -41,6 +42,20 @@ func (m *mockRepository) JobBelongsToClient(
 	}
 
 	return false, nil
+}
+
+func (m *mockRepository) ListOpenJobsForCleaner(
+	ctx context.Context,
+	cleanerID uint,
+) ([]JobCandidateData, error) {
+	if m.listOpenJobsForCleanerFn != nil {
+		return m.listOpenJobsForCleanerFn(
+			ctx,
+			cleanerID,
+		)
+	}
+
+	return nil, nil
 }
 
 func TestService_RankJobCandidates_Success(t *testing.T) {
@@ -956,5 +971,122 @@ func TestCalculateCandidateMatch_IncludesWhyYoureSeeingThis(t *testing.T) {
 				reason.Points,
 			)
 		}
+	}
+}
+
+func TestCalculateJobLocationScore_ExactLondonMatch(t *testing.T) {
+	score := calculateJobLocationScore(
+		"London",
+		"London",
+		"E",
+	)
+
+	if score != 40 {
+		t.Fatalf(
+			"expected London exact match score 40, got %d",
+			score,
+		)
+	}
+}
+
+func TestCalculateJobLocationScore_ManchesterDoesNotMatchPostcodeLetter(t *testing.T) {
+	score := calculateJobLocationScore(
+		"Manchester",
+		"London",
+		"E",
+	)
+
+	if score != 0 {
+		t.Fatalf(
+			"expected Manchester location score 0 for London cleaner with postcode area E, got %d",
+			score,
+		)
+	}
+}
+
+func TestCalculateJobMatch_LondonAirbnbScores100(t *testing.T) {
+	candidate := JobCandidateData{
+		JobID:               13,
+		ClientID:            9,
+		CleanerID:           15,
+		Title:               "Repeat Airbnb turnover clean",
+		JobLocation:         "London",
+		JobType:             "airbnb",
+		ListingType:         "shift",
+		Budget:              80,
+		CleanerLocation:     "London",
+		CleanerPostcodeArea: "E",
+		ServicesOffered:     "end_of_tenancy, deep_clean, airbnb",
+		AvailabilityStatus:  "available_immediately",
+	}
+
+	result := calculateJobMatch(candidate)
+
+	if result.Breakdown.ServiceFit != 60 {
+		t.Fatalf(
+			"expected service fit 60, got %d",
+			result.Breakdown.ServiceFit,
+		)
+	}
+
+	if result.Breakdown.Location != 40 {
+		t.Fatalf(
+			"expected location score 40, got %d",
+			result.Breakdown.Location,
+		)
+	}
+
+	if result.MatchScore != 100 {
+		t.Fatalf(
+			"expected total match score 100, got %d",
+			result.MatchScore,
+		)
+	}
+}
+
+func TestCalculateJobMatch_ManchesterAirbnbScores60(t *testing.T) {
+	candidate := JobCandidateData{
+		JobID:               5,
+		ClientID:            5,
+		CleanerID:           15,
+		Title:               "Weekend Airbnb turnover",
+		JobLocation:         "Manchester",
+		JobType:             "airbnb",
+		ListingType:         "shift",
+		Budget:              60,
+		CleanerLocation:     "London",
+		CleanerPostcodeArea: "E",
+		ServicesOffered:     "end_of_tenancy, deep_clean, airbnb",
+		AvailabilityStatus:  "available_immediately",
+	}
+
+	result := calculateJobMatch(candidate)
+
+	if result.Breakdown.ServiceFit != 60 {
+		t.Fatalf(
+			"expected service fit 60, got %d",
+			result.Breakdown.ServiceFit,
+		)
+	}
+
+	if result.Breakdown.Location != 0 {
+		t.Fatalf(
+			"expected Manchester location score 0, got %d",
+			result.Breakdown.Location,
+		)
+	}
+
+	if result.MatchScore != 60 {
+		t.Fatalf(
+			"expected total match score 60, got %d",
+			result.MatchScore,
+		)
+	}
+
+	if result.MatchLabel != "Potential Match" {
+		t.Fatalf(
+			"expected Potential Match label, got %q",
+			result.MatchLabel,
+		)
 	}
 }

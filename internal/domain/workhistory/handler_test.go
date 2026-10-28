@@ -52,14 +52,14 @@ func TestHandler_GetMine_CleanerSuccess(
 	now := time.Now()
 
 	repo := &mockRepository{
-		listByCleanerIDFn: func(
+		listByUserIDFn: func(
 			ctx context.Context,
-			cleanerID uint,
+			userID uint,
 		) ([]WorkHistoryEntry, error) {
-			if cleanerID != 8 {
+			if userID != 8 {
 				t.Fatalf(
 					"expected cleaner id 8, got %d",
-					cleanerID,
+					userID,
 				)
 			}
 
@@ -128,14 +128,14 @@ func TestHandler_GetMine_ClientSuccess(
 	t *testing.T,
 ) {
 	repo := &mockRepository{
-		listByClientIDFn: func(
+		listByUserIDFn: func(
 			ctx context.Context,
-			clientID uint,
+			userID uint,
 		) ([]WorkHistoryEntry, error) {
-			if clientID != 5 {
+			if userID != 5 {
 				t.Fatalf(
 					"expected client id 5, got %d",
-					clientID,
+					userID,
 				)
 			}
 
@@ -242,7 +242,7 @@ func TestHandler_GetMine_Forbidden(
 	req = workHistoryRequestWithUser(
 		req,
 		7,
-		"user",
+		"unknown",
 	)
 
 	rec := httptest.NewRecorder()
@@ -270,7 +270,7 @@ func TestHandler_GetMine_RepositoryError(
 	)
 
 	repo := &mockRepository{
-		listByCleanerIDFn: func(
+		listByUserIDFn: func(
 			context.Context,
 			uint,
 		) ([]WorkHistoryEntry, error) {
@@ -755,6 +755,44 @@ func TestHandler_GetBookingHistory_RepositoryError(
 		t.Fatalf(
 			"expected status %d, got %d: %s",
 			http.StatusInternalServerError,
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+}
+
+func TestHandler_GetMine_InvalidUserID(
+	t *testing.T,
+) {
+	handler := NewHandler(
+		NewService(
+			&mockRepository{},
+		),
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/work-history/me",
+		nil,
+	)
+
+	req = workHistoryRequestWithUser(
+		req,
+		0,
+		"cleaner",
+	)
+
+	rec := httptest.NewRecorder()
+
+	handler.GetMine(
+		rec,
+		req,
+	)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
 			rec.Code,
 			rec.Body.String(),
 		)

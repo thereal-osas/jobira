@@ -545,6 +545,651 @@ func TestUpdateStatus_RepositoryError(
 	}
 }
 
+func TestGetEntitlements_InvalidUserID(t *testing.T) {
+	service := NewService(
+		&MockRepository{},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		0,
+	)
+
+	if entitlements != nil {
+		t.Fatal("expected nil entitlements")
+	}
+
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf(
+			"expected ErrInvalidInput got %v",
+			err,
+		)
+	}
+}
+
+func TestGetEntitlements_SubscriptionLookupError(
+	t *testing.T,
+) {
+	lookupErr := errors.New(
+		"subscription lookup failed",
+	)
+
+	service := NewService(
+		&MockRepository{
+			getByUserErr: lookupErr,
+		},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		10,
+	)
+
+	if entitlements != nil {
+		t.Fatal("expected nil entitlements")
+	}
+
+	if !errors.Is(err, lookupErr) {
+		t.Fatalf(
+			"expected subscription lookup error got %v",
+			err,
+		)
+	}
+}
+
+func TestGetEntitlements_NoPlanID(t *testing.T) {
+	service := NewService(
+		&MockRepository{
+			subscription: &UserSubscription{
+				ID:     1,
+				UserID: 10,
+				Status: "active",
+				PlanID: nil,
+			},
+		},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		10,
+	)
+
+	if entitlements != nil {
+		t.Fatal("expected nil entitlements")
+	}
+
+	if !errors.Is(err, ErrPlanNotFound) {
+		t.Fatalf(
+			"expected ErrPlanNotFound got %v",
+			err,
+		)
+	}
+}
+
+func TestGetEntitlements_ZeroPlanID(t *testing.T) {
+	planID := uint(0)
+
+	service := NewService(
+		&MockRepository{
+			subscription: &UserSubscription{
+				ID:     1,
+				UserID: 10,
+				Status: "active",
+				PlanID: &planID,
+			},
+		},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		10,
+	)
+
+	if entitlements != nil {
+		t.Fatal("expected nil entitlements")
+	}
+
+	if !errors.Is(err, ErrPlanNotFound) {
+		t.Fatalf(
+			"expected ErrPlanNotFound got %v",
+			err,
+		)
+	}
+}
+
+func TestGetEntitlements_PlanLookupError(
+	t *testing.T,
+) {
+	planID := uint(3)
+	lookupErr := errors.New("plan lookup failed")
+
+	service := NewService(
+		&MockRepository{
+			subscription: &UserSubscription{
+				ID:     1,
+				UserID: 10,
+				PlanID: &planID,
+				Status: "active",
+			},
+			getPlanErr: lookupErr,
+		},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		10,
+	)
+
+	if entitlements != nil {
+		t.Fatal("expected nil entitlements")
+	}
+
+	if !errors.Is(err, lookupErr) {
+		t.Fatalf(
+			"expected plan lookup error got %v",
+			err,
+		)
+	}
+}
+
+func TestGetEntitlements_ActiveCleaningCompany(
+	t *testing.T,
+) {
+	planID := uint(3)
+
+	service := NewService(
+		&MockRepository{
+			subscription: &UserSubscription{
+				ID:     1,
+				UserID: 10,
+				PlanID: &planID,
+				Status: "active",
+			},
+			plan: &SubscriptionPlan{
+				ID:              3,
+				Name:            "Cleaning Company Monthly",
+				RoleType:        "company",
+				PlanType:        "company",
+				PricePence:      2500,
+				BillingInterval: "monthly",
+
+				ApplicationLimit: 999999,
+				JobPostLimit:     999999,
+				CleanerSeatLimit: 3,
+
+				PostingIncluded:     true,
+				AnalyticsEnabled:    true,
+				TeamManagement:      true,
+				RecruitmentTools:    false,
+				DomesticOnly:        false,
+				JobPulseEnabled:     true,
+				RebookingEnabled:    true,
+				MyCleanersEnabled:   false,
+				CompanyProfile:      true,
+				SharedTeamProfile:   true,
+				ApplicantManagement: true,
+
+				IncludePermanentSeats:        3,
+				ExtraPermanentSeatPricePence: 299,
+			},
+		},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		10,
+	)
+
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if entitlements == nil {
+		t.Fatal("expected entitlements")
+	}
+
+	if entitlements.PlanID != 3 {
+		t.Fatalf(
+			"expected plan ID 3 got %d",
+			entitlements.PlanID,
+		)
+	}
+
+	if entitlements.PlanType != "company" {
+		t.Fatalf(
+			"expected company plan got %q",
+			entitlements.PlanType,
+		)
+	}
+
+	if !entitlements.IsActive {
+		t.Fatal("expected active subscription")
+	}
+
+	if entitlements.IsTrial {
+		t.Fatal("did not expect trial subscription")
+	}
+
+	if !entitlements.CanApply {
+		t.Fatal("expected company to be able to apply")
+	}
+
+	if !entitlements.CanPostJob {
+		t.Fatal("expected company to be able to post jobs")
+	}
+
+	if !entitlements.PostingIncluded {
+		t.Fatal("expected posting included")
+	}
+
+	if !entitlements.AnalyticsEnabled {
+		t.Fatal("expected analytics enabled")
+	}
+
+	if !entitlements.TeamManagement {
+		t.Fatal("expected team management")
+	}
+
+	if !entitlements.CompanyProfile {
+		t.Fatal("expected company profile")
+	}
+
+	if !entitlements.SharedTeamProfile {
+		t.Fatal("expected shared team profile")
+	}
+
+	if !entitlements.ApplicantManagement {
+		t.Fatal("expected applicant management")
+	}
+
+	if entitlements.RecruitmentTools {
+		t.Fatal(
+			"did not expect recruiter-specific tools",
+		)
+	}
+
+	if entitlements.IncludePermanentSeats != 3 {
+		t.Fatalf(
+			"expected 3 permanent seats got %d",
+			entitlements.IncludePermanentSeats,
+		)
+	}
+
+	if entitlements.ExtraPermanentSeatPricePence != 299 {
+		t.Fatalf(
+			"expected extra seat price 299 got %d",
+			entitlements.ExtraPermanentSeatPricePence,
+		)
+	}
+}
+
+func TestGetEntitlements_TrialSolo(
+	t *testing.T,
+) {
+	planID := uint(11)
+
+	service := NewService(
+		&MockRepository{
+			subscription: &UserSubscription{
+				ID:     2,
+				UserID: 20,
+				PlanID: &planID,
+				Status: "trial",
+			},
+			plan: &SubscriptionPlan{
+				ID:               11,
+				Name:             "Solo Monthly",
+				RoleType:         "cleaner",
+				PlanType:         "solo",
+				BillingInterval:  "monthly",
+				ApplicationLimit: 999999,
+				JobPostLimit:     999999,
+
+				PostingIncluded:  true,
+				AnalyticsEnabled: true,
+				JobPulseEnabled:  true,
+				RebookingEnabled: true,
+
+				IncludePermanentSeats: 1,
+			},
+		},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		20,
+	)
+
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if !entitlements.IsTrial {
+		t.Fatal("expected trial subscription")
+	}
+
+	if entitlements.IsActive {
+		t.Fatal("did not expect active status")
+	}
+
+	if !entitlements.CanApply {
+		t.Fatal(
+			"expected trial cleaner to be able to apply",
+		)
+	}
+
+	if !entitlements.CanPostJob {
+		t.Fatal(
+			"expected trial cleaner to be able to post",
+		)
+	}
+
+	if !entitlements.AnalyticsEnabled {
+		t.Fatal("expected analytics during trial")
+	}
+
+	if !entitlements.JobPulseEnabled {
+		t.Fatal("expected Job Pulse during trial")
+	}
+
+	if entitlements.TeamManagement {
+		t.Fatal(
+			"solo plan should not have team management",
+		)
+	}
+
+	if entitlements.IncludePermanentSeats != 1 {
+		t.Fatalf(
+			"expected 1 seat got %d",
+			entitlements.IncludePermanentSeats,
+		)
+	}
+}
+
+func TestGetEntitlements_Household(
+	t *testing.T,
+) {
+	planID := uint(9)
+
+	service := NewService(
+		&MockRepository{
+			subscription: &UserSubscription{
+				ID:     3,
+				UserID: 30,
+				PlanID: &planID,
+				Status: "active",
+			},
+			plan: &SubscriptionPlan{
+				ID:               9,
+				Name:             "Household Monthly",
+				RoleType:         "client",
+				PlanType:         "household",
+				BillingInterval:  "monthly",
+				ApplicationLimit: 0,
+				JobPostLimit:     999999,
+
+				PostingIncluded:   true,
+				AnalyticsEnabled:  true,
+				DomesticOnly:      true,
+				RebookingEnabled:  true,
+				MyCleanersEnabled: true,
+
+				ApplicantManagement: true,
+			},
+		},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		30,
+	)
+
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if entitlements.PlanType != "household" {
+		t.Fatalf(
+			"expected household got %q",
+			entitlements.PlanType,
+		)
+	}
+
+	if !entitlements.DomesticOnly {
+		t.Fatal("expected domestic-only restriction")
+	}
+
+	if !entitlements.MyCleanersEnabled {
+		t.Fatal("expected My Cleaners")
+	}
+
+	if !entitlements.RebookingEnabled {
+		t.Fatal("expected rebooking")
+	}
+
+	if !entitlements.CanPostJob {
+		t.Fatal(
+			"expected household subscriber to post jobs",
+		)
+	}
+
+	if entitlements.CanApply {
+		t.Fatal(
+			"household client should not apply to jobs",
+		)
+	}
+
+	if entitlements.TeamManagement {
+		t.Fatal(
+			"household should not have team management",
+		)
+	}
+
+	if entitlements.RecruitmentTools {
+		t.Fatal(
+			"household should not have recruitment tools",
+		)
+	}
+}
+
+func TestGetEntitlements_Recruiter(
+	t *testing.T,
+) {
+	planID := uint(18)
+
+	service := NewService(
+		&MockRepository{
+			subscription: &UserSubscription{
+				ID:     4,
+				UserID: 40,
+				PlanID: &planID,
+				Status: "active",
+			},
+			plan: &SubscriptionPlan{
+				ID:               18,
+				Name:             "Recruiter / Agency Monthly",
+				RoleType:         "recruiter",
+				PlanType:         "recruiter",
+				BillingInterval:  "monthly",
+				ApplicationLimit: 0,
+				JobPostLimit:     999999,
+
+				PostingIncluded:     true,
+				AnalyticsEnabled:    true,
+				RecruitmentTools:    true,
+				JobPulseEnabled:     true,
+				ApplicantManagement: true,
+
+				IncludePermanentSeats:        1,
+				ExtraPermanentSeatPricePence: 299,
+			},
+		},
+	)
+
+	entitlements, err := service.GetEntitlements(
+		context.Background(),
+		40,
+	)
+
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if !entitlements.RecruitmentTools {
+		t.Fatal("expected recruitment tools")
+	}
+
+	if !entitlements.ApplicantManagement {
+		t.Fatal("expected applicant management")
+	}
+
+	if !entitlements.CanPostJob {
+		t.Fatal(
+			"expected recruiter to be able to post jobs",
+		)
+	}
+
+	if entitlements.CanApply {
+		t.Fatal(
+			"recruiter should not apply to cleaner jobs",
+		)
+	}
+
+	if entitlements.DomesticOnly {
+		t.Fatal(
+			"recruiter should not be domestic-only",
+		)
+	}
+
+	if entitlements.MyCleanersEnabled {
+		t.Fatal(
+			"recruiter should not have My Cleaners",
+		)
+	}
+
+	if entitlements.CompanyProfile {
+		t.Fatal(
+			"recruiter should not have cleaning company profile",
+		)
+	}
+}
+
+func TestGetEntitlements_NoAccessStatuses(
+	t *testing.T,
+) {
+	statuses := []string{
+		"past_due",
+		"cancelled",
+		"expired",
+	}
+
+	for _, status := range statuses {
+		t.Run(status, func(t *testing.T) {
+			planID := uint(3)
+
+			service := NewService(
+				&MockRepository{
+					subscription: &UserSubscription{
+						ID:     5,
+						UserID: 50,
+						PlanID: &planID,
+						Status: status,
+					},
+					plan: &SubscriptionPlan{
+						ID:               3,
+						Name:             "Cleaning Company Monthly",
+						RoleType:         "company",
+						PlanType:         "company",
+						BillingInterval:  "monthly",
+						ApplicationLimit: 999999,
+						JobPostLimit:     999999,
+
+						PostingIncluded:     true,
+						AnalyticsEnabled:    true,
+						TeamManagement:      true,
+						RecruitmentTools:    true,
+						DomesticOnly:        true,
+						JobPulseEnabled:     true,
+						RebookingEnabled:    true,
+						MyCleanersEnabled:   true,
+						CompanyProfile:      true,
+						SharedTeamProfile:   true,
+						ApplicantManagement: true,
+
+						IncludePermanentSeats:        3,
+						ExtraPermanentSeatPricePence: 299,
+					},
+				},
+			)
+
+			entitlements, err :=
+				service.GetEntitlements(
+					context.Background(),
+					50,
+				)
+
+			if err != nil {
+				t.Fatalf(
+					"unexpected error: %v",
+					err,
+				)
+			}
+
+			if entitlements.IsActive {
+				t.Fatal(
+					"expected inactive subscription",
+				)
+			}
+
+			if entitlements.IsTrial {
+				t.Fatal(
+					"expected non-trial subscription",
+				)
+			}
+
+			if entitlements.CanApply {
+				t.Fatal(
+					"expected application access disabled",
+				)
+			}
+
+			if entitlements.CanPostJob {
+				t.Fatal(
+					"expected posting access disabled",
+				)
+			}
+
+			if entitlements.PostingIncluded ||
+				entitlements.AnalyticsEnabled ||
+				entitlements.TeamManagement ||
+				entitlements.RecruitmentTools ||
+				entitlements.DomesticOnly ||
+				entitlements.JobPulseEnabled ||
+				entitlements.RebookingEnabled ||
+				entitlements.MyCleanersEnabled ||
+				entitlements.CompanyProfile ||
+				entitlements.SharedTeamProfile ||
+				entitlements.ApplicantManagement {
+				t.Fatal(
+					"expected gated entitlements disabled",
+				)
+			}
+		})
+	}
+}
+
 func TestIsAllowedStatus(t *testing.T) {
 	valid := []string{
 		"trial",

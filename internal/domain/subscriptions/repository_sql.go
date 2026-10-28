@@ -17,21 +17,34 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 
 func (r *SQLRepository) ListPlans(ctx context.Context) ([]SubscriptionPlan, error) {
 	query := `
-		SELECT 
-			id, 
-			name, 
-			role_type, 
-			price_pence, 
-			billing_interval, 
-			application_limit, 
-			job_post_limit, 
+		SELECT
+			id,
+			name,
+			role_type,
+			price_pence,
+			billing_interval,
+			application_limit,
+			job_post_limit,
 			cleaner_seat_limit,
+			posting_included,
+			analytics_enabled,
+			team_management,
+			recruitment_tools,
+			domestic_only,
+			job_pulse_enabled,
+			rebooking_enabled,
+			my_cleaners_enabled,
+			company_profile,
+			shared_team_profile,
+			applicant_management,
+			included_permanent_seats,
+			extra_permanent_seat_price_pence,
 			is_active,
 			created_at,
-			updated_at 
-		FROM subscription_plans 
-		WHERE is_active = true 
-		ORDER BY price_pence ASC 	
+			updated_at
+		FROM subscription_plans
+		WHERE is_active = true
+		ORDER BY price_pence ASC
 	`
 
 	rows, err := r.db.QueryContext(ctx, query)
@@ -45,23 +58,10 @@ func (r *SQLRepository) ListPlans(ctx context.Context) ([]SubscriptionPlan, erro
 	for rows.Next() {
 		var plan SubscriptionPlan
 
-		err := rows.Scan(
-			&plan.ID,
-			&plan.Name,
-			&plan.RoleType,
-			&plan.PricePence,
-			&plan.BillingInterval,
-			&plan.ApplicationLimit, 
-			&plan.JobPostLimit,
-			&plan.CleanerSeatLimit,
-			&plan.IsActive, 
-			&plan.CreatedAt,
-			&plan.UpdatedAt,
-		)
-		if err != nil {
+		if err := scanSubscriptionPlan(rows, &plan); err != nil {
 			return nil, err
 		}
-		
+
 		plans = append(plans, plan)
 	}
 
@@ -70,44 +70,51 @@ func (r *SQLRepository) ListPlans(ctx context.Context) ([]SubscriptionPlan, erro
 	}
 
 	return plans, nil
-	
+
 }
-func (r *SQLRepository)	GetPlanByID(ctx context.Context, id uint) (*SubscriptionPlan, error) {
+
+func (r *SQLRepository) GetPlanByID(ctx context.Context, id uint) (*SubscriptionPlan, error) {
 	query := `
-		SELECT 
-			id, 
-			name, 
-			role_type, 
-			price_pence, 
-			billing_interval, 
-			application_limit, 
-			job_post_limit, 
+		SELECT
+			id,
+			name,
+			role_type,
+			plan_type,
+			price_pence,
+			billing_interval,
+			application_limit,
+			job_post_limit,
 			cleaner_seat_limit,
+			posting_included,
+			analytics_enabled,
+			team_management,
+			recruitment_tools,
+			domestic_only,
+			job_pulse_enabled,
+			rebooking_enabled,
+			my_cleaners_enabled,
+			company_profile,
+			shared_team_profile,
+			applicant_management,
+			included_permanent_seats,
+			extra_permanent_seat_price_pence,
 			is_active,
 			created_at,
-			updated_at 
-		FROM subscription_plans 
-		WHERE id = $1  
-		LIMIT 1 	
+			updated_at
+		FROM subscription_plans
+		WHERE id = $1
+		LIMIT 1
 	`
 
 	var plan SubscriptionPlan
 
-		err := r.db.QueryRowContext(ctx, query, id).Scan(
-			&plan.ID,
-			&plan.Name,
-			&plan.RoleType,
-			&plan.PricePence,
-			&plan.BillingInterval,
-			&plan.ApplicationLimit, 
-			&plan.JobPostLimit,
-			&plan.CleanerSeatLimit,
-			&plan.IsActive, 
-			&plan.CreatedAt,
-			&plan.UpdatedAt,
-		)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrPlanNotFound
+	err := scanSubscriptionPlan(
+		r.db.QueryRowContext(ctx, query, id),
+		&plan,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrPlanNotFound
 	}
 
 	if err != nil {
@@ -115,10 +122,48 @@ func (r *SQLRepository)	GetPlanByID(ctx context.Context, id uint) (*Subscription
 	}
 
 	return &plan, nil
-	
+
 }
-func (r *SQLRepository)	CreateOrUpdateUserSubscription(ctx context.Context, userID uint, planID uint, status string) (*UserSubscription, error) {
-	now  := time.Now()
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanSubscriptionPlan(
+	row scanner,
+	plan *SubscriptionPlan,
+) error {
+	return row.Scan(
+		&plan.ID,
+		&plan.Name,
+		&plan.RoleType,
+		&plan.PlanType,
+		&plan.PricePence,
+		&plan.BillingInterval,
+		&plan.ApplicationLimit,
+		&plan.JobPostLimit,
+		&plan.CleanerSeatLimit,
+		&plan.PostingIncluded,
+		&plan.AnalyticsEnabled,
+		&plan.TeamManagement,
+		&plan.RecruitmentTools,
+		&plan.DomesticOnly,
+		&plan.JobPulseEnabled,
+		&plan.RebookingEnabled,
+		&plan.MyCleanersEnabled,
+		&plan.CompanyProfile,
+		&plan.SharedTeamProfile,
+		&plan.ApplicantManagement,
+		&plan.IncludePermanentSeats,
+		&plan.ExtraPermanentSeatPricePence,
+		&plan.IsActive,
+		&plan.CreatedAt,
+		&plan.UpdatedAt,
+	)
+}
+
+func (r *SQLRepository) CreateOrUpdateUserSubscription(ctx context.Context, userID uint, planID uint, status string) (*UserSubscription, error) {
+	now := time.Now()
 
 	query := `
 		INSERT INTO user_subscriptions (
@@ -131,21 +176,21 @@ func (r *SQLRepository)	CreateOrUpdateUserSubscription(ctx context.Context, user
 		)
 		VALUES ($1, $2, $3, $4, $4, $4)
 		ON CONFLICT (user_id)
-		DO UPDATE SET 
-			plan_id = EXCLUDED.plan_id, 
-			status = EXCLUDED.status, 
-			updated_at = EXCLUDED.updated_at 
-		RETURNING 
-			id, 
-			user_id, 
-			plan_id, 
-			status, 
-			trial_started_at, 
-			trial_ends_at, 
-			current_period_start, 
-			current_period_end, 
-			created_at, 
-			updated_at  		
+		DO UPDATE SET
+			plan_id = EXCLUDED.plan_id,
+			status = EXCLUDED.status,
+			updated_at = EXCLUDED.updated_at
+		RETURNING
+			id,
+			user_id,
+			plan_id,
+			status,
+			trial_started_at,
+			trial_ends_at,
+			current_period_start,
+			current_period_end,
+			created_at,
+			updated_at
 	`
 
 	var subscription UserSubscription
@@ -191,26 +236,25 @@ func (r *SQLRepository)	CreateOrUpdateUserSubscription(ctx context.Context, user
 	return &subscription, nil
 }
 
-
-func (r *SQLRepository)	GetByUserID(ctx context.Context, userID uint) (*UserSubscription, error) {
+func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubscription, error) {
 	query := `
-		SELECT 
-			id, 
-			user_id, 
-			plan_id, 
-			status, 
-			trial_started_at, 
-			trial_ends_at, 
-			current_period_start, 
+		SELECT
+			id,
+			user_id,
+			plan_id,
+			plan_type,
+			status,
+			trial_started_at,
+			trial_ends_at,
+			current_period_start,
 			current_period_end,
 			created_at,
-			updated_at 
-		FROM user_subscriptions 
-		WHERE user_id = $1  
-		LIMIT 1 	
+			updated_at
+		FROM user_subscriptions
+		WHERE user_id = $1
+		LIMIT 1
 	`
 
-	
 	var subscription UserSubscription
 	var planIDValue sql.NullInt64
 	var trialEndsAt sql.NullTime
@@ -247,7 +291,7 @@ func (r *SQLRepository)	GetByUserID(ctx context.Context, userID uint) (*UserSubs
 		subscription.TrialEndsAt = &trialEndsAt.Time
 	}
 
-		if CurrentPeriodStart.Valid {
+	if CurrentPeriodStart.Valid {
 		subscription.CurrentPeriodStart = &CurrentPeriodStart.Time
 	}
 
@@ -258,12 +302,12 @@ func (r *SQLRepository)	GetByUserID(ctx context.Context, userID uint) (*UserSubs
 	return &subscription, nil
 
 }
-func (r *SQLRepository)	UpdateStatus(ctx context.Context, userID uint, status string) error {
+func (r *SQLRepository) UpdateStatus(ctx context.Context, userID uint, status string) error {
 	query := `
 		UPDATE user_subscriptions
-		SET status = $1, 
-			updated_at = $2 
-		WHERE user_id = $3 	
+		SET status = $1,
+			updated_at = $2
+		WHERE user_id = $3
 	`
 
 	result, err := r.db.ExecContext(ctx, query, status, time.Now(), userID)
