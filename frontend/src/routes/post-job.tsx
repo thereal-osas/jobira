@@ -36,7 +36,7 @@ function PostJobPage() {
 
   const [form, setForm] = useState({
     title: "Office Cleaning Professional",
-    location: "Manchester city centre",
+    location: "",
     type: "Commercial",
     listing_type: "job",
     pay: "18",
@@ -190,8 +190,13 @@ function PostJobPage() {
                         className="h-11 pl-9"
                         value={form.location}
                         onChange={(event) => update("location", event.target.value)}
+                        placeholder="e.g. Flat 2, 10 High Street, M1 1AE"
+                        aria-describedby="location-hint"
                       />
                     </div>
+                    <p id="location-hint" className="mt-1 text-[11px] text-muted-foreground">
+                      Include the UK postcode so nearby cleaners can be matched by distance.
+                    </p>
                   </div>
                   <div>
                     <Label htmlFor="type">Work category</Label>

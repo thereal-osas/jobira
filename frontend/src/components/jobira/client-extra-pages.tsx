@@ -3,32 +3,25 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
-  BriefcaseBusiness,
   CalendarDays,
   Check,
   CheckCircle2,
-  Clock,
   CreditCard,
   Heart,
   Loader2,
   MapPin,
-  MoreHorizontal,
   Pencil,
   Plus,
   PoundSterling,
-  Search,
   Star,
   Trash2,
-  UserCheck,
-  Users,
-  X,
 } from "lucide-react";
 import { MetricGrid, PortalTitle } from "./portal-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { jobsApi, applicationsApi, favoritesApi, reviewsApi, bookingsApi, billingApi, type Job, type Application, ApiError } from "@/lib/api";
+import { jobsApi, favoritesApi, reviewsApi, billingApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 
 export function ClientPostJobPage() {
@@ -39,7 +32,7 @@ export function ClientPostJobPage() {
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     title: "Regular home clean",
-    location: "Canary Wharf, London",
+    location: "",
     service: "Domestic cleaning",
     budget: "60",
     details: "Two-bedroom flat requiring a reliable weekly clean.",
@@ -157,8 +150,12 @@ export function ClientPostJobPage() {
                     className="pl-9"
                     value={form.location}
                     onChange={(event) => update("location", event.target.value)}
+                    placeholder="e.g. Flat 2, 10 High Street, M1 1AE"
                   />
                 </div>
+                <span className="mt-1 block text-[11px] font-normal text-muted-foreground">
+                  Include the UK postcode so nearby cleaners can be matched by distance.
+                </span>
               </label>
             </div>
           </div>
@@ -256,296 +253,6 @@ export function ClientPostJobPage() {
           )}
         </div>
       </section>
-    </>
-  );
-}
-
-const fallbackJobs: Job[] = [
-  {
-    id: 1,
-    client_id: 1,
-    title: "Regular home clean",
-    description: "Weekly flat clean",
-    location: "Canary Wharf",
-    job_type: "Domestic",
-    listing_type: "job",
-    budget: 60,
-    status: "active",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 2,
-    client_id: 1,
-    title: "End of tenancy clean",
-    description: "Full move out clean",
-    location: "Stratford",
-    job_type: "One-off",
-    listing_type: "job",
-    budget: 180,
-    status: "in_progress",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 3,
-    client_id: 1,
-    title: "Office clean (evening)",
-    description: "Evening commercial clean",
-    location: "Shoreditch",
-    job_type: "Commercial",
-    listing_type: "shift",
-    budget: 120,
-    status: "open",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-];
-
-export function ClientJobsPage() {
-  const queryClient = useQueryClient();
-  const [tab, setTab] = useState("All");
-  const [search, setSearch] = useState("");
-  const [selectedJob, setSelectedJob] = useState<Job | null>(null);
-  const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
-
-  // Fetch client jobs
-  const { data: jobs, isLoading } = useQuery<Job[]>({
-    queryKey: ["client", "jobs"],
-    queryFn: async () => {
-      try {
-        const mine = await jobsApi.listMine();
-        return mine && mine.length > 0 ? mine : fallbackJobs;
-      } catch {
-        return fallbackJobs;
-      }
-    },
-  });
-
-  // Fetch applications when a job is selected
-  const { data: applications, isLoading: loadingApps } = useQuery<Application[]>({
-    queryKey: ["applications", "job", selectedJob?.id],
-    queryFn: async () => {
-      if (!selectedJob) return [];
-      try {
-        return await applicationsApi.listForJob(selectedJob.id);
-      } catch {
-        return [];
-      }
-    },
-    enabled: Boolean(selectedJob),
-  });
-
-  // Mutation to accept applicant and create booking
-  const acceptMutation = useMutation({
-    mutationFn: async ({ appId, cleanerId }: { appId: number; cleanerId: number }) => {
-      if (!selectedJob) return;
-      return await bookingsApi.create({
-        job_id: selectedJob.id,
-        cleaner_id: cleanerId,
-        application_id: appId,
-        scheduled_at: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
-      });
-    },
-    onSuccess: () => {
-      setBookingSuccess("Proposal accepted! A confirmed booking has been created.");
-      void queryClient.invalidateQueries({ queryKey: ["client", "jobs"] });
-      void queryClient.invalidateQueries({ queryKey: ["client", "bookings"] });
-    },
-  });
-
-  const allJobs = jobs ?? fallbackJobs;
-  const filtered = allJobs.filter((job) => {
-    const matchesTab =
-      tab === "All" ||
-      job.status.toLowerCase() === tab.toLowerCase() ||
-      (tab === "Open" && (job.status === "open" || job.status === "active"));
-    const matchesSearch =
-      search === "" ||
-      job.title.toLowerCase().includes(search.toLowerCase()) ||
-      job.location.toLowerCase().includes(search.toLowerCase());
-    return matchesTab && matchesSearch;
-  });
-
-  return (
-    <>
-      <PortalTitle
-        title="My jobs"
-        description="Manage your open roles, review applications and track ongoing work."
-        action={
-          <Button asChild>
-            <a href="/client/post-job">
-              <Plus />
-              Post a job
-            </a>
-          </Button>
-        }
-      />
-
-      <MetricGrid
-        items={[
-          { label: "Total jobs", value: String(allJobs.length), note: "Lifetime", icon: CheckCircle2, tone: "blue" },
-          { label: "Active", value: String(allJobs.filter((j) => j.status === "active" || j.status === "open").length), note: "Live now", icon: Users },
-          { label: "In progress", value: String(allJobs.filter((j) => j.status === "in_progress").length), note: "On schedule", icon: CalendarDays, tone: "violet" },
-          { label: "Completed", value: String(allJobs.filter((j) => j.status === "completed").length), note: "Finished", icon: Star, tone: "orange" },
-        ]}
-      />
-
-      <section className="dashboard-card mt-4">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
-          <div className="flex gap-2">
-            {["All", "Open", "In progress", "Completed"].map((item) => (
-              <Button
-                key={item}
-                size="sm"
-                variant={tab === item ? "secondary" : "ghost"}
-                onClick={() => setTab(item)}
-              >
-                {item}
-              </Button>
-            ))}
-          </div>
-          <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              className="pl-9"
-              placeholder="Search jobs..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-        </header>
-
-        {filtered.length === 0 ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">
-            No jobs found matching your criteria.
-          </div>
-        ) : (
-          filtered.map((job) => (
-            <article
-              key={job.id}
-              className="grid gap-4 border-b border-border p-5 last:border-b-0 md:grid-cols-[1fr_auto] md:items-center"
-            >
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-display font-semibold">{job.title}</h2>
-                  <span className="rounded-sm bg-secondary px-2 py-0.5 text-xs capitalize">
-                    {job.status}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  <MapPin className="mr-1 inline h-3 w-3" />
-                  {job.location} · Budget: £{job.budget}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setSelectedJob(job);
-                    setBookingSuccess(null);
-                  }}
-                >
-                  View Applicants
-                </Button>
-              </div>
-            </article>
-          ))
-        )}
-      </section>
-
-      {/* View Applicants Modal */}
-      {selectedJob && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-2xl rounded-xl border border-border bg-card p-6 shadow-2xl sm:p-8">
-            <div className="flex items-start justify-between border-b border-border pb-4">
-              <div>
-                <p className="section-kicker">Review Proposals</p>
-                <h3 className="mt-1 font-display text-xl font-bold">
-                  Applicants for {selectedJob.title}
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Budget: £{selectedJob.budget} · Location: {selectedJob.location}
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedJob(null)}
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label="Close dialog"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {bookingSuccess && (
-              <div className="my-4 rounded-md border border-primary/40 bg-soft-green/30 p-4 text-xs font-semibold text-brand-leaf">
-                <CheckCircle2 className="mr-1.5 inline h-4 w-4" />
-                {bookingSuccess}
-              </div>
-            )}
-
-            <div className="mt-4 max-h-96 space-y-3 overflow-y-auto pr-1">
-              {loadingApps ? (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin" />
-                  Loading applicants...
-                </div>
-              ) : !applications || applications.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
-                  No applications received yet for this listing. We&apos;ll notify you when a cleaner applies.
-                </div>
-              ) : (
-                applications.map((app) => (
-                  <article
-                    key={app.id}
-                    className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-secondary/40 p-4 sm:flex-row sm:items-center"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <strong className="text-sm font-semibold">Cleaner #{app.cleaner_id}</strong>
-                        <span className="rounded bg-secondary px-2 py-0.5 text-[0.68rem] capitalize font-medium">
-                          {app.status}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                        &quot;{app.cover_message}&quot;
-                      </p>
-                      <p className="mt-2 text-xs font-bold text-foreground">
-                        Proposed Rate: £{app.proposed_rate}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 gap-2">
-                      <Button
-                        size="sm"
-                        disabled={acceptMutation.isPending || app.status === "accepted"}
-                        onClick={() =>
-                          acceptMutation.mutate({ appId: app.id, cleanerId: app.cleaner_id })
-                        }
-                      >
-                        {acceptMutation.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : app.status === "accepted" ? (
-                          "Accepted"
-                        ) : (
-                          "Accept & Book"
-                        )}
-                      </Button>
-                    </div>
-                  </article>
-                ))
-              )}
-            </div>
-
-            <div className="mt-6 flex justify-end border-t border-border pt-4">
-              <Button variant="outline" onClick={() => setSelectedJob(null)}>
-                Close
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

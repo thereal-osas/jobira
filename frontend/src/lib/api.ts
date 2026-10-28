@@ -82,6 +82,170 @@ export interface Application {
   job?: Job;
 }
 
+// jobs.UpdateJobRequest
+export interface UpdateJobRequest {
+  title: string;
+  description: string;
+  location: string;
+  job_type: string;
+  listing_type: string;
+  budget: number;
+}
+
+export type ApplicationStatus =
+  | "pending"
+  | "shortlisted"
+  | "invited"
+  | "accepted"
+  | "rejected"
+  | "completed"
+  | "withdrawn";
+
+// applicationtimeline.Event / applicationtimeline.TimeLine
+export interface ApplicationTimelineEvent {
+  id: number;
+  application_id: number;
+  status: string;
+  actor_user_id?: number;
+  note: string;
+  created_at: string;
+}
+
+export interface ApplicationTimeline {
+  application_id: number;
+  current_status: string;
+  events: ApplicationTimelineEvent[];
+}
+
+// matchscore.MatchReason
+export interface MatchReason {
+  code: string;
+  label: string;
+  message: string;
+  points: number;
+}
+
+// matchscore.MatchScoreBreakdown. "availabilty" and "reliabilty" are
+// misspelled in the Go JSON tags; keep them until the backend renames them.
+export interface MatchScoreBreakdown {
+  service_fit: number;
+  availabilty: number;
+  reliabilty: number;
+  location: number;
+  verification: number;
+  response: number;
+}
+
+// matchscore.CleanerMatch (client view of an applicant)
+export interface CleanerMatch {
+  application_id: number;
+  job_id: number;
+  cleaner_id: number;
+  cleaner_name: string;
+  match_score: number;
+  match_label: string;
+  rank: number;
+  is_top_offer: boolean;
+  is_recommended: boolean;
+  breakdown: MatchScoreBreakdown;
+  why_youre_seeing_this: MatchReason[] | null;
+  average_rating: number;
+  total_reviews: number;
+  reliability_score: number;
+  response_rate: number;
+  average_response_minutes: number;
+  is_verified: boolean;
+  availability_status: string;
+  badge: string;
+  // Omitted when either side has no coordinates. Never estimate it.
+  distance_miles?: number;
+  within_travel_radius?: boolean;
+}
+
+// matchscore.JobMatches (GET /match-score/jobs/{id})
+export interface JobMatches {
+  job_id: number;
+  total_applicants: number;
+  top_offer?: CleanerMatch;
+  matches: CleanerMatch[] | null;
+}
+
+// matchscore.JobMatchBreakdown
+export interface JobMatchBreakdown {
+  service_fit: number;
+  location: number;
+}
+
+// matchscore.MatchedJob (cleaner view). No within_travel_radius here.
+export interface MatchedJob {
+  job_id: number;
+  client_id: number;
+  title: string;
+  description: string;
+  location: string;
+  job_type: string;
+  listing_type: string;
+  budget: number;
+  match_score: number;
+  match_label: string;
+  rank: number;
+  breakdown: JobMatchBreakdown;
+  why_youre_seeing_this: MatchReason[] | null;
+  distance_miles?: number;
+}
+
+// matchscore.CleanerJobMatches (GET /match-score/jobs/mine)
+export interface CleanerJobMatches {
+  cleaner_id: number;
+  total_matches: number;
+  matches: MatchedJob[] | null;
+}
+
+// topoffer.ScoreBreakdown. "verificartion_score" is misspelled in the Go tag.
+export interface TopOfferScoreBreakdown {
+  price_fit_score: number;
+  rating_score: number;
+  reliability_score: number;
+  experience_score: number;
+  recommendation_score: number;
+  response_score: number;
+  verificartion_score: number;
+}
+
+// topoffer.RankedOffer. Note the reasons field is singular: "reason".
+export interface RankedOffer {
+  application_id: number;
+  job_id: number;
+  cleaner_id: number;
+  cleaner_name: string;
+  cover_message: string;
+  proposed_rate: number;
+  application_status: string;
+  average_rating: number;
+  total_reviews: number;
+  completed_jobs: number;
+  reliability_score: number;
+  recommendation_percentage: number;
+  average_response_minutes: number;
+  badge: string;
+  is_verified: boolean;
+  dbs_verified: boolean;
+  top_offer_score: number;
+  rank: number;
+  is_top_offer: boolean;
+  score_breakdown: TopOfferScoreBreakdown;
+  reason: string[] | null;
+  applied_at: string;
+}
+
+// topoffer.TopOfferResult
+export interface TopOfferResult {
+  job_id: number;
+  total_offers: number;
+  top_offer_application_id?: number;
+  offers: RankedOffer[] | null;
+}
+
 export interface CreateApplicationRequest {
   cover_message: string;
   proposed_rate: number;
@@ -787,14 +951,27 @@ export const jobsApi = {
     return request<Job[]>("/jobs/mine", { method: "GET" });
   },
 
-  update: async (
-    id: number,
-    updateData: Partial<CreateJobRequest> & { status?: string }
-  ): Promise<Job> => {
+  // PUT does not validate listing_type, so always send the job's current value.
+  // Status is ignored here; use changeStatus.
+  update: async (id: number, updateData: UpdateJobRequest): Promise<Job> => {
     return request<Job>(`/jobs/${id}`, {
       method: "PUT",
       body: JSON.stringify(updateData),
     });
+  },
+
+  // Allowed transitions: open <-> paused, open|paused -> closed. Others return 409.
+  changeStatus: async (id: number, status: "open" | "paused" | "closed"): Promise<Job> => {
+    return request<Job>(`/jobs/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  // The copy goes through the normal create path, so it may come back
+  // pending_payment or hit the post limit just like a new job.
+  duplicate: async (id: number): Promise<Job> => {
+    return request<Job>(`/jobs/${id}/duplicate`, { method: "POST" });
   },
 
   delete: async (id: number): Promise<{ message: string }> => {
@@ -834,6 +1011,43 @@ export const applicationsApi = {
     return request<Application>(`/applications/${id}`, {
       method: "GET",
     });
+  },
+
+  // Client (job owner) or admin only.
+  updateStatus: async (id: number, status: ApplicationStatus): Promise<Application> => {
+    return request<Application>(`/applications/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  // Cleaner only; allowed while pending, shortlisted or invited.
+  withdraw: async (id: number): Promise<Application> => {
+    return request<Application>(`/applications/${id}/withdraw`, { method: "PATCH" });
+  },
+
+  getTimeline: async (id: number): Promise<ApplicationTimeline> => {
+    return request<ApplicationTimeline>(`/application-timeline/applications/${id}`, { method: "GET" });
+  },
+};
+
+export const matchScoreApi = {
+  getMyJobMatches: async (): Promise<CleanerJobMatches> => {
+    return request<CleanerJobMatches>("/match-score/jobs/mine", { method: "GET" });
+  },
+
+  getJobMatches: async (jobId: number): Promise<JobMatches> => {
+    return request<JobMatches>(`/match-score/jobs/${jobId}`, { method: "GET" });
+  },
+};
+
+export const topOffersApi = {
+  getForJob: async (jobId: number): Promise<TopOfferResult> => {
+    return request<TopOfferResult>(`/top-offers/jobs/${jobId}`, { method: "GET" });
+  },
+
+  getMineForApplication: async (applicationId: number): Promise<RankedOffer> => {
+    return request<RankedOffer>(`/top-offers/applications/${applicationId}/mine`, { method: "GET" });
   },
 };
 
