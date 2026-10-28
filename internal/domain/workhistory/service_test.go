@@ -139,7 +139,7 @@ func TestService_ListMine_UserSuccess(
 	history, err := service.ListMine(
 		context.Background(),
 		10,
-		"user",
+		"client",
 	)
 	if err != nil {
 		t.Fatalf(
@@ -276,7 +276,7 @@ func TestService_ListMine_InvalidUserID(
 	_, err := service.ListMine(
 		context.Background(),
 		0,
-		"user",
+		"client",
 	)
 
 	if !errors.Is(
@@ -359,7 +359,7 @@ func TestService_ListMine_RepositoryError(
 	_, err := service.ListMine(
 		context.Background(),
 		8,
-		"user",
+		"client",
 	)
 
 	if !errors.Is(
@@ -432,7 +432,7 @@ func TestService_GetBookingHistory_UserSuccess(
 		context.Background(),
 		13,
 		10,
-		"user",
+		"client",
 	)
 	if err != nil {
 		t.Fatalf(
@@ -636,7 +636,7 @@ func TestService_GetBookingHistory_InvalidBookingID(
 		context.Background(),
 		0,
 		5,
-		"user",
+		"client",
 	)
 
 	if !errors.Is(
@@ -661,7 +661,7 @@ func TestService_GetBookingHistory_InvalidUserID(
 		context.Background(),
 		10,
 		0,
-		"user",
+		"client",
 	)
 
 	if !errors.Is(
@@ -719,7 +719,7 @@ func TestService_GetBookingHistory_NoAccess(
 		context.Background(),
 		10,
 		5,
-		"user",
+		"client",
 	)
 
 	if !errors.Is(
@@ -756,7 +756,7 @@ func TestService_GetBookingHistory_AccessCheckError(
 		context.Background(),
 		10,
 		5,
-		"user",
+		"client",
 	)
 
 	if !errors.Is(
@@ -797,7 +797,7 @@ func TestService_GetBookingHistory_NotFound(
 		context.Background(),
 		10,
 		5,
-		"user",
+		"client",
 	)
 
 	if !errors.Is(

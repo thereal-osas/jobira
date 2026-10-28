@@ -24,9 +24,18 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 	req.Password = strings.TrimSpace(req.Password)
+	req.Role = strings.TrimSpace(strings.ToLower(req.Role))
 
 	if req.FullName == "" || req.Email == "" || req.Password == "" {
 		return nil, ErrInvalidInput
+	}
+
+	if req.Role == "" {
+		req.Role = RoleClient
+	}
+
+	if req.Role != RoleClient && req.Role != RoleCleaner {
+		return nil, ErrInvalidRole
 	}
 
 	hashedPassword, err := password.Hash(req.Password)
@@ -38,7 +47,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 		FullName:     req.FullName,
 		Email:        req.Email,
 		PasswordHash: hashedPassword,
-		Role:         "user",
+		Role:         req.Role,
 	}
 
 	if err := s.repo.CreateUser(ctx, user); err != nil {

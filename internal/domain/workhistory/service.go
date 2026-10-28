@@ -28,8 +28,7 @@ func (s *Service) ListMine(
 		strings.TrimSpace(role),
 	)
 
-	if role != "user" &&
-		role != "client" &&
+	if role != "client" &&
 		role != "cleaner" {
 		return nil, ErrForbidden
 	}
@@ -54,8 +53,7 @@ func (s *Service) GetBookingHistory(
 		strings.TrimSpace(role),
 	)
 
-	if role != "user" &&
-		role != "client" &&
+	if role != "client" &&
 		role != "cleaner" &&
 		role != "admin" {
 		return nil, ErrForbidden

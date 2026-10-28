@@ -60,7 +60,7 @@ func decodeJSON(r *http.Request, dst any) error {
 }
 
 func (h *Handler) handleRegisterError(w http.ResponseWriter, err error) {
-	if errors.Is(err, ErrInvalidInput) {
+	if errors.Is(err, ErrInvalidInput) || errors.Is(err, ErrInvalidRole) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

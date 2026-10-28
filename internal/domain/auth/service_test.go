@@ -110,6 +110,76 @@ func TestRegister_InvalidInput(t *testing.T) {
 	}
 }
 
+func TestRegister_Role(t *testing.T) {
+	tests := []struct {
+		role     string
+		expected string
+	}{
+		{role: "", expected: "client"},
+		{role: "client", expected: "client"},
+		{role: "cleaner", expected: "cleaner"},
+		{role: "  CLEANER  ", expected: "cleaner"},
+	}
+
+	for _, tc := range tests {
+		var created string
+
+		repo := &MockRepository{
+			CreateUserFunc: func(ctx context.Context, user *User) error {
+				user.ID = 1
+				created = user.Role
+				return nil
+			},
+		}
+
+		service := NewService(
+			repo,
+			jwtsecurity.NewIssuer("secret"),
+		)
+
+		resp, err := service.Register(context.Background(), RegisterRequest{
+			FullName: "John",
+			Email:    "john@test.com",
+			Password: "password",
+			Role:     tc.role,
+		})
+		if err != nil {
+			t.Fatalf("role %q: %v", tc.role, err)
+		}
+
+		if created != tc.expected || resp.User.Role != tc.expected {
+			t.Fatalf("role %q: expected %q, got %q / %q", tc.role, tc.expected, created, resp.User.Role)
+		}
+	}
+}
+
+func TestRegister_RejectsInvalidRole(t *testing.T) {
+	for _, role := range []string{"admin", "user", "owner"} {
+		repo := &MockRepository{
+			CreateUserFunc: func(ctx context.Context, user *User) error {
+				t.Fatalf("role %q: user should not be created", role)
+				return nil
+			},
+		}
+
+		service := NewService(
+			repo,
+			jwtsecurity.NewIssuer("secret"),
+		)
+
+		_, err := service.Register(context.Background(), RegisterRequest{
+			FullName: "John",
+			Email:    "john@test.com",
+			Password: "password",
+			Role:     role,
+		})
+
+		if !errors.Is(err, ErrInvalidRole) {
+			t.Fatalf("role %q: expected ErrInvalidRole got %v", role, err)
+		}
+	}
+}
+
 func TestRegister_CreateUserError(t *testing.T) {
 
 	expected := errors.New("database error")
@@ -270,8 +340,8 @@ func TestRegister_NormalizesInput(t *testing.T) {
 				t.Fatalf("expected normalized email, got %q", user.Email)
 			}
 
-			if user.Role != "user" {
-				t.Fatalf("expected user role, got %q", user.Role)
+			if user.Role != "client" {
+				t.Fatalf("expected client role, got %q", user.Role)
 			}
 
 			if user.PasswordHash == "" {

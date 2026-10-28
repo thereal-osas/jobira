@@ -2,6 +2,11 @@ package auth
 
 import "time"
 
+const (
+	RoleClient  = "client"
+	RoleCleaner = "cleaner"
+)
+
 type User struct {
 	ID            uint      `json:"id"`
 	FullName      string    `json:"full_name"`
