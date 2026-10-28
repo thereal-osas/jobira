@@ -172,7 +172,7 @@ export interface CloseBookingRequest {
   client_would_hire_again: boolean;
   closure_comment: string;
   add_to_favourites?: boolean;
-  set_as_preffered?: boolean;
+  set_as_preferred?: boolean;
 }
 
 export interface FavoriteCleaner {
@@ -291,15 +291,34 @@ export interface RecurringAvailability {
   status: string;
 }
 
+// POST /available-now/me response (availablenow.CleanerAvailableNow)
 export interface CleanerAvailableNow {
   id: number;
   cleaner_id: number;
   is_available: boolean;
-  available_from?: string;
+  available_from: string;
+  available_until: string;
+  location: string;
+  travel_radius_miles: number;
+  job_types: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+// GET /available-now/me response (availablenow.AvailableNowStatusResponse)
+export interface AvailableNowStatus {
+  is_available: boolean;
   available_until?: string;
-  location?: string;
-  travel_radius_miles?: number;
-  job_types?: string[];
+  minutes_remaining: number;
+}
+
+// availablenow.SetAvailableNowRequest. duration_minutes must be 30–720
+// (0 means the 120-minute default); location and job_types are required.
+export interface SetAvailableNowRequest {
+  duration_minutes: number;
+  location: string;
+  travel_radius_miles: number;
+  job_types: string[];
 }
 
 export interface AvailableCleaner {
@@ -460,18 +479,18 @@ export interface AdminDashboardStatus {
   bookings_today: number;
 }
 
+// verifications.VerificationRequest
 export interface VerificationRequest {
   id: number;
-  cleaner_id: number;
-  document_type: string;
+  user_id: number;
+  verification_type: string;
   document_url: string;
   status: "pending" | "approved" | "rejected";
-  admin_notes?: string;
+  admin_notes: string;
+  reviewed_by: number | null;
+  reviewed_at: string | null;
   created_at: string;
-  cleaner?: {
-    full_name: string;
-    email: string;
-  };
+  updated_at: string;
 }
 
 export interface ReportItem {
@@ -813,11 +832,11 @@ export const availabilityApi = {
 };
 
 export const availableNowApi = {
-  getMine: async (): Promise<CleanerAvailableNow> => {
-    return request<CleanerAvailableNow>("/available-now/me", { method: "GET" });
+  getMine: async (): Promise<AvailableNowStatus> => {
+    return request<AvailableNowStatus>("/available-now/me", { method: "GET" });
   },
 
-  setMine: async (data: { is_available: boolean; available_until?: string; location?: string; travel_radius_miles?: number; job_types?: string[] }): Promise<CleanerAvailableNow> => {
+  setMine: async (data: SetAvailableNowRequest): Promise<CleanerAvailableNow> => {
     return request<CleanerAvailableNow>("/available-now/me", {
       method: "POST",
       body: JSON.stringify(data),

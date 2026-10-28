@@ -483,8 +483,8 @@ export function AdminListPage({ kind }: AdminListPageProps) {
 
   if (kind === "verification" && liveVerifications.length > 0) {
     currentRows = liveVerifications.map((v) => [
-      v.cleaner?.full_name ? `${v.cleaner.full_name} (#${v.cleaner_id})` : `Cleaner #${v.cleaner_id}`,
-      v.document_type.replace("_", " "),
+      `User #${v.user_id}`,
+      v.verification_type.replaceAll("_", " "),
       new Date(v.created_at).toLocaleDateString("en-GB"),
       v.document_url || "Submitted",
       "Low",

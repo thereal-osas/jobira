@@ -26,7 +26,8 @@ import {
   cleanerDashboardApi,
   availableNowApi,
   type CleanerDashboardData,
-  type CleanerAvailableNow,
+  type AvailableNowStatus,
+  profilesApi,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 
@@ -88,6 +89,7 @@ function CleanerDashboardPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [toggleSuccess, setToggleSuccess] = useState<string | null>(null);
+  const [toggleError, setToggleError] = useState<string | null>(null);
 
   const { data: dashboard, isLoading: isDashboardLoading } = useQuery<CleanerDashboardData>({
     queryKey: ["cleaner-dashboard-me"],
@@ -100,7 +102,13 @@ function CleanerDashboardPage() {
     },
   });
 
-  const { data: liveStatus, isLoading: isLiveStatusLoading } = useQuery<CleanerAvailableNow | null>({
+  const { data: profile } = useQuery({
+    queryKey: ["cleaner-profile-me"],
+    queryFn: () => profilesApi.getMine(),
+    retry: false,
+  });
+
+  const { data: liveStatus, isLoading: isLiveStatusLoading } = useQuery<AvailableNowStatus | null>({
     queryKey: ["available-now-me"],
     queryFn: async () => {
       try {
@@ -116,15 +124,19 @@ function CleanerDashboardPage() {
       if (currentlyLive) {
         return await availableNowApi.disableMine();
       } else {
-        const until = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+        if (!profile?.location) {
+          throw new Error("Add a location to your profile before going live.");
+        }
         return await availableNowApi.setMine({
-          is_available: true,
-          available_until: until,
-          travel_radius_miles: 10,
+          duration_minutes: 4 * 60,
+          location: profile.location,
+          travel_radius_miles: profile.travel_radius_miles || 10,
           job_types: ["standard", "deep_clean", "end_of_tenancy"],
         });
       }
     },
+    onMutate: () => setToggleError(null),
+    onError: (err: Error) => setToggleError(err.message || "Could not update Available Now."),
     onSuccess: (_, currentlyLive) => {
       void queryClient.invalidateQueries({ queryKey: ["available-now-me"] });
       setToggleSuccess(
@@ -183,6 +195,12 @@ function CleanerDashboardPage() {
         <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/10 p-4 text-sm font-medium text-primary">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{toggleSuccess}</span>
+        </div>
+      )}
+
+      {toggleError && (
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+          {toggleError}
         </div>
       )}
 

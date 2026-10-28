@@ -17,7 +17,8 @@ import {
   availableNowApi,
   type CleanerAvailability,
   type RecurringAvailability,
-  type CleanerAvailableNow,
+  type AvailableNowStatus,
+  profilesApi,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -66,11 +67,20 @@ const sampleSpecificDates: CleanerAvailability[] = [
 function CleanerAvailabilityPage() {
   const queryClient = useQueryClient();
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+
+  const { data: profile } = useQuery({
+    queryKey: ["cleaner-profile-me"],
+    queryFn: () => profilesApi.getMine(),
+    retry: false,
+  });
 
   // Available Now Form State
   const [hoursActive, setHoursActive] = useState<number>(4);
   const [radiusMiles, setRadiusMiles] = useState<number>(10);
-  const [locationName, setLocationName] = useState<string>("Central & North London");
+  // Defaults to the profile location until the cleaner types their own.
+  const [locationOverride, setLocationName] = useState<string | null>(null);
+  const locationName = locationOverride ?? profile?.location ?? "";
 
   // Add Specific Date State
   const [newDate, setNewDate] = useState("");
@@ -80,7 +90,7 @@ function CleanerAvailabilityPage() {
   const [isAddingDate, setIsAddingDate] = useState(false);
 
   // Queries
-  const { data: liveStatus, isLoading: isLiveLoading } = useQuery<CleanerAvailableNow | null>({
+  const { data: liveStatus, isLoading: isLiveLoading } = useQuery<AvailableNowStatus | null>({
     queryKey: ["available-now-me"],
     queryFn: async () => {
       try {
@@ -123,16 +133,19 @@ function CleanerAvailabilityPage() {
       if (isLive) {
         return await availableNowApi.disableMine();
       } else {
-        const until = new Date(Date.now() + hoursActive * 3600 * 1000).toISOString();
+        if (!locationName.trim()) {
+          throw new Error("Enter your current base area before going live.");
+        }
         return await availableNowApi.setMine({
-          is_available: true,
-          available_until: until,
-          location: locationName,
+          duration_minutes: hoursActive * 60,
+          location: locationName.trim(),
           travel_radius_miles: radiusMiles,
           job_types: ["domestic", "deep_clean", "end_of_tenancy"],
         });
       }
     },
+    onMutate: () => setLiveError(null),
+    onError: (err: Error) => setLiveError(err.message || "Could not update Available Now."),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["available-now-me"] });
       setSuccessBanner(
@@ -190,6 +203,12 @@ function CleanerAvailabilityPage() {
         <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/10 p-4 text-sm font-medium text-primary">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{successBanner}</span>
+        </div>
+      )}
+
+      {liveError && (
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+          {liveError}
         </div>
       )}
 
