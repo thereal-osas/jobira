@@ -13,8 +13,6 @@ import {
   Flame,
   Heart,
   Loader2,
-  MapPin,
-  PlusCircle,
   Repeat,
   ShieldCheck,
   Sparkles,
@@ -30,6 +28,7 @@ import {
   profilesApi,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 
 export const Route = createFileRoute("/cleaner/")({
   head: () => ({
@@ -41,65 +40,15 @@ export const Route = createFileRoute("/cleaner/")({
   component: CleanerDashboardPage,
 });
 
-const fallbackDashboardData: CleanerDashboardData = {
-  cleaner_id: 1,
-  subscription_status: "active",
-  trial_active: true,
-  launch_grace_active: false,
-  premium: true,
-  can_apply: true,
-  applications_today: 2,
-  daily_application_limit: 10,
-  average_rating: 4.9,
-  total_reviews: 28,
-  completed_jobs: 34,
-  repeat_clients: 9,
-  recommendation_percentage: 97,
-  badge: "Verified Top Pro",
-  favourite_count: 14,
-  preferred_client_count: 5,
-  upcoming_booking_count: 3,
-  upcoming_bookings: [
-    {
-      id: 101,
-      job_id: 204,
-      client_id: 12,
-      status: "confirmed",
-      scheduled_at: new Date(Date.now() + 86400000 * 1).toISOString(),
-    },
-    {
-      id: 102,
-      job_id: 209,
-      client_id: 18,
-      status: "confirmed",
-      scheduled_at: new Date(Date.now() + 86400000 * 2.5).toISOString(),
-    },
-    {
-      id: 103,
-      job_id: 215,
-      client_id: 22,
-      status: "pending",
-      scheduled_at: new Date(Date.now() + 86400000 * 4).toISOString(),
-    },
-  ],
-  upgrade_message: "You have 8 daily proposals remaining. Upgrade to Jobira Pro for unlimited proposals.",
-};
-
 function CleanerDashboardPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [toggleSuccess, setToggleSuccess] = useState<string | null>(null);
   const [toggleError, setToggleError] = useState<string | null>(null);
 
-  const { data: dashboard, isLoading: isDashboardLoading } = useQuery<CleanerDashboardData>({
+  const dashboardQuery = useQuery<CleanerDashboardData>({
     queryKey: ["cleaner-dashboard-me"],
-    queryFn: async () => {
-      try {
-        return await cleanerDashboardApi.getMine();
-      } catch {
-        return fallbackDashboardData;
-      }
-    },
+    queryFn: () => cleanerDashboardApi.getMine(),
   });
 
   const { data: profile } = useQuery({
@@ -148,13 +97,30 @@ function CleanerDashboardPage() {
     },
   });
 
-  const d = dashboard || fallbackDashboardData;
+  if (dashboardQuery.isLoading) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8">
+        <StatePanel kind="loading" title="Loading your dashboard…" />
+      </div>
+    );
+  }
+
+  if (dashboardQuery.isError || !dashboardQuery.data) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8">
+        <ErrorState error={dashboardQuery.error} onRetry={() => void dashboardQuery.refetch()} />
+      </div>
+    );
+  }
+
+  const d = dashboardQuery.data;
+  const upcomingBookings = d.upcoming_bookings ?? [];
   const isCurrentlyLive = liveStatus?.is_available ?? false;
 
-  const appQuotaPercent = Math.min(
-    100,
-    Math.round((d.applications_today / (d.daily_application_limit || 10)) * 100)
-  );
+  const appQuotaPercent =
+    d.daily_application_limit > 0
+      ? Math.min(100, Math.round((d.applications_today / d.daily_application_limit) * 100))
+      : 100;
 
   return (
     <div className="space-y-6 p-4 sm:p-6 lg:p-8">
@@ -167,7 +133,7 @@ function CleanerDashboardPage() {
             </h1>
             <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
               <ShieldCheck className="h-3.5 w-3.5" />
-              {d.badge || "Verified Cleaner"}
+              {d.badge || "New on Jobira"}
             </span>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -268,27 +234,43 @@ function CleanerDashboardPage() {
               </h2>
             </div>
             <span className="text-xs font-semibold text-muted-foreground">
-              {d.applications_today} of {d.daily_application_limit} used today
+              {d.premium
+                ? `${d.applications_today} sent today · unlimited`
+                : `${d.applications_today} of ${d.daily_application_limit} used today`}
             </span>
           </div>
 
-          <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-secondary">
-            <div
-              className={`h-full transition-all duration-500 ${
-                appQuotaPercent >= 80 ? "bg-amber-500" : "bg-primary"
-              }`}
-              style={{ width: `${appQuotaPercent}%` }}
-            />
-          </div>
+          {!d.premium && (
+            <>
+              <div
+                className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-secondary"
+                role="progressbar"
+                aria-label="Daily proposals used"
+                aria-valuenow={d.applications_today}
+                aria-valuemin={0}
+                aria-valuemax={d.daily_application_limit}
+              >
+                <div
+                  className={`h-full transition-all duration-500 ${
+                    appQuotaPercent >= 80 ? "bg-amber-500" : "bg-primary"
+                  }`}
+                  style={{ width: `${appQuotaPercent}%` }}
+                />
+              </div>
 
-          <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-            <span>
-              {d.daily_application_limit - d.applications_today} proposals remaining until reset
-            </span>
-            <Link to="/pricing" className="font-semibold text-primary hover:underline">
-              Upgrade for unlimited proposals →
-            </Link>
-          </div>
+              <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  {d.can_apply
+                    ? `${Math.max(0, d.daily_application_limit - d.applications_today)} proposals left today`
+                    : "Daily limit reached. It resets tomorrow."}
+                </span>
+                <Link to="/pricing" className="font-semibold text-primary hover:underline">
+                  Upgrade for unlimited proposals →
+                </Link>
+              </div>
+              {d.upgrade_message && <p className="mt-2 text-xs text-muted-foreground">{d.upgrade_message}</p>}
+            </>
+          )}
         </div>
 
         <div className="rounded-xl border border-border bg-card p-5">
@@ -298,13 +280,13 @@ function CleanerDashboardPage() {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="font-display text-2xl font-bold capitalize">
-              {d.premium ? "Pro Member" : d.trial_active ? "14-Day Free Trial" : "Standard Tier"}
+              {d.premium ? "Pro Member" : d.trial_active ? "Free trial" : "Free plan"}
             </span>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {d.launch_grace_active
-              ? "Zero platform commission active during launch!"
-              : "Keep 100% of your earnings with direct client payouts."}
+              ? "Launch access is active on your account."
+              : "Clients pay you directly. Jobira never handles payment for your work."}
           </p>
         </div>
       </div>
@@ -334,10 +316,10 @@ function CleanerDashboardPage() {
             </div>
           </div>
           <p className="mt-3 font-display text-3xl font-bold">
-            {d.average_rating ? d.average_rating.toFixed(1) : "5.0"}
+            {d.total_reviews > 0 ? d.average_rating.toFixed(1) : "—"}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            From {d.total_reviews} verified reviews
+            {d.total_reviews > 0 ? `From ${d.total_reviews} reviews` : "No reviews yet"}
           </p>
         </div>
 
@@ -392,11 +374,7 @@ function CleanerDashboardPage() {
           </div>
 
           <div className="divide-y divide-border">
-            {isDashboardLoading ? (
-              <div className="flex h-40 items-center justify-center">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
-            ) : d.upcoming_bookings.length === 0 ? (
+            {upcomingBookings.length === 0 ? (
               <div className="p-8 text-center">
                 <CalendarDays className="mx-auto h-8 w-8 text-muted-foreground" />
                 <h3 className="mt-3 text-sm font-semibold">No upcoming bookings</h3>
@@ -408,7 +386,7 @@ function CleanerDashboardPage() {
                 </Button>
               </div>
             ) : (
-              d.upcoming_bookings.map((booking) => {
+              upcomingBookings.map((booking) => {
                 const date = new Date(booking.scheduled_at);
                 const formattedDate = date.toLocaleDateString("en-GB", {
                   weekday: "short",
