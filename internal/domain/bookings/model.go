@@ -18,6 +18,9 @@ type Booking struct {
 	CancellationReason string     `json:"cancellation_reason"`
 	CancelledBy        *uint      `json:"cancelled_by,omitempty"`
 
+	HiringCompanyID   *uint `json:"hiring_company_id,omitempty"`
+	ProviderCompanyID *uint `json:"provider_company_id,omitempty"`
+
 	NoShowStatus      string     `json:"no_show_status"`
 	NoShowReportedBy  *uint      `json:"no_show_reported_by,omitempty"`
 	NoShowReportedAt  *time.Time `json:"no_show_reported_at,omitempty"`

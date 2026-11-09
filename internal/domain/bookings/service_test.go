@@ -28,6 +28,7 @@ type mockRepository struct {
 	listUpcomingForRemindersFn func(context.Context, time.Time, time.Time) ([]Booking, error)
 	mark24HourReminderSentFn   func(context.Context, uint, time.Time) error
 	mark2HourReminderSentFn    func(context.Context, uint, time.Time) error
+	confirmWithProviderFn      func(context.Context, uint, *uint) error
 }
 
 func (m *mockRepository) Create(ctx context.Context, booking *Booking) error {
@@ -56,6 +57,18 @@ func (m *mockRepository) UpdateStatus(ctx context.Context, bookingID uint, statu
 		return m.updateStatusFn(ctx, bookingID, status)
 	}
 	return nil
+}
+
+func (m *mockRepository) ConfirmWithProvider(
+	ctx context.Context,
+	bookingID uint,
+	providerCompanyID *uint,
+) error {
+	if m.confirmWithProviderFn != nil {
+		return m.confirmWithProviderFn(ctx, bookingID, providerCompanyID)
+	}
+
+	return m.UpdateStatus(ctx, bookingID, "confirmed")
 }
 
 func (m *mockRepository) Complete(ctx context.Context, bookingID uint, status string) error {
@@ -216,6 +229,44 @@ type mockReminderNotificationRepository struct {
 	) (bool, error)
 }
 
+type mockBookingCompanyAttribution struct {
+	getHiringCompanyIDFn func(
+		ctx context.Context,
+		jobID uint,
+		clientID uint,
+	) (*uint, error)
+
+	validateProviderCompanyFn func(
+		ctx context.Context,
+		companyID uint,
+		cleanerID uint,
+	) error
+}
+
+func (m *mockBookingCompanyAttribution) GetHiringCompanyID(
+	ctx context.Context,
+	jobID uint,
+	clientID uint,
+) (*uint, error) {
+	if m.getHiringCompanyIDFn != nil {
+		return m.getHiringCompanyIDFn(ctx, jobID, clientID)
+	}
+
+	return nil, nil
+}
+
+func (m *mockBookingCompanyAttribution) ValidateProviderCompany(
+	ctx context.Context,
+	companyID uint,
+	cleanerID uint,
+) error {
+	if m.validateProviderCompanyFn != nil {
+		return m.validateProviderCompanyFn(ctx, companyID, cleanerID)
+	}
+
+	return nil
+}
+
 func (m *mockReminderNotificationRepository) Create(ctx context.Context, notification *notificationsdomain.Notification) error {
 	return nil
 }
@@ -305,6 +356,7 @@ func TestService_Create_Success(t *testing.T) {
 	}
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+	service.SetCompanyAttribution(&mockBookingCompanyAttribution{})
 
 	startAt := time.Now().Add(48 * time.Hour)
 	endAt := startAt.Add(2 * time.Hour)
@@ -359,6 +411,7 @@ func TestService_Create_WithoutScheduledAt(t *testing.T) {
 	}
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+	service.SetCompanyAttribution(&mockBookingCompanyAttribution{})
 
 	req := CreateBookingRequest{
 		JobID:       3,
@@ -378,6 +431,7 @@ func TestService_Create_WithoutScheduledAt(t *testing.T) {
 
 func TestService_Create_InvalidScheduledAt(t *testing.T) {
 	service := NewService(&mockRepository{}, nil, nil, nil, nil, nil, nil)
+	service.SetCompanyAttribution(&mockBookingCompanyAttribution{})
 
 	req := CreateBookingRequest{
 		JobID:       3,
@@ -406,6 +460,7 @@ func TestService_Create_RepositoryError(t *testing.T) {
 	}
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+	service.SetCompanyAttribution(&mockBookingCompanyAttribution{})
 
 	req := CreateBookingRequest{
 		JobID:     3,
@@ -444,6 +499,7 @@ func TestService_Create_MarksApplicationAccepted(t *testing.T) {
 	}
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+	service.SetCompanyAttribution(&mockBookingCompanyAttribution{})
 
 	req := CreateBookingRequest{
 		JobID:         3,
@@ -480,6 +536,7 @@ func TestService_Create_MarkApplicationAcceptedError(t *testing.T) {
 	}
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+	service.SetCompanyAttribution(&mockBookingCompanyAttribution{})
 
 	req := CreateBookingRequest{
 		JobID:         3,

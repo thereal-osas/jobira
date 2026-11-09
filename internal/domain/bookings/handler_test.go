@@ -16,17 +16,19 @@ import (
 )
 
 func newHandlerForTest(repo Repository) *Handler {
-	service := NewService(
-		repo,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+    service := NewService(
+        repo,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+        nil,
+    )
 
-	return NewHandler(service)
+    service.SetCompanyAttribution(&mockBookingCompanyAttribution{})
+
+    return NewHandler(service)
 }
 
 func requestWithBookingID(

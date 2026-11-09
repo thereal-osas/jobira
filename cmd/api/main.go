@@ -38,6 +38,16 @@ func main() {
 	}
 	defer database.Close()
 
+	workerCtx, stopWorker := context.WithCancel(
+		context.Background(),
+	)
+	defer stopWorker()
+
+	workerDone := startRecruitmentXPWorker(
+		workerCtx,
+		database,
+	)
+
 	application, err := app.New(
 		cfg,
 		database,
@@ -123,6 +133,18 @@ func main() {
 				closeErr,
 			)
 		}
+	}
+
+	stopWorker()
+
+	select {
+	case <-workerDone:
+		log.Println("recruitment XP worker shutdown complete")
+
+	case <-time.After(10 * time.Second):
+		log.Println(
+			"recruitment XP worker shutdown timed out",
+		)
 	}
 
 	log.Println(

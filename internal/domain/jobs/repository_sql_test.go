@@ -68,9 +68,11 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		budget,
 		status,
 		created_at,
-		updated_at
+		updated_at,
+		reposted_from_job_id
+		idempotency_key
 	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 	RETURNING id
 	`)).
 		WithArgs(
@@ -87,6 +89,8 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			"open",
 			sqlmock.AnyArg(),
 			sqlmock.AnyArg(),
+			job.RepostedFromJobID,
+			job.IdempotencyKey,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(12),
@@ -149,6 +153,8 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 			"open",
 			sqlmock.AnyArg(),
 			sqlmock.AnyArg(),
+			job.RepostedFromJobID,
+			job.IdempotencyKey,
 		).
 		WillReturnError(expected)
 
@@ -1571,5 +1577,63 @@ func TestSQLRepository_ListForAdmin_QueryError(t *testing.T) {
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestSQLRepository_Create_RepostedJob(t *testing.T) {
+	db, mock := newJobsSQLMock(t)
+	repo := NewSQLRepository(db)
+
+	originalJobID := uint(42)
+
+	job := &Job{
+		ClientID:          5,
+		Title:             "Cleaner needed again",
+		Description:       "Clean a flat",
+		Location:          "London",
+		JobType:           "domestic",
+		ListingType:       "shift",
+		Budget:            80,
+		RepostedFromJobID: &originalJobID,
+	}
+
+	mock.ExpectQuery("INSERT INTO jobs").
+		WithArgs(
+			job.ClientID,
+			job.CompanyID,
+			job.Title,
+			job.Description,
+			job.Location,
+			job.Latitude,
+			job.Longitude,
+			job.JobType,
+			job.ListingType,
+			job.Budget,
+			"open",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			originalJobID,
+			job.IdempotencyKey,
+		).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"id"}).AddRow(99),
+		)
+
+	err := repo.Create(context.Background(), job)
+	if err != nil {
+		t.Fatalf("create reposted job: %v", err)
+	}
+
+	if job.ID != 99 {
+		t.Fatalf("expected new job ID 99, got %d", job.ID)
+	}
+
+	if job.RepostedFromJobID == nil ||
+		*job.RepostedFromJobID != originalJobID {
+		t.Fatalf("expected repost source %d", originalJobID)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

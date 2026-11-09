@@ -77,6 +77,7 @@ func (m *MockRepository) Search(ctx context.Context, req SearchJobRequest) ([]Jo
 	return nil, nil
 }
 
+
 type MockCompanyAuthorizer struct {
 	CanManageCompanyFunc func(
 		ctx context.Context,

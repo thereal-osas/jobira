@@ -24,23 +24,34 @@ func (r *SQLRepository) Create(ctx context.Context, media *ProfileMedia) error {
 			company_id,
 			media_type,
 			url,
+			storage_key,
+			source_upload_key,
 			caption,
 			sort_order
 		)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING
-				id,
-				created_at,
-				updated_at
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING id, created_at, updated_at
 	`
 
-	err := r.db.QueryRowContext(
+	var storageKey interface{}
+	if media.StorageKey != "" {
+		storageKey = media.StorageKey
+	}
+
+	var sourceUploadKey interface{}
+	if media.SourceUploadKey != "" {
+		sourceUploadKey = media.SourceUploadKey
+	}
+
+	return r.db.QueryRowContext(
 		ctx,
 		query,
 		media.OwnerUserID,
 		media.CompanyID,
 		media.MediaType,
 		media.URL,
+		storageKey,
+		sourceUploadKey,
 		media.Caption,
 		media.SortOrder,
 	).Scan(
@@ -48,25 +59,24 @@ func (r *SQLRepository) Create(ctx context.Context, media *ProfileMedia) error {
 		&media.CreatedAt,
 		&media.UpdatedAt,
 	)
-
-	return err
 }
 
 func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*ProfileMedia, error) {
+
 	query := `
-		SELECT
-			id,
-			owner_user_id,
-			company_id,
-			media_type,
-			url,
-			caption,
-			sort_order,
-			created_at,
-			updated_at
-		FROM profile_media
-		WHERE id = $1
-	`
+	SELECT
+		id,
+		owner_user_id,
+		company_id,
+		media_type,
+		url,
+		caption,
+		sort_order,
+		created_at,
+		updated_at
+	FROM profile_media
+	WHERE id = $1
+`
 
 	media := &ProfileMedia{}
 
@@ -112,23 +122,20 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*ProfileMedia, er
 
 func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]ProfileMedia, error) {
 	query := `
-		SELECT
-			id,
-			owner_user_id,
-			company_id,
-			media_type,
-			url,
-			caption,
-			sort_order,
-			created_at,
-			updated_at
-		FROM profile_media
-		WHERE owner_user_id = $1
-		ORDER BY
-			media_type ASC,
-			sort_order ASC,
-			created_at ASC
-	`
+    SELECT
+        id,
+        owner_user_id,
+        company_id,
+        media_type,
+        url,
+        caption,
+        sort_order,
+        created_at,
+        updated_at
+    FROM profile_media
+    WHERE owner_user_id = $1
+    ORDER BY media_type ASC, sort_order ASC, created_at ASC
+`
 
 	rows, err := r.db.QueryContext(
 		ctx,
@@ -146,23 +153,20 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Profil
 
 func (r *SQLRepository) ListByCompanyID(ctx context.Context, companyID uint) ([]ProfileMedia, error) {
 	query := `
-		SELECT
-			id,
-			owner_user_id,
-			company_id,
-			media_type,
-			url,
-			caption,
-			sort_order,
-			created_at,
-			updated_at
-		FROM profile_media
-		WHERE company_id = $1
-		ORDER BY
-			media_type ASC,
-			sort_order ASC,
-			created_at ASC
-	`
+    SELECT
+        id,
+        owner_user_id,
+        company_id,
+        media_type,
+        url,
+        caption,
+        sort_order,
+        created_at,
+        updated_at
+    FROM profile_media
+    WHERE company_id = $1
+    ORDER BY media_type ASC, sort_order ASC, created_at ASC
+`
 
 	rows, err := r.db.QueryContext(
 		ctx,
@@ -205,11 +209,24 @@ func (r *SQLRepository) CountPortfolioPhotos(ctx context.Context, userID uint) (
 		return 0, ErrInvalidInput
 	}
 
-	return r.CountByUserAndType(
+	var count int
+	err := r.db.QueryRowContext(
 		ctx,
+		`
+		SELECT COUNT(*)
+		FROM profile_media
+		WHERE owner_user_id = $1
+			AND media_type = $2
+			AND moderation_status = 'approved'
+		`,
 		userID,
 		MediaTypePortfolio,
-	)
+	).Scan(&count)
+	if err != nil {
+		return 0, err
+	}
+
+	return count, nil
 }
 
 func (r *SQLRepository) CountByCompanyAndType(ctx context.Context, companyID uint, mediaType MediaType) (int, error) {
@@ -246,10 +263,10 @@ func (r *SQLRepository) CanManageCompany(ctx context.Context, userID uint, compa
 				AND cm.user_id = $1
 				AND cm.status = 'active'
 			WHERE c.id = $2
-			  AND (
+			AND (
 				c.owner_id = $1
 				OR cm.role IN ('owner', 'admin')
-			  )
+			)
 		)
 	`
 
@@ -331,6 +348,78 @@ func (r *SQLRepository) Delete(ctx context.Context, id uint) error {
 	}
 
 	return nil
+}
+
+func (r *SQLRepository) GetBySourceUploadKey(ctx context.Context, sourceUploadKey string) (*ProfileMedia, error) {
+	if sourceUploadKey == "" {
+		return nil, ErrInvalidInput
+	}
+
+	query := `
+		SELECT
+			id,
+			owner_user_id,
+			company_id,
+			media_type,
+			url,
+			storage_key,
+			source_upload_key,
+			caption,
+			sort_order,
+			created_at,
+			updated_at
+		FROM profile_media
+		WHERE source_upload_key = $1
+	`
+
+	media := &ProfileMedia{}
+
+	var ownerUserID sql.NullInt64
+	var companyID sql.NullInt64
+	var storageKey sql.NullString
+	var uploadKey sql.NullString
+
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		sourceUploadKey,
+	).Scan(
+		&media.ID,
+		&ownerUserID,
+		&companyID,
+		&media.MediaType,
+		&media.URL,
+		&storageKey,
+		&uploadKey,
+		&media.Caption,
+		&media.SortOrder,
+		&media.CreatedAt,
+		&media.UpdatedAt,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrMediaNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if ownerUserID.Valid {
+		id := uint(ownerUserID.Int64)
+		media.OwnerUserID = &id
+	}
+	if companyID.Valid {
+		id := uint(companyID.Int64)
+		media.CompanyID = &id
+	}
+	if storageKey.Valid {
+		media.StorageKey = storageKey.String
+	}
+	if uploadKey.Valid {
+		media.SourceUploadKey = uploadKey.String
+	}
+
+	return media, nil
 }
 
 func scanMediaRows(rows *sql.Rows) ([]ProfileMedia, error) {

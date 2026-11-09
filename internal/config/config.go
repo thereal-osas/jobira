@@ -23,6 +23,9 @@ type Config struct {
 	StripeSuccessURL      string
 	StripeCancelURL       string
 	StripePortalReturnURL string
+
+	AWSRegion     string
+	MediaS3Bucket string
 }
 
 func Load() Config {
@@ -132,6 +135,9 @@ func Load() Config {
 		}
 	}
 
+	awsRegion := strings.TrimSpace(os.Getenv("AWS_REGION"))
+	mediaS3Bucket := strings.TrimSpace(os.Getenv("MEDIA_S3_BUCKET"))
+
 	return Config{
 		Port:                  port,
 		DatabaseURL:           dbURL,
@@ -147,5 +153,7 @@ func Load() Config {
 		StripeSuccessURL:      stripeSuccessURL,
 		StripeCancelURL:       stripeCancelURL,
 		StripePortalReturnURL: stripePortalReturnURL,
+		AWSRegion:             awsRegion,
+		MediaS3Bucket:         mediaS3Bucket,
 	}
 }

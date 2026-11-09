@@ -28,4 +28,6 @@ type Repository interface {
 
 	Mark24HourReminderSent(ctx context.Context, bookingID uint, sentAt time.Time) error
 	Mark2HourReminderSent(ctx context.Context, bookingID uint, sentAt time.Time) error
+
+	ConfirmWithProvider(ctx context.Context, bookingID uint, providerCompanyID *uint) error
 }

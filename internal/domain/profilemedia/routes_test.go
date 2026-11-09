@@ -72,10 +72,11 @@ func TestProfileMediaRoutes_PublicUserMedia(
 
 			return []ProfileMedia{
 				{
-					ID:          1,
-					OwnerUserID: &userID,
-					MediaType:   MediaTypePortfolio,
-					URL:         "https://example.com/work.jpg",
+					ID:               1,
+					OwnerUserID:      &userID,
+					MediaType:        MediaTypePortfolio,
+					ModerationStatus: ModerationApproved,
+					URL:              "https://example.com/work.jpg",
 				},
 			}, nil
 		},
@@ -170,61 +171,6 @@ func TestProfileMediaRoutes_PublicCompanyMedia(
 		t.Fatalf(
 			"expected status %d, got %d: %s",
 			http.StatusOK,
-			recorder.Code,
-			recorder.Body.String(),
-		)
-	}
-}
-
-func TestProfileMediaRoutes_CreateMine(
-	t *testing.T,
-) {
-	repo := &profileMediaHandlerTestRepository{
-		countByUserAndTypeFn: func(
-			context.Context,
-			uint,
-			MediaType,
-		) (int, error) {
-			return 0, nil
-		},
-
-		createFn: func(
-			_ context.Context,
-			media *ProfileMedia,
-		) error {
-			media.ID = 10
-
-			return nil
-		},
-	}
-
-	router := newProfileMediaRouterForTest(
-		repo,
-	)
-
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/profile-media/me",
-		strings.NewReader(`{
-			"media_type":"portfolio",
-			"url":"https://example.com/work.jpg",
-			"caption":"Completed work",
-			"sort_order":1
-		}`),
-	)
-
-	recorder := httptest.NewRecorder()
-
-	router.ServeHTTP(
-		recorder,
-		req,
-	)
-
-	if recorder.Code !=
-		http.StatusCreated {
-		t.Fatalf(
-			"expected status %d, got %d: %s",
-			http.StatusCreated,
 			recorder.Code,
 			recorder.Body.String(),
 		)
@@ -391,67 +337,6 @@ func TestProfileMediaRoutes_DeleteMine(
 		t.Fatalf(
 			"expected status %d, got %d: %s",
 			http.StatusOK,
-			recorder.Code,
-			recorder.Body.String(),
-		)
-	}
-}
-
-func TestProfileMediaRoutes_CreateCompany(
-	t *testing.T,
-) {
-	repo := &profileMediaHandlerTestRepository{
-		canManageCompanyFn: func(
-			context.Context,
-			uint,
-			uint,
-		) (bool, error) {
-			return true, nil
-		},
-
-		countByCompanyAndTypeFn: func(
-			context.Context,
-			uint,
-			MediaType,
-		) (int, error) {
-			return 0, nil
-		},
-
-		createFn: func(
-			_ context.Context,
-			media *ProfileMedia,
-		) error {
-			media.ID = 50
-
-			return nil
-		},
-	}
-
-	router := newProfileMediaRouterForTest(
-		repo,
-	)
-
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/profile-media/companies/7",
-		strings.NewReader(`{
-			"media_type":"company_logo",
-			"url":"https://example.com/logo.jpg"
-		}`),
-	)
-
-	recorder := httptest.NewRecorder()
-
-	router.ServeHTTP(
-		recorder,
-		req,
-	)
-
-	if recorder.Code !=
-		http.StatusCreated {
-		t.Fatalf(
-			"expected status %d, got %d: %s",
-			http.StatusCreated,
 			recorder.Code,
 			recorder.Body.String(),
 		)

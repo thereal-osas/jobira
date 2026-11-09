@@ -1,0 +1,53 @@
+﻿
+internal\app\app.go:44:	app.registerRoutes()
+internal\app\routes.go:61:func (a *App) registerRoutes() {
+internal\app\routes.go:67:	health.RegisterRoutes(a.R, health.NewHandler())
+internal\app\routes.go:109:	auth.RegisterRoutes(a.R, authHandler)
+internal\app\routes.go:112:	userdomain.RegisterRoutes(a.R, userHandler, authMiddleware)
+internal\app\routes.go:120:	subscriptionaccessdomain.RegisterRoutes(a.R, subscriptionaccessHandler, authMiddleware)
+internal\app\routes.go:133:	jobs.RegisterRoutes(a.R, jobHandler, authMiddleware)
+internal\app\routes.go:148:	paygdomain.RegisterRoutes(
+internal\app\routes.go:166:	jobpulsedomain.RegisterRoutes(
+internal\app\routes.go:174:	notificationsdomain.RegisterRoutes(a.R, notificationHandler, authMiddleware)
+internal\app\routes.go:191:	profilesdomain.RegisterRoutes(
+internal\app\routes.go:206:	profilemediadomain.RegisterRoutes(
+internal\app\routes.go:216:	applicationtimelinedomain.RegisterRoutes(
+internal\app\routes.go:228:	applicationsdomain.RegisterRoutes(a.R, applicationsHandler, authMiddleware)
+internal\app\routes.go:233:	reviewsdomain.RegisterRoutes(a.R, reviewsHandler, authMiddleware)
+internal\app\routes.go:245:	workproofdomain.RegisterRoutes(
+internal\app\routes.go:254:	messagesdomain.RegisterRoutes(a.R, messagesHandler, authMiddleware)
+internal\app\routes.go:259:	blockedcleanersdomain.RegisterRoutes(a.R, blockedCleanersHandler, authMiddleware)
+internal\app\routes.go:264:	favoritesdomain.RegisterRoutes(a.R, favoritesHandler, authMiddleware)
+internal\app\routes.go:270:	jobinvitationsdomain.RegisterRoutes(a.R, jobInvitationsHandler, authMiddleware)
+internal\app\routes.go:275:	availabilitydomain.RegisterRoutes(a.R, availabilityHandler, authMiddleware)
+internal\app\routes.go:287:	availablenowdomain.RegisterRoutes(
+internal\app\routes.go:297:	repeatbookingsdomain.RegisterRoutes(a.R, repeatBookingsHandler, authMiddleware)
+internal\app\routes.go:303:	clientnotesdomain.RegisterRoutes(a.R, clientNotesHandler, authMiddleware)
+internal\app\routes.go:309:	recentviewsdomain.RegisterRoutes(a.R, recentViewsHandler, authMiddleware)
+internal\app\routes.go:314:	cleanerreportsdomain.RegisterRoutes(a.R, cleanerReportsHandler, authMiddleware)
+internal\app\routes.go:321:	preferredcleanersdomain.RegisterRoutes(a.R, preferredCleanersHandler, authMiddleware)
+internal\app\routes.go:327:	adminmoderationdomain.RegisterRoutes(a.R, adminModerationHandler, authMiddleware, adminOnlyMiddleware)
+internal\app\routes.go:333:	adminsubscriptionsdomain.RegisterRoutes(a.R, adminSubscriptionsHandler, authMiddleware, adminOnlyMiddleware)
+internal\app\routes.go:338:	subscriptionsdomain.RegisterRoutes(a.R, subscriptionHandler, authMiddleware)
+internal\app\routes.go:341:	companyaccountsdomain.RegisterRoutes(a.R, companyAccountHandler, authMiddleware)
+internal\app\routes.go:347:	bookingtimelinedomain.RegisterRoutes(
+internal\app\routes.go:370:	bookingsdomain.RegisterRoutes(
+internal\app\routes.go:385:	chatdomain.RegisterRoutes(
+internal\app\routes.go:394:	savedjobsdomain.RegisterRoutes(a.R, savedJobHandler, authMiddleware)
+internal\app\routes.go:399:	jobalertsdomain.RegisterRoutes(a.R, jobAlertsHandler, authMiddleware)
+internal\app\routes.go:404:	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, adminOnlyMiddleware)
+internal\app\routes.go:410:	reportsdomain.RegisterRoutes(a.R, reportsHandler, authMiddleware, adminOnlyMiddleware)
+internal\app\routes.go:415:	analyticsdomain.RegisterRoutes(a.R, analyticsHandler, authMiddleware, adminOnlyMiddleware)
+internal\app\routes.go:432:	billingdomain.RegisterRoutes(a.R, billingHandler, authMiddleware)
+internal\app\routes.go:437:	referralsdomain.RegisterRoutes(a.R, referralsHandler, authMiddleware)
+internal\app\routes.go:449:	matchscoredomain.RegisterRoutes(
+internal\app\routes.go:465:	topofferdomain.RegisterRoutes(
+internal\app\routes.go:481:	cleaningteamdomain.RegisterRoutes(
+internal\app\routes.go:489:	reputationdomain.RegisterRoutes(a.R, reputationHandler)
+internal\app\routes.go:494:	admin.RegisterRoutes(
+internal\app\routes.go:507:	cleanerprogressiondomain.RegisterRoutes(a.R, cleanerProgressionHandler, authMiddleware)
+internal\app\routes.go:519:	cleanerdashboarddomain.RegisterRoutes(
+internal\app\routes.go:536:	clientdashboarddomain.RegisterRoutes(
+internal\app\routes.go:552:	workhistorydomain.RegisterRoutes(
+
+

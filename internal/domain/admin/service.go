@@ -2,8 +2,10 @@ package admin
 
 import (
 	"context"
+	"errors"
 
 	jobsdomain "github.com/rodrigueghenda/jobira/internal/domain/jobs"
+	profilemediadomain "github.com/rodrigueghenda/jobira/internal/domain/profilemedia"
 	reputationdomain "github.com/rodrigueghenda/jobira/internal/domain/reputation"
 	usersdomain "github.com/rodrigueghenda/jobira/internal/domain/users"
 )
@@ -26,9 +28,10 @@ type JobService interface {
 }
 
 type Service struct {
-	reputationService ReputationService
-	userService       UserService
-	JobService        JobService
+	reputationService   ReputationService
+	userService         UserService
+	JobService          JobService
+	mediaModerationRepo MediaModerationRepository
 }
 
 func NewService(
@@ -41,6 +44,25 @@ func NewService(
 		userService:       usersServie,
 		JobService:        jobService,
 	}
+}
+
+type MediaModerationRepository interface {
+	ApplyModerationDecision(
+		ctx context.Context,
+		mediaID uint,
+		expectedStatus profilemediadomain.ModerationStatus,
+		decision profilemediadomain.ModerationDecision,
+		reviewerID *uint,
+	) error
+
+	ListModerationEvents(
+		ctx context.Context,
+		mediaID uint,
+	) ([]profilemediadomain.ModerationEvent, error)
+}
+
+func (s *Service) SetMediaModerationRepository(repo MediaModerationRepository) {
+	s.mediaModerationRepo = repo
 }
 
 func (s *Service) DashboardMessage() string {
@@ -84,5 +106,34 @@ func (s *Service) ListJobs(ctx context.Context, filters jobsdomain.AdminJobFilte
 	return s.JobService.ListForAdmin(
 		ctx,
 		filters,
+	)
+}
+
+func (s *Service) ModerateMedia(ctx context.Context, mediaID uint, adminID uint, status profilemediadomain.ModerationStatus, reason string,) error {
+	if mediaID == 0 || adminID == 0 {
+		return profilemediadomain.ErrInvalidInput
+	}
+
+	if status != profilemediadomain.ModerationApproved &&
+		status != profilemediadomain.ModerationRejected {
+		return profilemediadomain.ErrInvalidModerationDecision
+	}
+
+	if s.mediaModerationRepo == nil {
+		return errors.New("media moderation repository not configured")
+	}
+
+	decision := profilemediadomain.ModerationDecision{
+		Status:   status,
+		Provider: "admin",
+		Reason:   reason,
+	}
+
+	return s.mediaModerationRepo.ApplyModerationDecision(
+		ctx,
+		mediaID,
+		profilemediadomain.ModerationPending,
+		decision,
+		&adminID,
 	)
 }

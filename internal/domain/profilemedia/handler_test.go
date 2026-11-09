@@ -3,6 +3,7 @@ package profilemedia
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -61,6 +62,13 @@ type profileMediaHandlerTestRepository struct {
 		ctx context.Context,
 		id uint,
 	) error
+}
+
+func (m *profileMediaHandlerTestRepository) GetBySourceUploadKey(
+	ctx context.Context,
+	sourceUploadKey string,
+) (*ProfileMedia, error) {
+	return nil, ErrMediaNotFound
 }
 
 func (m *profileMediaHandlerTestRepository) Create(
@@ -1318,4 +1326,177 @@ func TestHandler_ServiceRepositoryError(
 	}
 }
 
+func (m *profileMediaHandlerTestRepository) ListApprovedByUserID(
+	ctx context.Context,
+	userID uint,
+) ([]ProfileMedia, error) {
+	return m.ListByUserID(ctx, userID)
+}
+
+func (m *profileMediaHandlerTestRepository) ListApprovedByCompanyID(
+	ctx context.Context,
+	companyID uint,
+) ([]ProfileMedia, error) {
+	return m.ListByCompanyID(ctx, companyID)
+}
+
+func (m *profileMediaHandlerTestRepository) ListAllByUserID(
+	ctx context.Context,
+	userID uint,
+) ([]ProfileMedia, error) {
+	return m.ListByUserID(ctx, userID)
+}
+
 var _ Repository = (*profileMediaHandlerTestRepository)(nil)
+
+func TestHandler_PublicMediaResponseSecurity(t *testing.T) {
+	tests := []struct {
+		name    string
+		path    string
+		param   string
+		value   string
+		handler string
+	}{
+		{
+			name:    "cleaner public media",
+			path:    "/profile-media/users/15",
+			param:   "userID",
+			value:   "15",
+			handler: "user",
+		},
+		{
+			name:    "company public media",
+			path:    "/profile-media/companies/5",
+			param:   "companyID",
+			value:   "5",
+			handler: "company",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ownerID := uint(15)
+			companyID := uint(5)
+			adminID := uint(14)
+
+			items := []ProfileMedia{
+				{
+					ID:                 6,
+					OwnerUserID:        &ownerID,
+					CompanyID:          &companyID,
+					MediaType:          MediaTypePortfolio,
+					ModerationStatus:   ModerationApproved,
+					ModerationProvider: "admin",
+					ModerationReason:   "Internal moderation note",
+					ModeratedBy:        &adminID,
+					ModerationAttempts: 2,
+					StorageKey:         "media/test/approved.jpg",
+					SourceUploadKey:    "pending/private-upload.jpg",
+					Caption:            "Approved work",
+				},
+				{
+					ID:               7,
+					MediaType:        MediaTypePortfolio,
+					ModerationStatus: ModerationRejected,
+					Caption:          "Rejected work",
+				},
+				{
+					ID:               8,
+					MediaType:        MediaTypePortfolio,
+					ModerationStatus: ModerationPending,
+					Caption:          "Pending work",
+				},
+			}
+
+			repo := &profileMediaHandlerTestRepository{
+				listByUserIDFn: func(
+					context.Context,
+					uint,
+				) ([]ProfileMedia, error) {
+					return items, nil
+				},
+				listByCompanyIDFn: func(
+					context.Context,
+					uint,
+				) ([]ProfileMedia, error) {
+					return items, nil
+				},
+			}
+
+			service := NewService(repo)
+			service.SetMediaURLSigner(&mockMediaURLSigner{
+				signFn: func(
+					_ context.Context,
+					key string,
+				) (string, error) {
+					if key != "media/test/approved.jpg" {
+						t.Fatalf("unexpected signed key %q", key)
+					}
+					return "https://example.com/signed", nil
+				},
+			})
+
+			handler := NewHandler(service)
+
+			req := httptest.NewRequest(
+				http.MethodGet,
+				tt.path,
+				nil,
+			)
+			req = requestWithChiURLParam(req, tt.param, tt.value)
+
+			recorder := httptest.NewRecorder()
+
+			if tt.handler == "user" {
+				handler.ListByUser(recorder, req)
+			} else {
+				handler.ListByCompany(recorder, req)
+			}
+
+			if recorder.Code != http.StatusOK {
+				t.Fatalf(
+					"expected HTTP 200, got %d: %s",
+					recorder.Code,
+					recorder.Body.String(),
+				)
+			}
+
+			var result []map[string]interface{}
+			if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+				t.Fatalf("invalid JSON response: %v", err)
+			}
+
+			if len(result) != 1 {
+				t.Fatalf("expected one approved item, got %d", len(result))
+			}
+
+			item := result[0]
+
+			if item["id"] != float64(6) {
+				t.Fatalf("unexpected public media ID: %v", item["id"])
+			}
+
+			if item["url"] != "https://example.com/signed" {
+				t.Fatalf("unexpected public URL: %v", item["url"])
+			}
+
+			for _, field := range []string{
+				"moderation_status",
+				"moderation_provider",
+				"moderation_reason",
+				"moderation_score",
+				"moderated_at",
+				"moderated_by",
+				"moderation_attempts",
+				"source_upload_key",
+				"Owner_user_id",
+				"company_id",
+				"storage_key",
+			} {
+				if _, exists := item[field]; exists {
+					t.Errorf("public response exposed internal field %q", field)
+				}
+			}
+		})
+	}
+}

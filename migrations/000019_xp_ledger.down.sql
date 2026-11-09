@@ -1,0 +1,3 @@
+
+DROP TABLE IF EXISTS xp_balances;
+DROP TABLE IF EXISTS xp_ledger;

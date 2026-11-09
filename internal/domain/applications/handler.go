@@ -72,6 +72,24 @@ func (h *Handler) Apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if errors.Is(err, ErrRightToWorkRequired) {
+		response.Error(
+			w,
+			http.StatusForbidden,
+			"Right-to-work verification is required before applying for jokbs.",
+		)
+		return
+	}
+
+	if errors.Is(err, ErrVerificationUnavailable) {
+		response.Error(
+			w,
+			http.StatusServiceUnavailable,
+			"Verification is temporarily unavailable. Please try again later",
+		)
+		return
+	}
+
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, err.Error())
 		return

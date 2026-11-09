@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type MockRepository struct {
@@ -86,6 +87,29 @@ func (m *MockRepository) Review(
 	m.lastReviewStatus = status
 	m.lastReviewNotes = adminNotes
 	m.lastReviewAdminID = adminID
+
+	return m.reviewErr
+}
+
+type MockEnhancedRepository struct {
+	*MockRepository
+
+	reviewWithEvidenceCalled bool
+	lastEvidenceRequestID    uint
+	lastEvidenceAdminID      uint
+	lastEvidenceRequest      ReviewVerificationRequest
+}
+
+func (m *MockEnhancedRepository) ReviewWithEvidence(
+	ctx context.Context,
+	requestID uint,
+	adminID uint,
+	req ReviewVerificationRequest,
+) error {
+	m.reviewWithEvidenceCalled = true
+	m.lastEvidenceRequestID = requestID
+	m.lastEvidenceAdminID = adminID
+	m.lastEvidenceRequest = req
 
 	return m.reviewErr
 }
@@ -834,6 +858,318 @@ func TestAllowedVerificationStatuses(
 		t.Fatal(
 			"expected maybe to be rejected",
 		)
+	}
+}
+
+func TestService_Review_RejectsPendingDecision(t *testing.T) {
+	service := NewService(nil)
+
+	_, err := service.Review(
+		context.Background(),
+		10,
+		99,
+		ReviewVerificationRequest{
+			Status: StatusPending,
+		},
+	)
+
+	if !errors.Is(err, ErrInValidVerificationStatus) {
+		t.Fatalf(
+			"expected invalid verification status, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_Review_RejectsUnknownDecision(t *testing.T) {
+	service := NewService(nil)
+
+	_, err := service.Review(
+		context.Background(),
+		10,
+		99,
+		ReviewVerificationRequest{
+			Status: "expired",
+		},
+	)
+
+	if !errors.Is(err, ErrInValidVerificationStatus) {
+		t.Fatalf(
+			"expected invalid verification status, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_Create_RightToWork(t *testing.T) {
+	if !isAllowedVerficationType(VerificationTypeRightToWork) {
+		t.Fatal("expected right_to_work to be an allowed verification type")
+	}
+}
+
+func TestService_Review_RejectsExpiredEvidence(t *testing.T) {
+	service := NewService(nil)
+
+	expired := time.Now().Add(-24 * time.Hour)
+
+	_, err := service.Review(
+		context.Background(),
+		10,
+		99,
+		ReviewVerificationRequest{
+			Status:    StatusApproved,
+			ExpiresAt: &expired,
+		},
+	)
+
+	if !errors.Is(err, ErrVerificationExpired) {
+		t.Fatalf("expected expired verification error, got %v", err)
+	}
+}
+
+func TestService_Review_RejectsCurrentExpiry(t *testing.T) {
+	service := NewService(nil)
+
+	expiresAt := time.Now().Add(-time.Second)
+
+	_, err := service.Review(
+		context.Background(),
+		10,
+		99,
+		ReviewVerificationRequest{
+			Status:    StatusApproved,
+			ExpiresAt: &expiresAt,
+		},
+	)
+
+	if !errors.Is(err, ErrVerificationExpired) {
+		t.Fatalf("expected expired verification error, got %v", err)
+	}
+}
+
+func TestService_Review_AcceptsFutureExpiry(t *testing.T) {
+	futureExpiry := time.Now().AddDate(1, 0, 0)
+
+	repo := &MockRepository{
+		request: &VerificationRequest{
+			ID:               10,
+			UserID:           5,
+			VerificationType: VerificationTypeRightToWork,
+			Status:           StatusApproved,
+			ExpiredAt:        &futureExpiry,
+		},
+	}
+
+	service := NewService(repo)
+
+	req := ReviewVerificationRequest{
+		Status:             StatusApproved,
+		AdminNotes:         "Evidence verified",
+		ExpiresAt:          &futureExpiry,
+		VerificationMethod: "manual_review",
+		EvidenceReference:  "evidence-ref-123",
+	}
+
+	result, err := service.Review(
+		context.Background(),
+		10,
+		99,
+		req,
+	)
+
+	if err != nil {
+		t.Fatalf("expected future expiry to be accepted, got %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected verification request")
+	}
+
+	if repo.lastReviewRequestID != 10 {
+		t.Errorf(
+			"expected request ID 10, got %d",
+			repo.lastReviewRequestID,
+		)
+	}
+
+	if repo.lastReviewStatus != StatusApproved {
+		t.Errorf(
+			"expected approved status, got %s",
+			repo.lastReviewStatus,
+		)
+	}
+
+	if repo.lastReviewAdminID != 99 {
+		t.Errorf(
+			"expected admin ID 99, got %d",
+			repo.lastReviewAdminID,
+		)
+	}
+}
+
+func TestService_Review_UsesEnhancedRepository(t *testing.T) {
+	futureExpiry := time.Now().AddDate(1, 0, 0)
+
+	baseRepo := &MockRepository{
+		request: &VerificationRequest{
+			ID:                 10,
+			UserID:             5,
+			VerificationType:   VerificationTypeRightToWork,
+			Status:             StatusApproved,
+			ExpiredAt:          &futureExpiry,
+			VerificationMethod: "manual_review",
+			EvidenceReference:  "evidence-ref-123",
+		},
+	}
+
+	repo := &MockEnhancedRepository{
+		MockRepository: baseRepo,
+	}
+
+	service := NewService(repo)
+
+	req := ReviewVerificationRequest{
+		Status:             StatusApproved,
+		AdminNotes:         "Evidence verified",
+		ExpiresAt:          &futureExpiry,
+		VerificationMethod: "manual_review",
+		EvidenceReference:  "evidence-ref-123",
+	}
+
+	result, err := service.Review(
+		context.Background(),
+		10,
+		99,
+		req,
+	)
+	if err != nil {
+		t.Fatalf("Review failed: %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected verification result")
+	}
+
+	if !repo.reviewWithEvidenceCalled {
+		t.Fatal("expected ReviewWithEvidence to be called")
+	}
+
+	if repo.lastEvidenceRequestID != 10 {
+		t.Errorf("expected request ID 10, got %d", repo.lastEvidenceRequestID)
+	}
+
+	if repo.lastEvidenceAdminID != 99 {
+		t.Errorf("expected admin ID 99, got %d", repo.lastEvidenceAdminID)
+	}
+
+	if repo.lastEvidenceRequest.Status != StatusApproved {
+		t.Errorf("unexpected status: %s", repo.lastEvidenceRequest.Status)
+	}
+
+	if repo.lastEvidenceRequest.ExpiresAt == nil ||
+		!repo.lastEvidenceRequest.ExpiresAt.Equal(futureExpiry) {
+		t.Error("expected future expiry to be forwarded")
+	}
+
+	if repo.lastEvidenceRequest.VerificationMethod != "manual_review" {
+		t.Errorf("unexpected verification method: %s",
+			repo.lastEvidenceRequest.VerificationMethod)
+	}
+
+	if repo.lastEvidenceRequest.EvidenceReference != "evidence-ref-123" {
+		t.Errorf("unexpected evidence reference: %s",
+			repo.lastEvidenceRequest.EvidenceReference)
+	}
+
+	if repo.lastReviewStatus != "" {
+		t.Fatal("legacy Review should not be called")
+	}
+}
+
+func TestService_HasCurrentVerification(t *testing.T) {
+	now := time.Now()
+	future := now.Add(24 * time.Hour)
+	past := now.Add(-24 * time.Hour)
+
+	tests := []struct {
+		name     string
+		requests []VerificationRequest
+		expected bool
+	}{
+		{
+			name: "approved current verification",
+			requests: []VerificationRequest{
+				{
+					VerificationType: VerificationTypeInsurance,
+					Status:           StatusApproved,
+					ExpiredAt:        &future,
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "expired verification",
+			requests: []VerificationRequest{
+				{
+					VerificationType: VerificationTypeInsurance,
+					Status:           StatusApproved,
+					ExpiredAt:        &past,
+				},
+			},
+			expected: false,
+		},
+		{
+			name: "pending verification",
+			requests: []VerificationRequest{
+				{
+					VerificationType: VerificationTypeInsurance,
+					Status:           StatusPending,
+				},
+			},
+			expected: false,
+		},
+		{
+			name: "different verification type",
+			requests: []VerificationRequest{
+				{
+					VerificationType: VerificationTypeDBS,
+					Status:           StatusApproved,
+				},
+			},
+			expected: false,
+		},
+		{
+			name:     "no verification",
+			requests: nil,
+			expected: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &MockRepository{
+				requests: tt.requests,
+			}
+
+			service := NewService(repo)
+
+			got, err := service.HasCurrentVerification(
+				context.Background(),
+				5,
+				VerificationTypeInsurance,
+			)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if got != tt.expected {
+				t.Fatalf(
+					"HasCurrentVerification() = %v, want %v",
+					got,
+					tt.expected,
+				)
+			}
+		})
 	}
 }
 

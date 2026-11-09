@@ -2,8 +2,10 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"strings"
 
+	"github.com/lib/pq"
 	subscriptionaccess "github.com/rodrigueghenda/jobira/internal/domain/subscriptionaccess"
 	usagedomain "github.com/rodrigueghenda/jobira/internal/domain/subscriptions/usage"
 
@@ -126,6 +128,59 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 		return nil, ErrInvalidInput
 	}
 
+	if req.IdempotencyKey != nil {
+		key := strings.TrimSpace(*req.IdempotencyKey)
+
+		if key == "" || len(key) > 128 {
+			return nil, ErrInvalidInput
+		}
+
+		req.IdempotencyKey = &key
+	}
+
+	var requestHash *string
+
+	if req.IdempotencyKey != nil {
+		hash, err := hashJobRequest(req)
+		if err != nil {
+			return nil, err
+		}
+
+		requestHash = &hash
+	}
+
+	if req.IdempotencyKey != nil {
+		if lookupRepo, ok := s.repo.(interface {
+			GetByIdempotencyKey(
+				context.Context,
+				uint,
+				string,
+			) (*Job, error)
+		}); ok {
+			existing, err := lookupRepo.GetByIdempotencyKey(
+				ctx,
+				clientID,
+				*req.IdempotencyKey,
+			)
+
+			if err == nil {
+				if existing.IdempotencyRequestHash != nil {
+					if requestHash == nil ||
+						*existing.IdempotencyRequestHash != *requestHash {
+						return nil, ErrIdempotencyConflict
+					}
+				} else if !sameJobRequest(existing, req) {
+					return nil, ErrIdempotencyConflict
+				}
+				return existing, nil
+			}
+
+			if !errors.Is(err, ErrJobNotFound) {
+				return nil, err
+			}
+		}
+	}
+
 	if req.CompanyID != nil {
 		if *req.CompanyID == 0 || s.CompanyAuthorizer == nil {
 			return nil, ErrForbidden
@@ -172,17 +227,79 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 	latitude, longitude := s.resolveJobCoordinates(ctx, req.Location)
 
 	job := &Job{
-		ClientID:    clientID,
-		CompanyID:   req.CompanyID,
-		Title:       req.Title,
-		Description: req.Description,
-		Location:    req.Location,
-		Latitude:    latitude,
-		Longitude:   longitude,
-		JobType:     req.JobType,
-		ListingType: req.ListingType,
-		Budget:      req.Budget,
-		Status:      jobStatus,
+		ClientID:               clientID,
+		CompanyID:              req.CompanyID,
+		Title:                  req.Title,
+		Description:            req.Description,
+		Location:               req.Location,
+		Latitude:               latitude,
+		Longitude:              longitude,
+		JobType:                req.JobType,
+		ListingType:            req.ListingType,
+		Budget:                 req.Budget,
+		Status:                 jobStatus,
+		RepostedFromJobID:      req.RepostedFromJobID,
+		IdempotencyKey:         req.IdempotencyKey,
+		IdempotencyRequestHash: requestHash,
+	}
+
+	if transactionalRepo, ok := s.repo.(interface {
+		CreateWithPostingUsage(
+			ctx context.Context, job *Job, countDaily bool, countUsage bool,
+		) error
+	}); ok {
+		err := transactionalRepo.CreateWithPostingUsage(
+			ctx,
+			job,
+			s.subscriptionAccess != nil && !requiresPayment,
+			s.usageService != nil && !requiresPayment,
+		)
+		if err != nil {
+			if req.IdempotencyKey != nil {
+				var pqErr *pq.Error
+
+				if errors.As(err, &pqErr) &&
+					pqErr.Code == "23505" &&
+					pqErr.Constraint == "idx_jobs_client_idempotency" {
+
+					if lookupRepo, ok := s.repo.(interface {
+						GetByIdempotencyKey(
+							context.Context,
+							uint,
+							string,
+						) (*Job, error)
+					}); ok {
+						existing, lookupErr := lookupRepo.GetByIdempotencyKey(
+							ctx,
+							clientID,
+							*req.IdempotencyKey,
+						)
+
+						if lookupErr != nil {
+							return nil, lookupErr
+						}
+
+						if err == nil {
+							if existing.IdempotencyRequestHash != nil {
+								if requestHash == nil ||
+									*existing.IdempotencyRequestHash != *requestHash {
+									return nil, ErrIdempotencyConflict
+								}
+							} else if !sameJobRequest(existing, req) {
+								// Compatibility with jobs created before fingerprint storage.
+								return nil, ErrIdempotencyConflict
+							}
+
+						}
+
+						return existing, nil
+					}
+				}
+			}
+
+			return nil, err
+		}
+		return job, nil
 	}
 
 	if err := s.repo.Create(ctx, job); err != nil {
@@ -204,7 +321,7 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 	return job, nil
 }
 
-func (s *Service) Duplicate(ctx context.Context, jobID uint, clientID uint) (*Job, error) {
+func (s *Service) Duplicate(ctx context.Context, jobID uint, clientID uint, keys ...string) (*Job, error) {
 	if jobID == 0 || clientID == 0 {
 		return nil, ErrInvalidInput
 	}
@@ -219,16 +336,29 @@ func (s *Service) Duplicate(ctx context.Context, jobID uint, clientID uint) (*Jo
 	}
 
 	req := CreateJobRequest{
-		CompanyID:   existingJob.CompanyID,
-		Title:       existingJob.Title,
-		Description: existingJob.Description,
-		Location:    existingJob.Location,
-		JobType:     existingJob.JobType,
-		ListingType: existingJob.ListingType,
-		Budget:      existingJob.Budget,
+		CompanyID:         existingJob.CompanyID,
+		Title:             existingJob.Title,
+		Description:       existingJob.Description,
+		Location:          existingJob.Location,
+		JobType:           existingJob.JobType,
+		ListingType:       existingJob.ListingType,
+		Budget:            existingJob.Budget,
+		RepostedFromJobID: &existingJob.ID,
 	}
 
-	return s.Create(ctx, clientID, req)
+	if len(keys) > 0 {
+		key := keys[0]
+		req.IdempotencyKey = &key
+	}
+
+	newJob, err := s.Create(ctx, clientID, req)
+	if err != nil {
+		return nil, err
+	}
+
+	newJob.RepostedFromJobID = &existingJob.ID
+
+	return newJob, nil
 }
 
 func isAllowedListingType(value string) bool {

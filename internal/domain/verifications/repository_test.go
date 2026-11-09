@@ -38,6 +38,9 @@ func verificationColumns() []string {
 		"reviewed_at",
 		"created_at",
 		"updated_at",
+		"expires_at",
+		"verification_method",
+		"evidence_reference",
 	}
 }
 
@@ -182,6 +185,9 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 				reviewedAt,
 				now,
 				now,
+				nil,
+				"",
+				"",
 			),
 		)
 
@@ -244,6 +250,9 @@ func TestSQLRepository_GetByID_NullReviewFields(
 				nil,
 				now,
 				now,
+				nil,
+				"",
+				"",
 			),
 		)
 
@@ -355,6 +364,9 @@ func TestSQLRepository_ListByUserID_Success(
 				nil,
 				now,
 				now,
+				nil,
+				"",
+				"",
 			),
 		)
 
@@ -432,6 +444,9 @@ func TestSQLRepository_ListByUserID_ScanError(
 				nil,
 				now,
 				now,
+				nil,
+				"",
+				"",
 			),
 		)
 
@@ -468,6 +483,9 @@ func TestSQLRepository_ListByUserID_RowsError(
 			nil,
 			now,
 			now,
+			nil,
+			"",
+			"",
 		).
 		RowError(0, rowsErr)
 
@@ -513,6 +531,9 @@ func TestSQLRepository_ListAll_Success(t *testing.T) {
 				now,
 				now,
 				now,
+				nil,
+				"",
+				"",
 			),
 		)
 
@@ -560,6 +581,9 @@ func TestSQLRepository_ListPending_Success(
 				nil,
 				now,
 				now,
+				nil,
+				"",
+				"",
 			),
 		)
 
@@ -691,5 +715,324 @@ func TestSQLRepository_Review_DatabaseError(
 		)
 	}
 }
+
+func TestSQLRepository_ReviewWithEvidence_Success(t *testing.T) {
+	repository, mock := newVerificationRepositoryTest(t)
+
+	expiresAt := time.Now().AddDate(1, 0, 0)
+
+	req := ReviewVerificationRequest{
+		Status:             StatusApproved,
+		AdminNotes:         "Right to work confirmed",
+		ExpiresAt:          &expiresAt,
+		VerificationMethod: "manual_document_check",
+		EvidenceReference:  "secure-ref-123",
+	}
+
+	mock.ExpectExec(
+		`(?s)UPDATE verification_requests.*status = \$1.*WHERE id = \$8.*AND status = 'pending'`,
+	).
+		WithArgs(
+			req.Status,
+			req.AdminNotes,
+			uint(99),
+			sqlmock.AnyArg(),
+			req.ExpiresAt,
+			req.VerificationMethod,
+			req.EvidenceReference,
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	err := repository.ReviewWithEvidence(
+		context.Background(),
+		10,
+		99,
+		req,
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReviewWithEvidence_AlreadyReviewed(t *testing.T) {
+	repository, mock := newVerificationRepositoryTest(t)
+
+	req := ReviewVerificationRequest{
+		Status:     StatusApproved,
+		AdminNotes: "Verified",
+	}
+
+	mock.ExpectExec(
+		`(?s)UPDATE verification_requests.*WHERE id = \$8.*AND status = 'pending'`,
+	).
+		WithArgs(
+			req.Status,
+			req.AdminNotes,
+			uint(99),
+			sqlmock.AnyArg(),
+			nil,
+			"",
+			"",
+			uint(10),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	mock.ExpectQuery(
+		`SELECT status FROM verification_requests WHERE id = \$1`,
+	).
+		WithArgs(uint(10)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"status"}).
+				AddRow(StatusApproved),
+		)
+
+	err := repository.ReviewWithEvidence(
+		context.Background(),
+		10,
+		99,
+		req,
+	)
+
+	if !errors.Is(err, ErrVerificationAlreadyReviewed) {
+		t.Fatalf(
+			"expected already reviewed error, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ReviewWithEvidence_NotFound(t *testing.T) {
+	repository, mock := newVerificationRepositoryTest(t)
+
+	req := ReviewVerificationRequest{
+		Status: StatusRejected,
+	}
+
+	mock.ExpectExec(
+		`(?s)UPDATE verification_requests.*WHERE id = \$8.*AND status = 'pending'`,
+	).
+		WithArgs(
+			req.Status,
+			req.AdminNotes,
+			uint(99),
+			sqlmock.AnyArg(),
+			nil,
+			"",
+			"",
+			uint(999),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	mock.ExpectQuery(
+		`SELECT status FROM verification_requests WHERE id = \$1`,
+	).
+		WithArgs(uint(999)).
+		WillReturnError(sql.ErrNoRows)
+
+	err := repository.ReviewWithEvidence(
+		context.Background(),
+		999,
+		99,
+		req,
+	)
+
+	if !errors.Is(err, ErrVerificationNotFound) {
+		t.Fatalf(
+			"expected verification not found, got %v",
+			err,
+		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_GetByID_WithEvidenceMetadata(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	repo := NewSQLRepository(db)
+
+	now := time.Now()
+	expiresAt := now.AddDate(1, 0, 0)
+
+	rows := sqlmock.NewRows(verificationColumns()).AddRow(
+		10,
+		5,
+		"right_to_work",
+		"private/document-reference",
+		"approved",
+		"Evidence reviewed",
+		99,
+		now,
+		now,
+		now,
+		expiresAt,
+		"manual_review",
+		"evidence-ref-123",
+	)
+
+	mock.ExpectQuery("SELECT").
+		WithArgs(uint(10)).
+		WillReturnRows(rows)
+
+	request, err := repo.GetByID(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("GetByID failed: %v", err)
+	}
+
+	if request.ExpiredAt == nil {
+		t.Fatal("expected expiry date")
+	}
+
+	if !request.ExpiredAt.Equal(expiresAt) {
+		t.Errorf("unexpected expiry date: got %v, want %v",
+			request.ExpiredAt, expiresAt)
+	}
+
+	if request.VerificationMethod != "manual_review" {
+		t.Errorf("unexpected verification method: %s",
+			request.VerificationMethod)
+	}
+
+	if request.EvidenceReference != "evidence-ref-123" {
+		t.Errorf("unexpected evidence reference: %s",
+			request.EvidenceReference)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+
+func TestSQLRepository_ListExpiringRightToWork_Success(t *testing.T) {
+	repository, mock := newVerificationRepositoryTest(t)
+
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	expiry := now.Add(30 * 24 * time.Hour)
+
+	rows := sqlmock.NewRows(verificationColumns()).
+		AddRow(
+			42,
+			15,
+			VerificationTypeRightToWork,
+			"private-document-reference",
+			StatusApproved,
+			"",
+			nil,
+			nil,
+			now.Add(-24*time.Hour),
+			now.Add(-24*time.Hour),
+			expiry,
+			"online",
+			"reference-123",
+		)
+
+	mock.ExpectQuery(
+		`(?s)SELECT.*FROM verification_requests.*WHERE verification_type = \$1.*AND status = \$2.*AND expires_at > \$3.*AND expires_at <= \$4`,
+	).
+		WithArgs(
+			VerificationTypeRightToWork,
+			StatusApproved,
+			now,
+			now.Add(60*24*time.Hour),
+		).
+		WillReturnRows(rows)
+
+	requests, err := repository.ListExpiringRightToWork(
+		context.Background(),
+		now,
+		60*24*time.Hour,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(requests) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(requests))
+	}
+
+	if requests[0].ID != 42 {
+		t.Fatalf("expected request ID 42, got %d", requests[0].ID)
+	}
+
+	if requests[0].ExpiredAt == nil ||
+		!requests[0].ExpiredAt.Equal(expiry) {
+		t.Fatal("expected expiry date to be populated")
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ListExpiringRightToWork_QueryError(t *testing.T) {
+	repository, mock := newVerificationRepositoryTest(t)
+
+	now := time.Now().UTC()
+	expectedErr := errors.New("database unavailable")
+
+	mock.ExpectQuery(
+		`(?s)SELECT.*FROM verification_requests`,
+	).
+		WithArgs(
+			VerificationTypeRightToWork,
+			StatusApproved,
+			now,
+			now.Add(60*24*time.Hour),
+		).
+		WillReturnError(expectedErr)
+
+	_, err := repository.ListExpiringRightToWork(
+		context.Background(),
+		now,
+		60*24*time.Hour,
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected database error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ListExpiringRightToWork_InvalidWindow(t *testing.T) {
+	repository, mock := newVerificationRepositoryTest(t)
+
+	requests, err := repository.ListExpiringRightToWork(
+		context.Background(),
+		time.Now(),
+		0,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(requests) != 0 {
+		t.Fatalf("expected no requests, got %d", len(requests))
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 
 var _ Repository = (*SQLRepository)(nil)

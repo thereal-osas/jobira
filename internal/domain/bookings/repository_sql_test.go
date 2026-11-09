@@ -104,6 +104,8 @@ func bookingColumnNames() []string {
 		"application_id",
 		"client_id",
 		"cleaner_id",
+		"hiring_company_id",
+		"provider_company_id",
 		"status",
 		"scheduled_at",
 		"completed_at",
@@ -185,25 +187,29 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
-			INSERT INTO bookings (
-				job_id,
-				application_id,
-				client_id,
-				cleaner_id,
-				status,
-				scheduled_at,
-				scheduled_end_at,
-				created_at,
-				updated_at
-				)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-			RETURNING id, created_at, updated_at
-		`)).
+        INSERT INTO bookings (
+            job_id,
+            application_id,
+            client_id,
+            cleaner_id,
+            hiring_company_id,
+            provider_company_id,
+            status,
+            scheduled_at,
+            scheduled_end_at,
+            created_at,
+            updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+        RETURNING id, created_at, updated_at
+    `)).
 		WithArgs(
 			booking.JobID,
 			booking.ApplicationID,
 			booking.ClientID,
 			booking.CleanerID,
+			booking.HiringCompanyID,
+			booking.ProviderCompanyID,
 			booking.Status,
 			booking.ScheduledAt,
 			booking.ScheduledEndAt,
@@ -255,23 +261,23 @@ func TestSQLRepository_Create_Duplicate(t *testing.T) {
 
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
-		INSERT INTO bookings (
-			job_id,
-			application_id,
-			client_id,
-			cleaner_id,
-			status,
-			scheduled_at,
-			scheduled_end_at,
-			created_at,
-			updated_at
-			)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-		RETURNING id, created_at, updated_at
-	`)).
-		WillReturnError(
-			sql.ErrNoRows,
-		)
+        INSERT INTO bookings (
+            job_id,
+            application_id,
+            client_id,
+            cleaner_id,
+            hiring_company_id,
+            provider_company_id,
+            status,
+            scheduled_at,
+            scheduled_end_at,
+            created_at,
+            updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+        RETURNING id, created_at, updated_at
+    `)).
+		WillReturnError(sql.ErrNoRows)
 
 	err := repo.Create(ctx, booking)
 
@@ -300,20 +306,22 @@ func TestSQLRepository_Create_DatabaseError(t *testing.T) {
 
 	mock.
 		ExpectQuery(regexp.QuoteMeta(`
-		INSERT INTO bookings (
-			job_id,
-			application_id,
-			client_id,
-			cleaner_id,
-			status,
-			scheduled_at,
-			scheduled_end_at,
-			created_at,
-			updated_at
-			)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-		RETURNING id, created_at, updated_at
-	`)).
+        INSERT INTO bookings (
+            job_id,
+            application_id,
+            client_id,
+            cleaner_id,
+            hiring_company_id,
+            provider_company_id,
+            status,
+            scheduled_at,
+            scheduled_end_at,
+            created_at,
+            updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+        RETURNING id, created_at, updated_at
+    `)).
 		WillReturnError(expected)
 
 	err := repo.Create(ctx, booking)
@@ -339,6 +347,8 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		"application_id",
 		"client_id",
 		"cleaner_id",
+		"hiring_company_id",
+		"provider_company_id",
 		"status",
 		"scheduled_at",
 		"scheduled_end_at",
@@ -369,11 +379,13 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		"created_at",
 		"updated_at",
 	}).AddRow(
-		1,                    // id
-		10,                   // job_id
-		11,                   // application_id
-		20,                   // client_id
-		30,                   // cleaner_id
+		1,  // id
+		10, // job_id
+		11, // application_id
+		20, // client_id
+		30, // cleaner_id
+		nil,
+		nil,
 		"completed",          // status
 		now,                  // scheduled_at
 		now.Add(2*time.Hour), // scheduled_end_at
@@ -413,6 +425,8 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 				application_id,
 				client_id,
 				cleaner_id,
+				hiring_company_id,
+				provider_company_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,
@@ -500,6 +514,8 @@ func TestSQLRepository_GetByID_NotFound(t *testing.T) {
 				application_id,
 				client_id,
 				cleaner_id,
+				hiring_company_id,
+				provider_company_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,
@@ -565,6 +581,8 @@ func TestSQLRepository_GetByID_DatabaseError(t *testing.T) {
 				application_id,
 				client_id,
 				cleaner_id,
+				hiring_company_id,
+				provider_company_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,
@@ -623,6 +641,8 @@ func listBookingColumnNames() []string {
 		"application_id",
 		"client_id",
 		"cleaner_id",
+		"hiring_company_id",
+		"provider_company_id",
 		"status",
 		"scheduled_at",
 		"scheduled_end_at",
@@ -670,6 +690,8 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 			11,
 			20,
 			30,
+			nil,
+			nil,
 			"confirmed",
 			now,
 			now.Add(2*time.Hour),
@@ -706,6 +728,8 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 			nil,
 			20,
 			31,
+			nil,
+			nil,
 			"completed",
 			nil,
 			nil,
@@ -745,6 +769,8 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 				application_id,
 				client_id,
 				cleaner_id,
+				hiring_company_id,
+				provider_company_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,
@@ -837,6 +863,8 @@ func TestSQLRepository_ListByUserID_Empty(t *testing.T) {
 				application_id,
 				client_id,
 				cleaner_id,
+				hiring_company_id,
+				provider_company_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,
@@ -903,6 +931,8 @@ func TestSQLRepository_ListByUserID_QueryError(t *testing.T) {
 				application_id,
 				client_id,
 				cleaner_id,
+				hiring_company_id,
+				provider_company_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,
@@ -966,6 +996,8 @@ func TestSQLRepository_ListByUserID_ScanError(t *testing.T) {
 		nil,
 		20,
 		30,
+		nil,
+		nil,
 		"confirmed",
 		nil, // scheduled_at
 		nil, // scheduled_end_at
@@ -1005,6 +1037,8 @@ func TestSQLRepository_ListByUserID_ScanError(t *testing.T) {
 				application_id,
 				client_id,
 				cleaner_id,
+				hiring_company_id,
+				provider_company_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,
@@ -1071,6 +1105,8 @@ func TestSQLRepository_ListByUserID_RowsError(t *testing.T) {
 			nil,
 			20,
 			30,
+			nil,
+			nil,
 			"confirmed",
 			nil, // scheduled_at
 			nil, // scheduled_end_at
@@ -1111,6 +1147,8 @@ func TestSQLRepository_ListByUserID_RowsError(t *testing.T) {
 				application_id,
 				client_id,
 				cleaner_id,
+				hiring_company_id,
+				provider_company_id,
 				status,
 				scheduled_at,
 				scheduled_end_at,

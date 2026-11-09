@@ -54,7 +54,7 @@ func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	media, err := h.service.ListForUser(
+	media, err := h.service.ListMine(
 		r.Context(),
 		currentUser.UserID,
 	)
@@ -72,15 +72,12 @@ func (h *Handler) ListByUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	media, err := h.service.ListForUser(
-		r.Context(),
-		userID,
-	)
+	media, err := h.service.ListForUser(r.Context(), userID)
 	if handleServiceError(w, err) {
 		return
 	}
 
-	response.JSON(w, http.StatusOK, media)
+	response.JSON(w, http.StatusOK, ToPublicProfileMedia(media))
 }
 
 func (h *Handler) UpdateMine(w http.ResponseWriter, r *http.Request) {
@@ -181,15 +178,12 @@ func (h *Handler) ListByCompany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	media, err := h.service.ListForCompany(
-		r.Context(),
-		companyID,
-	)
+	media, err := h.service.ListForCompany(r.Context(), companyID)
 	if handleServiceError(w, err) {
 		return
 	}
 
-	response.JSON(w, http.StatusOK, media)
+	response.JSON(w, http.StatusOK, ToPublicProfileMedia(media))
 }
 
 func (h *Handler) UpdateForCompany(w http.ResponseWriter, r *http.Request) {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
@@ -43,6 +44,13 @@ func adminModerationRequestWithParam(
 	)
 
 	return req.WithContext(ctx)
+}
+
+func (m *mockRepository) ListNoShowReviews(
+	ctx context.Context,
+	since time.Time,
+) ([]NoShowReviewAdminView, error) {
+	return []NoShowReviewAdminView{}, nil
 }
 
 func TestHandler_ListReports_Success(t *testing.T) {

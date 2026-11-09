@@ -11,6 +11,12 @@ type Repository interface {
 
 	ListByCompanyID(ctx context.Context, companyID uint) ([]ProfileMedia, error)
 
+	ListApprovedByUserID(ctx context.Context, userID uint) ([]ProfileMedia, error)
+
+	ListApprovedByCompanyID(ctx context.Context, companyID uint) ([]ProfileMedia, error)
+
+	ListAllByUserID(ctx context.Context, userID uint) ([]ProfileMedia, error)
+
 	CountByUserAndType(ctx context.Context, userID uint, mediaType MediaType) (int, error)
 
 	CountByCompanyAndType(ctx context.Context, companyID uint, mediaType MediaType) (int, error)
@@ -20,4 +26,6 @@ type Repository interface {
 	Update(ctx context.Context, media *ProfileMedia) error
 
 	Delete(ctx context.Context, id uint) error
+
+	GetBySourceUploadKey(ctx context.Context, sourceUploadKey string,) (*ProfileMedia, error)
 }

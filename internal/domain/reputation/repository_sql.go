@@ -249,27 +249,30 @@ func (r *SQLRepository) GetByCleanerID(
 ) (*CleanerReputation, error) {
 	query := `
 		SELECT
-			cleaner_id,
-			average_rating,
-			total_reviews,
-			completed_jobs,
-			repeat_clients,
-			would_hire_again_count,
-			recommendation_percentage,
+			cr.cleaner_id,
+			COALESCE(cp.is_verified, FALSE),
+			cr.average_rating,
+			cr.total_reviews,
+			cr.completed_jobs,
+			cr.repeat_clients,
+			cr.would_hire_again_count,
+			cr.recommendation_percentage,
 
-			total_bookings,
-			cleaner_cancellations,
+			cr.total_bookings,
+			cr.cleaner_cancellations,
 
-			eligible_response_messages,
-			responded_messages,
-			average_response_minutes,
+			cr.eligible_response_messages,
+			cr.responded_messages,
+			cr.average_response_minutes,
 
-			badge,
-			created_at,
-			updated_at
+			cr.badge,
+			cr.created_at,
+			cr.updated_at
 
-		FROM cleaner_reputation
-		WHERE cleaner_id = $1
+		FROM cleaner_reputation cr
+		LEFT JOIN cleaner_profiles cp
+			ON cp.user_id = cr.cleaner_id
+		WHERE cr.cleaner_id = $1
 		LIMIT 1
 	`
 
@@ -281,6 +284,7 @@ func (r *SQLRepository) GetByCleanerID(
 		cleanerID,
 	).Scan(
 		&reputation.CleanerID,
+		&reputation.IsVerified,
 		&reputation.AverageRating,
 		&reputation.TotalReviews,
 		&reputation.CompletedJobs,

@@ -3,6 +3,11 @@ package app
 import (
 	"net/http"
 
+	"context"
+	"log"
+
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/rodrigueghenda/jobira/internal/domain/admin"
 	adminmoderationdomain "github.com/rodrigueghenda/jobira/internal/domain/adminmoderation"
 	adminsubscriptionsdomain "github.com/rodrigueghenda/jobira/internal/domain/adminsubscriptions"
@@ -50,10 +55,11 @@ import (
 	subscriptionsdomain "github.com/rodrigueghenda/jobira/internal/domain/subscriptions"
 	usagedomain "github.com/rodrigueghenda/jobira/internal/domain/subscriptions/usage"
 	topofferdomain "github.com/rodrigueghenda/jobira/internal/domain/topoffer"
-	userdomain "github.com/rodrigueghenda/jobira/internal/domain/users"
+	usersdomain "github.com/rodrigueghenda/jobira/internal/domain/users"
 	verificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/verifications"
 	workhistorydomain "github.com/rodrigueghenda/jobira/internal/domain/workhistory"
 	workproofdomain "github.com/rodrigueghenda/jobira/internal/domain/workproof"
+	"github.com/rodrigueghenda/jobira/internal/platform/mediaupload"
 	jwtsecurity "github.com/rodrigueghenda/jobira/internal/security/jwt"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/middleware"
 )
@@ -68,8 +74,8 @@ func (a *App) registerRoutes() {
 
 	jwtIssuer := jwtsecurity.NewIssuer(a.Cfg.JWTSecret)
 
-	userRepo := userdomain.NewSQLRepository(a.DB)
-	userService := userdomain.NewService(userRepo)
+	userRepo := usersdomain.NewSQLRepository(a.DB)
+	userService := usersdomain.NewService(userRepo)
 
 	authMiddleware := middleware.Auth(
 		jwtIssuer,
@@ -108,8 +114,8 @@ func (a *App) registerRoutes() {
 	authHandler := auth.NewHandler(authService)
 	auth.RegisterRoutes(a.R, authHandler)
 
-	userHandler := userdomain.NewHandler(userService)
-	userdomain.RegisterRoutes(a.R, userHandler, authMiddleware)
+	userHandler := usersdomain.NewHandler(userService)
+	usersdomain.RegisterRoutes(a.R, userHandler, authMiddleware)
 
 	usageRepo := usagedomain.NewSQLRepository(a.DB)
 	usageService := usagedomain.NewService(usageRepo)
@@ -180,11 +186,8 @@ func (a *App) registerRoutes() {
 	postcodeResolver := geolocation.NewPostcodesIOResolver(nil)
 
 	profilesService.SetLocationResolver(postcodeResolver)
-
 	profilesService.SetReputationChecker(reputationService)
-	profilesService.SetPortfolioCounter(
-		profileMediaRepo,
-	)
+	profilesService.SetPortfolioCounter(profileMediaRepo)
 
 	profilesHandler := profilesdomain.NewHandler(profilesService)
 
@@ -203,9 +206,98 @@ func (a *App) registerRoutes() {
 		profileMediaService,
 	)
 
+	var uploadTicketIssuer profilemediadomain.UploadTicketIssuer
+
+	var mediaVerifier profilemediadomain.MediaVerifier
+	var mediaPromoter profilemediadomain.MediaPromoter
+
+	if a.Cfg.AWSRegion != "" && a.Cfg.MediaS3Bucket != "" {
+		awsCfg, err := awsconfig.LoadDefaultConfig(
+			context.Background(),
+			awsconfig.WithRegion(a.Cfg.AWSRegion),
+		)
+
+		if err != nil {
+			log.Printf("profile media S3 configuration unavailable: %v", err)
+		} else {
+			s3Client := s3.NewFromConfig(awsCfg)
+
+			downloadSigner, err := mediaupload.NewS3DownloadSigner(
+				s3.NewPresignClient(s3Client),
+				a.Cfg.MediaS3Bucket,
+			)
+			if err != nil {
+				log.Printf("profile media download signer unavailable: %v", err)
+			} else {
+				profileMediaService.SetMediaURLSigner(downloadSigner)
+			}
+
+			signer, err := mediaupload.NewS3Signer(
+				s3.NewPresignClient(s3Client),
+				a.Cfg.MediaS3Bucket,
+			)
+
+			if err != nil {
+				log.Printf("profile media S3 signer unavailable: %v", err)
+			} else {
+				uploadTicketIssuer = signer
+			}
+
+			verifier, err := mediaupload.NewS3Verifier(
+				s3Client,
+				a.Cfg.MediaS3Bucket,
+			)
+			if err != nil {
+				log.Printf("profile media verifier unavailable: %v", err)
+			} else {
+				mediaVerifier = verifier
+			}
+
+			// The promoter is initialised separately once its
+			// constructor signature has been confirmed.
+
+			promoter, err := mediaupload.NewS3Promoter(
+				s3Client,
+				a.Cfg.MediaS3Bucket,
+			)
+			if err != nil {
+				log.Printf("profile media promoter unavailable: %v", err)
+			} else {
+				mediaPromoter = promoter
+			}
+
+		}
+	}
+
+	uploadTicketService := profilemediadomain.NewUploadTicketService(
+		profileMediaRepo,
+		uploadTicketIssuer,
+	)
+
+	uploadTicketHandler := profilemediadomain.NewUploadTicketHandler(
+		uploadTicketService,
+	)
+
 	profilemediadomain.RegisterRoutes(
 		a.R,
 		profileMediaHandler,
+		authMiddleware,
+		uploadTicketHandler,
+	)
+
+	finalizationService := profilemediadomain.NewFinalizationService(
+		profileMediaRepo,
+		mediaVerifier,
+		mediaPromoter,
+	)
+
+	finalizeHandler := profilemediadomain.NewFinalizeHandler(
+		finalizationService,
+	)
+
+	profilemediadomain.RegisterFinalizeRoutes(
+		a.R,
+		finalizeHandler,
 		authMiddleware,
 	)
 
@@ -219,8 +311,13 @@ func (a *App) registerRoutes() {
 		authMiddleware,
 	)
 
+	xpRepo := reputationdomain.NewSQLRepository(a.DB)
+	xpService := reputationdomain.NewXPService(xpRepo)
+	profilesService.SetXPMilestoneAwarder(xpService)
+
 	applicationsRepo := applicationsdomain.NewSQLRepository(a.DB)
 	applicationsService := applicationsdomain.NewService(applicationsRepo, notificationsService, profilesService, usageService, emailService, subscriptionaccessService)
+	applicationsService.SetXPMilestoneAwarder(xpService)
 	applicationsService.SetTimelineRecorder(
 		applicationTimelineService,
 	)
@@ -361,6 +458,16 @@ func (a *App) registerRoutes() {
 		notificationsService,
 	)
 
+	bookingsService.SetXPMilestoneAwarder(xpService, bookingsRepo)
+	bookingsService.SetRepeatClientCounter(bookingsRepo)
+	bookingsService.SetCompanyPlacementCounter(bookingsRepo)
+	bookingsService.SetCompanyAttribution(
+		bookingsdomain.NewCompanyAttributionAdapter(
+			jobRepo,
+			companyAccountRepo,
+		),
+	)
+
 	a.bookingsService = bookingsService
 
 	bookingsService.SetAvailabilityChecker(availabilityService)
@@ -400,7 +507,18 @@ func (a *App) registerRoutes() {
 
 	verificationsRepo := verificationsdomain.NewSQLRepository(a.DB)
 	verificationsService := verificationsdomain.NewService(verificationsRepo)
+	verificationsService.SetXPMilestoneAwarder(xpService)
+	verificationsService.SetXPUserLookup(usersdomain.NewSQLRepository(a.DB))
+
+	// Connect verification checks to job applications.
+	// Keep enforcement disabled during initial API testing.
+	applicationsService.ConfigureRightToWork(
+		verificationsService,
+		false,
+	)
+
 	verificationsHandler := verificationsdomain.NewHandler(verificationsService)
+
 	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, adminOnlyMiddleware)
 
 	reportsRepo := reportsdomain.NewSQLRepository(a.DB)
@@ -489,6 +607,10 @@ func (a *App) registerRoutes() {
 	reputationdomain.RegisterRoutes(a.R, reputationHandler)
 
 	adminService := admin.NewService(reputationService, userService, jobService)
+
+	adminService.SetMediaModerationRepository(
+		profilemediadomain.NewSQLRepository(a.DB),
+	)
 	adminHandler := admin.NewHandler(adminService)
 
 	admin.RegisterRoutes(

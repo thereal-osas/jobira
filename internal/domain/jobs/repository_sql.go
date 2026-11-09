@@ -31,9 +31,11 @@ func (r *SQLRepository) Create(ctx context.Context, job *Job) error {
 		budget,
 		status,
 		created_at,
-		updated_at
+		updated_at,
+		reposted_from_job_id
+		idempotency_key
 	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 	RETURNING id
 	`
 
@@ -62,6 +64,8 @@ func (r *SQLRepository) Create(ctx context.Context, job *Job) error {
 		job.Status,
 		job.CreatedAt,
 		job.UpdatedAt,
+		job.RepostedFromJobID,
+		job.IdempotencyKey,
 	).Scan(&job.ID)
 }
 
@@ -551,4 +555,178 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminJobFilter
 	}
 
 	return jobs, total, nil
+}
+
+func (r *SQLRepository) SetRepostedFrom(ctx context.Context, jobID uint, originalJobID uint) error {
+	if jobID == 0 || originalJobID == 0 {
+		return ErrInvalidInput
+	}
+
+	result, err := r.db.ExecContext(
+		ctx,
+		`
+		UPDATE jobs
+		SET reposted_from_job_id = $1,
+			updated_at = NOW()
+		WHERE id = $2
+		`,
+		originalJobID,
+		jobID,
+	)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrJobNotFound
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, countDaily bool, countUsage bool) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	query := `
+		INSERT INTO jobs (
+			client_id, company_id, title, description,
+			location, latitude, longitude, job_type,
+			listing_type, budget, status, created_at,
+			updated_at, reposted_from_job_id,
+			idempotency_key, idempotency_request_hash
+		)
+		VALUES (
+			$1, $2, $3, $4, $5, $6, $7, $8,
+			$9, $10, $11, $12, $13, $14, $15, $16
+		)
+		RETURNING id
+	`
+
+	now := time.Now()
+	if job.Status == "" {
+		job.Status = StatusOpen
+	}
+	job.CreatedAt = now
+	job.UpdatedAt = now
+
+	err = tx.QueryRowContext(
+		ctx, query,
+		job.ClientID, job.CompanyID, job.Title,
+		job.Description, job.Location, job.Latitude,
+		job.Longitude, job.JobType, job.ListingType,
+		job.Budget, job.Status, job.CreatedAt,
+		job.UpdatedAt, job.RepostedFromJobID,
+		job.IdempotencyKey, job.IdempotencyRequestHash,
+	).Scan(&job.ID)
+	if err != nil {
+		return err
+	}
+
+	if countDaily {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO user_daily_access (
+				user_id, access_date, applications_today,
+				jobs_posted_today, created_at, updated_at
+			)
+				VALUES ($1, CURRENT_DATE, 0, 0, $2, $2)
+				ON CONFLICT (user_id, access_date) DO NOTHING
+		`, job.ClientID, now)
+		if err != nil {
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx, `
+			UPDATE user_daily_access
+			SET jobs_posted_today = jobs_posted_today + 1,
+				updated_at = $2
+			WHERE user_id = $1
+				AND access_date = CURRENT_DATE
+		`, job.ClientID, now)
+		if err != nil {
+			return err
+		}
+	}
+
+	if countUsage {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO user_usage (
+				user_id, application_count, job_post_count,
+				free_application_limit, free_job_post_limit,
+				monetisation_enabled, trial_started_at,
+				created_at, updated_at
+			)
+			VALUES ($1, 0, 0, 5, 5, false, $2, $2, $2)
+			ON CONFLICT (user_id) DO NOTHING
+		`, job.ClientID, now)
+		if err != nil {
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx, `
+			UPDATE user_usage
+			SET job_post_count = job_post_count + 1,
+				updated_at = $2
+			WHERE user_id = $1
+		`, job.ClientID, now)
+		if err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (r *SQLRepository) GetByIdempotencyKey(ctx context.Context, clientID uint, key string) (*Job, error) {
+	query := `
+		SELECT
+			id, client_id, company_id, title, description,
+			location, latitude, longitude, job_type,
+			listing_type, budget, status, created_at,
+			updated_at, reposted_from_job_id, idempotency_request_hash
+		FROM jobs
+		WHERE client_id = $1
+			AND idempotency_key = $2
+		LIMIT 1
+	`
+
+	var job Job
+
+	err := r.db.QueryRowContext(
+		ctx, query, clientID, key,
+	).Scan(
+		&job.ID,
+		&job.ClientID,
+		&job.CompanyID,
+		&job.Title,
+		&job.Description,
+		&job.Location,
+		&job.Latitude,
+		&job.Longitude,
+		&job.JobType,
+		&job.ListingType,
+		&job.Budget,
+		&job.Status,
+		&job.CreatedAt,
+		&job.UpdatedAt,
+		&job.RepostedFromJobID,
+		&job.IdempotencyRequestHash,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrJobNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	job.IdempotencyKey = &key
+	return &job, nil
 }

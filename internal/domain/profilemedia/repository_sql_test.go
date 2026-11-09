@@ -51,10 +51,12 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			company_id,
 			media_type,
 			url,
+			storage_key,
+			source_upload_key,
 			caption,
 			sort_order
 		)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING
 			id,
 			created_at,
@@ -66,6 +68,8 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			nil,
 			MediaTypePortfolio,
 			"https://example.com/work.jpg",
+			nil,
+			nil,
 			"Kitchen clean",
 			1,
 		).
@@ -113,7 +117,6 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		)
 	}
 }
-
 func TestSQLRepository_Create_Error(t *testing.T) {
 	repo, mock, cleanup := newMockSQLRepository(t)
 	defer cleanup()
@@ -129,8 +132,10 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 			nil,
 			MediaTypePortfolio,
 			"https://example.com/work.jpg",
-			"",
-			0,
+			nil, // storage_key
+			nil,
+			"", // caption
+			0,  // sort_order
 		).
 		WillReturnError(expectedErr)
 
@@ -140,10 +145,7 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 		URL:         "https://example.com/work.jpg",
 	}
 
-	err := repo.Create(
-		context.Background(),
-		media,
-	)
+	err := repo.Create(context.Background(), media)
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf(

@@ -190,6 +190,7 @@ func enrichLeaderboardEntry(
 
 	reputation := &CleanerReputation{
 		CleanerID:                entry.CleanerID,
+		IsVerified:               entry.IsVerified,
 		AverageRating:            entry.AverageRating,
 		TotalReviews:             entry.TotalReviews,
 		CompletedJobs:            entry.CompletedJobs,
@@ -212,6 +213,7 @@ func enrichLeaderboardEntry(
 	entry.CompletionRate = reputation.CompletionRate
 	entry.CancellationRate = reputation.CancellationRate
 	entry.ReliabilityScore = reputation.ReliabilityScore
+	entry.ReputationScore = reputation.ReputationScore
 	entry.ResponseRate = reputation.ResponseRate
 	entry.Badge = reputation.Badge
 	entry.ReliabilityStatus = reputation.ReliabilityStatus
@@ -382,6 +384,8 @@ func enrichReputation(reputation *CleanerReputation) {
 	reputation.ReliabilityScore = calculateReliabilityScore(
 		reputation,
 	)
+
+	reputation.ReputationScore = calculateReputationScore(reputation)
 
 	reputation.ReliabilityStatus = calculateReliabilityStatus(
 		reputation,

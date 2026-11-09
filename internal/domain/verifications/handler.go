@@ -177,6 +177,20 @@ func (h *Handler) Review(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if errors.Is(err, ErrVerificationAlreadyReviewed) {
+		response.Error(
+			w,
+			http.StatusConflict,
+			err.Error(),
+		)
+		return
+	}
+
+	if errors.Is(err, ErrVerificationExpired) {
+		http.Error(w, ErrVerificationExpired.Error(), http.StatusBadRequest)
+		return
+	}
+
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, err.Error())
 		return

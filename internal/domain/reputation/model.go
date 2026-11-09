@@ -10,6 +10,8 @@ type CleanerReputation struct {
 	RepeatClients            int     `json:"repeat_clients"`
 	WouldHireAgainCount      int     `json:"would_hire_again_count"`
 	RecommendationPercentage int     `json:"recommendation_percentage"`
+	ReputationScore          int     `json:"reputation_score"`
+	IsVerified               bool    `json:"is_verified"`
 
 	// Reliability Metrics.
 	TotalBookings        int `json:"total_bookings"`
@@ -100,6 +102,7 @@ type LeaderboardEntry struct {
 	CompletionRate   int `json:"completion_rate"`
 	CancellationRate int `json:"cancellation_rate"`
 	ReliabilityScore int `json:"reliability_score"`
+	ReputationScore  int `json:"reputation_score"`
 
 	EligibleResponseMessages int `json:"eligible_response_messages"`
 	RespondedMessages        int `json:"responded_messages"`

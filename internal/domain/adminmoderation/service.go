@@ -3,6 +3,7 @@ package adminmoderation
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 type Service struct {
@@ -63,4 +64,10 @@ func isAllowedReportStatus(status string) bool {
 	}
 
 	return false
+}
+
+func (s *Service) ListNoShowReviews(ctx context.Context) ([]NoShowReviewAdminView, error) {
+	since := time.Now().AddDate(0, -6, 0)
+
+	return s.repo.ListNoShowReviews(ctx, since)
 }

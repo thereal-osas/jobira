@@ -12,4 +12,6 @@ var (
 	ErrJobNotOpen                   = errors.New("job is not open for applications")
 	ErrApplicationCannotBeWithdrawn = errors.New("application cannot be withdrawn")
 	ErrInvalidApplicationTransition = errors.New("invalid application status transition")
+	ErrRightToWorkRequired          = errors.New("right-to-work verification required")
+	ErrVerificationUnavailable      = errors.New("verification service unavailable")
 )

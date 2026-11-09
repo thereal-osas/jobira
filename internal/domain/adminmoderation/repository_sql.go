@@ -218,3 +218,46 @@ func (r *SQLRepository) ListBlockCleaners(ctx context.Context) ([]BlockedCleaner
 
 	return blocks, nil
 }
+
+func (r *SQLRepository) ListNoShowReviews(ctx context.Context, since time.Time) ([]NoShowReviewAdminView, error) {
+	const query = `
+		SELECT
+			cleaner_id,
+			COUNT(*) AS confirmed_no_shows,
+			MAX(no_show_reviewed_at) AS last_confirmed_at
+		FROM bookings
+		WHERE no_show_status = 'confirmed'
+		  AND no_show_reviewed_at >= $1
+		GROUP BY cleaner_id
+		HAVING COUNT(*) >= 3
+		ORDER BY confirmed_no_shows DESC, last_confirmed_at DESC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	reviews := make([]NoShowReviewAdminView, 0)
+
+	for rows.Next() {
+		var review NoShowReviewAdminView
+
+		if err := rows.Scan(
+			&review.CleanerID,
+			&review.ConfirmedNoShows,
+			&review.LastConfirmedAt,
+		); err != nil {
+			return nil, err
+		}
+
+		reviews = append(reviews, review)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return reviews, nil
+}

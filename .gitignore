@@ -23,3 +23,15 @@ tmp/
 *.log
 .DS_Store
 Thumbs.db
+
+
+# Local builds and database backups
+*.exe
+*.dump
+*.bak
+*.backup
+
+# Temporary development output
+test-errors.txt
+/-d
+/um

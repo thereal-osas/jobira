@@ -25,13 +25,15 @@ func (r *SQLRepository) Create(
 			application_id,
 			client_id,
 			cleaner_id,
+			hiring_company_id,
+			provider_company_id,
 			status,
 			scheduled_at,
 			scheduled_end_at,
 			created_at,
 			updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
 		RETURNING id, created_at, updated_at
 	`
 
@@ -44,6 +46,8 @@ func (r *SQLRepository) Create(
 		booking.ApplicationID,
 		booking.ClientID,
 		booking.CleanerID,
+		booking.HiringCompanyID,
+		booking.ProviderCompanyID,
 		booking.Status,
 		booking.ScheduledAt,
 		booking.ScheduledEndAt,
@@ -76,6 +80,8 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Booking, error) 
 			application_id,
 			client_id,
 			cleaner_id,
+			hiring_company_id,
+			provider_company_id,
 			status,
 			scheduled_at,
 			scheduled_end_at,
@@ -137,6 +143,8 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Booking, error) 
 		&applicationID,
 		&booking.ClientID,
 		&booking.CleanerID,
+		&booking.HiringCompanyID,
+		&booking.ProviderCompanyID,
 		&booking.Status,
 		&ScheduledAt,
 		&ScheduledEndAt,
@@ -257,6 +265,8 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Bookin
 			application_id,
 			client_id,
 			cleaner_id,
+			hiring_company_id,
+			provider_company_id,
 			status,
 			scheduled_at,
 			scheduled_end_at,
@@ -327,6 +337,8 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Bookin
 			&applicationID,
 			&booking.ClientID,
 			&booking.CleanerID,
+			&booking.HiringCompanyID,
+			&booking.ProviderCompanyID,
 			&booking.Status,
 			&scheduledAt,
 			&scheduledEndAt,
@@ -461,6 +473,47 @@ func (r *SQLRepository) UpdateStatus(ctx context.Context, bookingID uint, status
 
 	if rowsAffected == 0 {
 		return ErrBookingNotFound
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) ConfirmWithProvider(
+	ctx context.Context,
+	bookingID uint,
+	providerCompanyID *uint,
+) error {
+	if bookingID == 0 {
+		return ErrInvalidInput
+	}
+
+	query := `
+		UPDATE bookings
+		SET
+			status = 'confirmed',
+			provider_company_id = $2,
+			updated_at = NOW()
+		WHERE id = $1
+		  AND status = 'pending'
+	`
+
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		bookingID,
+		providerCompanyID,
+	)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrBookingConflict
 	}
 
 	return nil

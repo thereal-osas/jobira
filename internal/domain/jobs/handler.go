@@ -37,9 +37,22 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if key := r.Header.Get("Idempotency-Key"); key != "" {
+		req.IdempotencyKey = &key
+	}
+
 	createdJob, err := h.service.Create(r.Context(), currentUser.UserID, req)
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrIdempotencyConflict) {
+		response.Error(
+			w,
+			http.StatusConflict,
+			"idempotency key already used for a different job request",
+		)
 		return
 	}
 
@@ -72,11 +85,24 @@ func (h *Handler) Duplicate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	duplicatedJob, err := h.service.Duplicate(
-		r.Context(),
-		id,
-		currentUser.UserID,
-	)
+	var duplicatedJob *Job
+
+	key := r.Header.Get("Idempotency-Key")
+
+	if key != "" {
+		duplicatedJob, err = h.service.Duplicate(
+			r.Context(),
+			id,
+			currentUser.UserID,
+			key,
+		)
+	} else {
+		duplicatedJob, err = h.service.Duplicate(
+			r.Context(),
+			id,
+			currentUser.UserID,
+		)
+	}
 
 	if errors.Is(err, ErrJobNotFound) {
 		response.Error(w, http.StatusNotFound, err.Error())
@@ -90,6 +116,11 @@ func (h *Handler) Duplicate(w http.ResponseWriter, r *http.Request) {
 
 	if errors.Is(err, ErrForbidden) {
 		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrIdempotencyConflict) {
+		response.Error(w, http.StatusConflict, err.Error())
 		return
 	}
 

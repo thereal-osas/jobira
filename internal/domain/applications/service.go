@@ -2,17 +2,27 @@ package applications
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	emaildomain "github.com/rodrigueghenda/jobira/internal/domain/email"
 	notificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/notifications"
 	"github.com/rodrigueghenda/jobira/internal/domain/profiles"
+	reputationdomain "github.com/rodrigueghenda/jobira/internal/domain/reputation"
 	subscriptionaccess "github.com/rodrigueghenda/jobira/internal/domain/subscriptionaccess"
 	usagedomain "github.com/rodrigueghenda/jobira/internal/domain/subscriptions/usage"
 )
 
 type TimeLineRecorder interface {
 	Record(ctx context.Context, applicationID uint, status string, actorUserID uint, note string) error
+}
+
+type VerificationChecker interface {
+	HasCurrentVerification(ctx context.Context, userID uint, verificationType string) (bool, error)
+}
+
+type XPMilestoneAwarder interface {
+	AwardMilestone(ctx context.Context, actorType reputationdomain.XPActorType, actorID uint, event reputationdomain.XPEvent) (bool, error)
 }
 
 type Service struct {
@@ -23,6 +33,9 @@ type Service struct {
 	emailService         *emaildomain.Service
 	subscriptionaccess   *subscriptionaccess.Service
 	timelineRecorder     TimeLineRecorder
+	VerificationChecker  VerificationChecker
+	requireRightToWork   bool
+	XPMilestoneAwarder   XPMilestoneAwarder
 }
 
 func NewService(repo Repository, notificationsService *notificationsdomain.Service, profilesService *profiles.Service, usageService *usagedomain.Service, emailService *emaildomain.Service, subscriptionAccess *subscriptionaccess.Service) *Service {
@@ -38,6 +51,15 @@ func NewService(repo Repository, notificationsService *notificationsdomain.Servi
 
 func (s *Service) SetTimelineRecorder(recorder TimeLineRecorder) {
 	s.timelineRecorder = recorder
+}
+
+func (s *Service) ConfigureRightToWork(checker VerificationChecker, enforce bool) {
+	s.VerificationChecker = checker
+	s.requireRightToWork = enforce
+}
+
+func (s *Service) SetXPMilestoneAwarder(awarder XPMilestoneAwarder) {
+	s.XPMilestoneAwarder = awarder
 }
 
 func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req CreateApplicationRequest) (*Application, error) {
@@ -71,6 +93,25 @@ func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req Cre
 
 	if strings.ToLower(strings.TrimSpace(jobStatus)) != "open" {
 		return nil, ErrJobNotOpen
+	}
+
+	if s.requireRightToWork {
+		if s.VerificationChecker == nil {
+			return nil, ErrVerificationUnavailable
+		}
+
+		verified, err := s.VerificationChecker.HasCurrentVerification(
+			ctx,
+			cleanerID,
+			"right_to_work",
+		)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrVerificationUnavailable, err)
+		}
+
+		if !verified {
+			return nil, ErrRightToWorkRequired
+		}
 	}
 
 	if s.subscriptionaccess != nil {
@@ -139,6 +180,8 @@ func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req Cre
 			_ = s.emailService.Send(ctx, emaildomain.NewApplicationEmail(clientEmail, jobTitle))
 		}
 	}
+
+	s.awardApplicationMilestones(ctx, cleanerID)
 
 	return application, nil
 }

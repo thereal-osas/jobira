@@ -22,5 +22,7 @@ func RegisterRoutes(
 		r.Get("/reputation/leaderboard", handler.ReputationLeaderboard)
 		r.Post("/users/{userID}/suspend", handler.SuspendUser)
 		r.Patch("/users/{userID}/reactivate", handler.ReactivateUser)
+		r.Post("/media/{mediaID}/approve", handler.ApprovedMedia)
+r.Post("/media/{mediaID}/reject", handler.RejectMedia)
 	})
 }

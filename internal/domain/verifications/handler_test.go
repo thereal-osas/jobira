@@ -966,3 +966,47 @@ func TestParseIDParam_Valid(t *testing.T) {
 		)
 	}
 }
+
+
+func TestHandler_Review_RejectsExpiredEvidence(t *testing.T) {
+	repo := &MockRepository{}
+
+	router := newVerificationTestRouter(
+		repo,
+		99,
+		"admin",
+	)
+
+	body := `{
+		"status": "approved",
+		"admin_notes": "Evidence reviewed",
+		"expires_at": "2020-01-01T00:00:00Z",
+		"verification_method": "manual_review",
+		"evidence_reference": "evidence-ref-123"
+	}`
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/admin/verifications/10",
+		bytes.NewBufferString(body),
+	)
+
+	req.Header.Set("Content-Type", "application/json")
+
+	res := httptest.NewRecorder()
+
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected HTTP 400, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if repo.lastReviewStatus != "" {
+		t.Fatal("repository Review should not be called for expired evidence")
+	}
+}
+

@@ -13,6 +13,8 @@ func clearConfigEnv(t *testing.T) {
 		"DATABASE_URL",
 		"APP_ENV",
 		"JWT_SECRET",
+		"AWS_REGION",
+		"MEDIA_S3_BUCKET",
 	}
 
 	for _, key := range keys {
@@ -308,5 +310,22 @@ func TestLoad_DatabaseURL(t *testing.T) {
 			expected,
 			cfg.DatabaseURL,
 		)
+	}
+}
+
+func TestLoad_AWSMediaConfiguration(t *testing.T) {
+	clearConfigEnv(t)
+
+	t.Setenv("AWS_REGION", "eu-west-2")
+	t.Setenv("MEDIA_S3_BUCKET", "jobira-media-test")
+
+	cfg := Load()
+
+	if cfg.AWSRegion != "eu-west-2" {
+		t.Fatalf("expected AWS region eu-west-2, got %q", cfg.AWSRegion)
+	}
+
+	if cfg.MediaS3Bucket != "jobira-media-test" {
+		t.Fatalf("expected media bucket jobira-media-test, got %q", cfg.MediaS3Bucket)
 	}
 }

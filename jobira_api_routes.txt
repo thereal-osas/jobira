@@ -1,0 +1,398 @@
+﻿
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\admin\routes.go =====
+
+	r.Route("/admin", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Use(adminOnlyMiddleware)
+		r.Get("/dashboard", handler.Dashboard)
+		r.Get("/users", handler.ListUsers)
+		r.Get("/jobs", handler.ListJobs)
+		r.Get("/reputation/leaderboard", handler.ReputationLeaderboard)
+		r.Post("/users/{userID}/suspend", handler.SuspendUser)
+		r.Patch("/users/{userID}/reactivate", handler.ReactivateUser)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\adminmoderation\routes.go =====
+	r.Route("/admin/moderation", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Use(adminOnlyMiddleware)
+		r.Get("/reports", handler.ListReports)
+		r.Get("/reports/open", handler.ListOpenReports)
+		r.Patch("/reports/{reportID}", handler.UpdatedReportStatus)
+		r.Get("/blocked-cleaners", handler.ListBlockCleaners)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\adminsubscriptions\routes.go =====
+	r.Route("/admin/subscriptions", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Use(adminOnlyMiddleware)
+		r.Get("/plans", handler.ListPlans)
+		r.Post("/plans", handler.CreatePlan)
+		r.Put("/plans/{planID}", handler.UpdatePlan)
+		r.Delete("/plans/{planID}", handler.DisablePlan)
+		r.Get("/users", handler.ListUserSubscriptions)
+		r.Get("/users/{userID}", handler.GetUserSubscriptions)
+		r.Patch("/users/{userID}", handler.UpdateUserSubscription)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\analytics\routes.go =====
+	r.Route("/admin/analytics", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Use(adminOnlyMiddleware)
+		r.Get("/dashboard", handler.Dashboard)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\applications\routes.go =====
+	r.Route("/applications", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/jobs/{jobID}", handler.Apply)
+		r.Get("/mine", handler.ListMine)
+		r.Get("/jobs/{jobID}", handler.ListForJob)
+		r.Get("/{id}", handler.GetByID)
+		r.Patch("/{id}/status", handler.UpdateStatus)
+		r.Patch("/{id}/withdraw", handler.Withdraw)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\applicationtimeline\routes.go =====
+	r.Route(
+			r.Use(authMiddleware)
+			r.Get(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\auth\routes.go =====
+	r.Route("/auth", func (r chi.Router)  {
+		r.Post("/register", handler.Register)
+		r.Post("/login", handler.Login)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\availability\routes.go =====
+	r.Route("/availability", func(r chi.Router) {
+		r.Get(
+		r.Get(
+		r.Get(
+			r.Use(authMiddleware)
+			r.Post(
+			r.Post(
+			r.Get(
+			r.Get(
+			r.Put(
+			r.Post(
+			r.Post(
+			r.Get(
+			r.Delete(
+			r.Post(
+			r.Delete(
+			r.Post(
+			r.Get(
+			r.Delete(
+			r.Get(
+			r.Put(
+			r.Delete(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\availablenow\routes.go =====
+	r.Route("/available-now", func(r chi.Router) {
+		r.Get("/cleaners", handler.Search)
+			r.Use(authMiddleware)
+			r.Post("/me", handler.SetMine)
+			r.Get("/me", handler.GetMine)
+			r.Delete("/me", handler.DisableMine)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\billing\routes.go =====
+	r.Route("/billing", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/checkout", handler.CreateCheckoutSession)
+		r.Post("/portal", handler.CreateBillingPortalSession)
+		r.Post("/promo/validate", handler.ValidatePromoCode)
+	r.Post("/stripe/webhook", handler.StripeWebhook)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\blockedcleaners\routes.go =====
+	r.Route("/block-cleaners", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/{cleanerID}", handler.Block)
+		r.Delete("/{cleanerID}", handler.Unblock)
+		r.Get("/me", handler.ListMine)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\bookings\routes.go =====
+	r.Route("/bookings", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/", handler.Create)
+		r.Get("/me", handler.ListMine)
+		r.Get("/{bookingID}", handler.GetByID)
+		r.Patch("/{bookingID}/confirm", handler.Confirm)
+		r.Patch("/{bookingID}/start", handler.Start)
+		r.Patch("/{bookingID}/complete", handler.Complete)
+		r.Patch("/{bookingID}/cancel", handler.Cancel)
+		r.Patch("/{bookingID}/close", handler.Close)
+		r.Post("/{bookingID}/no-show", handler.ReportNoShow)
+		r.Post("/{bookingID}/no-show/respond", handler.RespondToNoShow)
+		r.Patch("/{bookingID}/no-show/review", handler.ReviewNoShow)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\bookingtimeline\routes.go =====
+	r.Route("/booking-timeline", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/{bookingID}", handler.GetByBookingID)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\chat\routes.go =====
+	router.Route("/chat", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/conversations", handler.CreateConversation)
+		r.Get("/conversations", handler.ListConversations)
+		r.Get(
+		r.Post(
+		r.Get(
+		r.Post(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\cleanerdashboard\routes.go =====
+	r.Route("/cleaner-dashboard", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/me", handler.Me)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\cleanerprogression\routes.go =====
+	r.Route("/cleaner-progression", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/me", handler.GetMine)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\cleanerreports\routes.go =====
+	r.Route("/cleaner-reports", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/{cleanerID}", handler.Create)
+		r.Get("/me", handler.ListMine)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\cleaningteam\routes.go =====
+	r.Route(
+			r.Use(authMiddleware)
+			r.Get(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\clientdashboard\routes.go =====
+	r.Route("/client-dashboard", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/me", handler.Me)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\clientnotes\routes.go =====
+	r.Route("/cleaners", func (r chi.Router)  {
+		r.Use(authMiddleware)
+		r.Post("/{cleanerID}/notes", handler.Create)
+		r.Get("/{cleanerID}/notes", handler.GetByCleaner)
+	r.Route("/notes", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Put("/{noteID}", handler.Update)
+		r.Delete("/{noteID}", handler.Delete)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\companyaccounts\routes.go =====
+	r.Route(
+			r.Use(
+			r.Post(
+			r.Get(
+			r.Get(
+			r.Post(
+			r.Delete(
+			r.Patch(
+			r.Patch(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\favorites\routes.go =====
+	r.Route("/favorites", func (r chi.Router) { 
+		r.Use(authMiddleware)
+		r.Post("/", handler.Save)
+		r.Get("/", handler.ListMine)
+		r.Delete("/{cleanerID}", handler.Remove)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\health\routes.go =====
+	r.Get("/health", handler.HealthCheck)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\jobalerts\routes.go =====
+	r.Route("/job-alerts", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/", handler.Create)
+		r.Get("/me", handler.ListMine)
+		r.Get("/{alertID}", handler.GetByID)
+		r.Put("/{alertID}", handler.Update)
+		r.Delete("/{alertID}", handler.Delete)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\jobinvitations\routes.go =====
+	r.Route("/job-invitations", func (r chi.Router)  {
+		r.Use(authMiddleware)
+		r.Post("/jobs/{jobID}", handler.Create)
+		r.Get("/sent", handler.ListSent)
+		r.Get("/me", handler.ListReceived)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\jobpulse\routes.go =====
+	r.Route(
+			r.Get(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\jobs\routes.go =====
+	r.Route("/jobs", func(r chi.Router) {
+		r.Get("/search", handler.Search)
+		r.Get("/", handler.List)
+		r.Get("/{id}", handler.GetByID)
+			r.Use(authMiddleware)
+			r.Post("/", handler.Create)
+			r.Get("/mine", handler.ListMine)
+			r.Post("/{id}/duplicate", handler.Duplicate)
+			r.Patch("/{id}/status", handler.ChangeStatus)
+			r.Put("/{id}", handler.Update)
+			r.Delete("/{id}", handler.Delete)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\matchscore\routes.go =====
+	r.Route(
+			r.Use(authMiddleware)
+			r.Get(
+			r.Get(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\messages\routes.go =====
+	r.Route("/messages", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/jobs/{jobID}", handler.Send)
+		r.Get("/jobs/{jobID}", handler.ListConversation)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\notifications\routes.go =====
+	r.Route("/notifications", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/", handler.ListMine)
+		r.Get("/unread", handler.ListUnreadMine)
+		r.Get("/count", handler.CountUnreadMine)
+		r.Patch("/read-all", handler.MarkAllAsRead)
+		r.Patch("/{id}/read", handler.MarkAsRead)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\payg\routes.go =====
+	r.Route("/payg", (func(r chi.Router) {
+		r.Get("/fee", handler.GetPostingFee)
+			r.Use(authMiddleware)
+			r.Post("/payment", handler.CreatePayment)
+			r.Post("/checkout", handler.CreateCheckoutSession)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\preferredcleaners\routes.go =====
+	r.Route("/preferred-cleaners", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/", handler.Create)
+		r.Get("/me", handler.ListMine)
+		r.Delete("/{cleanerID}", handler.Remove)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\profilemedia\routes.go =====
+	r.Route("/profile-media", func(r chi.Router) {
+		r.Get("/users/{userID}", handler.ListByUser)
+		r.Get("/companies/{companyID}", handler.ListByCompany)
+			r.Use(authMiddleware)
+			r.Post("/me", handler.CreateMine)
+			r.Get("/me", handler.ListMine)
+			r.Put("/me/{mediaID}", handler.UpdateMine)
+			r.Delete("/me/{mediaID}", handler.DeleteMine)
+			r.Post(
+			r.Put(
+			r.Delete(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\profiles\routes.go =====
+	r.Route("/profiles", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/search", handler.Search)
+		r.Post("/", handler.Create)
+		r.Get("/me", handler.GetMine)
+		r.Get("/me/strength", handler.GetMyProfileStrength)
+		r.Put("/me", handler.Update)
+		r.Patch("/me/availability", handler.UpdateAvailabilityStatus)
+		r.Get("/me/history", handler.GetFullHistory)
+		r.Get("/me/completed-jobs", handler.GetCompletedJobs)
+		r.Get("/me/cancelled-jobs", handler.GetCancelledJobs)
+		r.Get("/{userID}/new-on-jobira", handler.GetNewOnJobiraStatus)
+			r.Use(adminOnlyMiddleware)
+			r.Patch("/{userID}/verification", handler.UpdateVerificationStatus)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\recentviews\routes.go =====
+	r.Route("/recent-views", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post(
+		r.Get(
+		r.Get(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\referrals\routes.go =====
+	r.Route("/referrals", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/codes", handler.CreateCode)
+		r.Get("/codes/me", handler.ListMyCodes)
+		r.Post("/redeem", handler.Redeem)
+		r.Get("/redemptions/me", handler.ListMyRedemptions)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\repeatbookings\routes.go =====
+	r.Route("/repeat-bookings", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/cleaners/{cleanerID}", handler.Create)
+		r.Get("/me", handler.ListMine)
+		r.Post("/bookings/{bookingID}/book-again", handler.BookAgain)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\reports\routes.go =====
+	r.Route("/reports", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/", handler.Create)
+		r.Get("/me", handler.ListMine)
+		r.Get("/{reportID}", handler.GetByID)
+	r.Route("/admin/reports", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Use(adminMiddleware)
+		r.Get("/", handler.ListAll)
+		r.Get("/open", handler.ListOpen)
+		r.Patch("/{reportID}", handler.Review)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\reputation\routes.go =====
+	r.Route("/reputation", func(r chi.Router) {
+		r.Get("/leaderboard", handler.ListLeaderboard)
+		r.Get("/{cleanerID}", handler.GetByCleanerID)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\reviews\routes.go =====
+	r.Route("/reviews", func(r chi.Router) {
+		r.Get("/cleaners/{cleanerID}", handler.ListByCleaner)
+			r.Use(authMiddleware)
+			r.Post("/jobs/{jobID}", handler.Create)
+			r.Get("/me", handler.ListMine)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\savedjobs\routes.go =====
+	r.Route("/saved-jobs", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/", handler.Save)
+		r.Get("/me", handler.ListMine)
+		r.Delete("/{jobID}", handler.Delete)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\subscriptionaccess\routes.go =====
+	r.Route("/subscription-access", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/me", handler.CleanerMe)
+		r.Get("/client/me", handler.ClientMe )
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\subscriptions\routes.go =====
+	r.Route("/subscriptions", func(r chi.Router) {
+		r.Get("/plans", handler.ListPlans)
+			r.Use(authMiddleware)
+			r.Get("/me", handler.GetMine)
+			r.Post("/me", handler.CreateOrUpdateMine)
+			r.Patch("/me/status", handler.UpdateMineStatus)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\topoffer\routes.go =====
+	r.Route("/top-offers", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/jobs/{jobID}",
+		r.Get("/applications/{applicationID}/mine",
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\users\routes.go =====
+	r.Route("/user", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Get("/me", handler.Me)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\verifications\routes.go =====
+	r.Route("/verifications", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Post("/", handler.Create)
+		r.Get("/me", handler.ListMine)
+		r.Get("/{requestID}", handler.GetByID)
+	r.Route("/admin/verifications", func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Use(adminOnlyMiddleware)
+		r.Get("/", handler.ListAll)
+		r.Get("/pending", handler.ListPending)
+		r.Patch("/{requestID}", handler.Review)
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\workhistory\routes.go =====
+	r.Route(
+			r.Use(authMiddleware)
+			r.Get(
+			r.Get(
+
+===== C:\Users\wembi\onedrive\desktop\jobira\internal\domain\workproof\routes.go =====
+	r.Route(
+			r.Get(
+					r.Use(
+					r.Post(
+					r.Get(
+					r.Delete(
+
+
