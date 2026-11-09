@@ -60,7 +60,7 @@ func (r *SQLRepository) ConfirmAcceptedHireWithOutbox(
 		WHERE a.id = $1
 			AND j.company_id = $2
 			AND LOWER(TRIM(a.status)) = 'accepted'
-			AND LOWER(TRIM(j.listing_type)) = 'job'
+			AND LOWER(TRIM(j.listing_type)) = 'recruitment'
 			AND (
 			c.owner_id = $3
 			OR EXISTS (

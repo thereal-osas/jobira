@@ -35,12 +35,12 @@ func (r *SQLRepository) ClaimNext(ctx context.Context, lease time.Duration) (*XP
 		)
 			UPDATE recruitment_xp_outbox AS o
 			SET
-				status = 'processing'
+				status = 'processing',
 				attempts = o.attempts + 1,
 				locked_until = NOW() + ($1 * INTERVAL '1 second'),
 				updated_at = NOW()
 			FROM candidate
-			WHERE 0.id = candidate.id 
+			WHERE o.id = candidate.id 
 			RETURNING
 				o.id,
 				o.hiring_outcome_id,
