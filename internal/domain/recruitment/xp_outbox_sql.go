@@ -19,35 +19,37 @@ func (r *SQLRepository) ClaimNext(ctx context.Context, lease time.Duration) (*XP
 	)
 
 	const query = `
-		WITH candidate AS (
-			SELECT id
-			FROM recruitment_xp_outbox
-			WHERE (
-				status = 'pending'
-				AND next_attempt_at <= NOW()
-			) OR (
-				status = 'pending'
-				AND locked_until < NOW() 
-			)
-			ORDER BY id 
-			FOR UPDATE SKIP LOCKED 
-			LIMIT 1
-		)
-			UPDATE recruitment_xp_outbox AS o
-			SET
-				status = 'processing',
-				attempts = o.attempts + 1,
-				locked_until = NOW() + ($1 * INTERVAL '1 second'),
-				updated_at = NOW()
-			FROM candidate
-			WHERE o.id = candidate.id 
-			RETURNING
-				o.id,
-				o.hiring_outcome_id,
-				o.candidate_id,
-				o.attempts,
-				o.locked_until 	
-	`
+    WITH candidate AS (
+        SELECT id
+        FROM recruitment_xp_outbox
+        WHERE (
+            status = 'pending'
+            AND next_attempt_at <= NOW()
+        )
+        OR (
+            status = 'processing'
+            AND locked_until < NOW()
+        )
+        ORDER BY id
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+    )
+    UPDATE recruitment_xp_outbox AS o
+    SET
+        status = 'processing',
+        attempts = o.attempts + 1,
+        locked_until = NOW() + ($1 * INTERVAL '1 second'),
+        updated_at = NOW()
+    FROM candidate
+    WHERE o.id = candidate.id
+    RETURNING
+        o.id,
+        o.hiring_outcome_id,
+        o.hiring_company_id,
+        o.candidate_id,
+        o.attempts,
+        o.locked_until
+`
 
 	var item XPOutboxItem
 
@@ -129,26 +131,26 @@ func (r *SQLRepository) MarkFailed(ctx context.Context, item XPOutboxItem, reaso
 	}
 
 	const query = `
- 	UPDATE recruitment_xp_outbox
-	SET
- 		status = 'pending'
-		locked_until = NULL,
-		last_error = $3,
-		next_attempt_at = NOW() + (
- 			LEAST(
- 				3600,
-				30 * POWER(
- 					2,
-					LEAST(attempts - 1, 7)
-				)
-			) * INTERVAL '1 second'
-		),
-		updated_at = NOW()
-	WHERE id = $1
- 		AND id = $1
-		AND status = 'processing'
-		AND locked_until >= NOW()	
- `
+    UPDATE recruitment_xp_outbox
+    SET
+        status = 'pending',
+        locked_until = NULL,
+        last_error = $3,
+        next_attempt_at = NOW() + (
+            LEAST(
+                3600,
+                30 * POWER(
+                    2,
+                    LEAST(attempts - 1, 7)
+                )
+            ) * INTERVAL '1 second'
+        ),
+        updated_at = NOW()
+    WHERE id = $1
+      AND attempts = $2
+      AND status = 'processing'
+      AND locked_until >= NOW()
+`
 
 	result, err := r.db.ExecContext(
 		ctx,

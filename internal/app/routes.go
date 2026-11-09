@@ -45,6 +45,7 @@ import (
 	profilemediadomain "github.com/rodrigueghenda/jobira/internal/domain/profilemedia"
 	profilesdomain "github.com/rodrigueghenda/jobira/internal/domain/profiles"
 	recentviewsdomain "github.com/rodrigueghenda/jobira/internal/domain/recentviews"
+	recruitmentdomain "github.com/rodrigueghenda/jobira/internal/domain/recruitment"
 	referralsdomain "github.com/rodrigueghenda/jobira/internal/domain/referrals"
 	repeatbookingsdomain "github.com/rodrigueghenda/jobira/internal/domain/repeatbookings"
 	reportsdomain "github.com/rodrigueghenda/jobira/internal/domain/reports"
@@ -323,6 +324,23 @@ func (a *App) registerRoutes() {
 	)
 	applicationsHandler := applicationsdomain.NewHandler(applicationsService)
 	applicationsdomain.RegisterRoutes(a.R, applicationsHandler, authMiddleware)
+
+	recruitmentRepo := recruitmentdomain.NewSQLRepository(a.DB)
+
+	recruitmentConfirmationService := recruitmentdomain.NewHiringConfirmationService(
+		recruitmentRepo,
+		nil,
+	)
+
+	recruitmentHandler := recruitmentdomain.NewHandler(
+		recruitmentConfirmationService,
+	)
+
+	recruitmentdomain.RegisterRoutes(
+		a.R,
+		recruitmentHandler,
+		authMiddleware,
+	)
 
 	reviewsRepo := reviewsdomain.NewSQLRepository(a.DB)
 	reviewsService := reviewsdomain.NewService(reviewsRepo)
