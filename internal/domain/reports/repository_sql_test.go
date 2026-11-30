@@ -399,10 +399,27 @@ func TestSQLRepository_GetByID_Error(t *testing.T) {
 	}
 }
 
-func TestSQLRepository_Review_Success(t *testing.T) {
-	repo, mock := newReportsSQLMock(t)
+func expectReportReviewLock(
+	mock sqlmock.Sqlmock,
+	reportID uint,
+) {
+	mock.ExpectBegin()
 
-	mock.ExpectExec(
+	mock.ExpectQuery(
+		`SELECT.*status.*COALESCE.*FROM reports.*WHERE id = \$1.*FOR UPDATE`,
+	).
+		WithArgs(reportID).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"status", "admin_notes"}).
+				AddRow("open", "Awaiting review"),
+		)
+}
+
+func expectReportReviewUpdate(
+	mock sqlmock.Sqlmock,
+	reportID uint,
+) *sqlmock.ExpectedExec {
+	return mock.ExpectExec(
 		regexp.QuoteMeta("UPDATE reports"),
 	).
 		WithArgs(
@@ -410,20 +427,42 @@ func TestSQLRepository_Review_Success(t *testing.T) {
 			"reviewed",
 			uint(99),
 			sqlmock.AnyArg(),
-			uint(10),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 1),
+			reportID,
 		)
+}
+
+func expectReportReviewAudit(
+	mock sqlmock.Sqlmock,
+	reportID uint,
+) *sqlmock.ExpectedExec {
+	return mock.ExpectExec(`INSERT INTO admin_audit_logs`).
+		WithArgs(
+			uint(99),
+			"report.review",
+			"report",
+			reportID,
+			"",
+			`{"admin_notes":"Awaiting review","status":"open"}`,
+			`{"admin_notes":"reviewed","status":"resolved"}`,
+		)
+}
+
+func TestSQLRepository_Review_Success(t *testing.T) {
+	repo, mock := newReportsSQLMock(t)
+
+	expectReportReviewLock(mock, 10)
+
+	expectReportReviewUpdate(mock, 10).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	expectReportReviewAudit(mock, 10).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectCommit()
 
 	err := repo.Review(
-		context.Background(),
-		10,
-		"resolved",
-		"reviewed",
-		99,
+		context.Background(), 10, "resolved", "reviewed", 99,
 	)
-
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -436,33 +475,22 @@ func TestSQLRepository_Review_Success(t *testing.T) {
 func TestSQLRepository_Review_NotFound(t *testing.T) {
 	repo, mock := newReportsSQLMock(t)
 
-	mock.ExpectExec(
-		regexp.QuoteMeta("UPDATE reports"),
+	mock.ExpectBegin()
+
+	mock.ExpectQuery(
+		`SELECT.*status.*COALESCE.*FROM reports.*WHERE id = \$1.*FOR UPDATE`,
 	).
-		WithArgs(
-			"resolved",
-			"reviewed",
-			uint(99),
-			sqlmock.AnyArg(),
-			uint(999),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 0),
-		)
+		WithArgs(uint(999)).
+		WillReturnError(sql.ErrNoRows)
+
+	mock.ExpectRollback()
 
 	err := repo.Review(
-		context.Background(),
-		999,
-		"resolved",
-		"reviewed",
-		99,
+		context.Background(), 999, "resolved", "reviewed", 99,
 	)
 
 	if !errors.Is(err, ErrReportNotFound) {
-		t.Fatalf(
-			"expected ErrReportNotFound, got %v",
-			err,
-		)
+		t.Fatalf("expected ErrReportNotFound, got %v", err)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -472,34 +500,21 @@ func TestSQLRepository_Review_NotFound(t *testing.T) {
 
 func TestSQLRepository_Review_ExecError(t *testing.T) {
 	repo, mock := newReportsSQLMock(t)
-
 	expectedErr := errors.New("update failed")
 
-	mock.ExpectExec(
-		regexp.QuoteMeta("UPDATE reports"),
-	).
-		WithArgs(
-			"resolved",
-			"reviewed",
-			uint(99),
-			sqlmock.AnyArg(),
-			uint(10),
-		).
+	expectReportReviewLock(mock, 10)
+
+	expectReportReviewUpdate(mock, 10).
 		WillReturnError(expectedErr)
 
+	mock.ExpectRollback()
+
 	err := repo.Review(
-		context.Background(),
-		10,
-		"resolved",
-		"reviewed",
-		99,
+		context.Background(), 10, "resolved", "reviewed", 99,
 	)
 
 	if !errors.Is(err, expectedErr) {
-		t.Fatalf(
-			"expected update error, got %v",
-			err,
-		)
+		t.Fatalf("expected update error, got %v", err)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -507,42 +522,100 @@ func TestSQLRepository_Review_ExecError(t *testing.T) {
 	}
 }
 
-func TestSQLRepository_Review_RowsAffectedError(
-	t *testing.T,
-) {
+func TestSQLRepository_Review_RowsAffectedError(t *testing.T) {
 	repo, mock := newReportsSQLMock(t)
+	expectedErr := errors.New("rows affected failed")
 
-	expectedErr := errors.New(
-		"rows affected failed",
-	)
+	expectReportReviewLock(mock, 10)
 
-	mock.ExpectExec(
-		regexp.QuoteMeta("UPDATE reports"),
-	).
-		WithArgs(
-			"resolved",
-			"reviewed",
-			uint(99),
-			sqlmock.AnyArg(),
-			uint(10),
-		).
-		WillReturnResult(
-			sqlmock.NewErrorResult(expectedErr),
-		)
+	expectReportReviewUpdate(mock, 10).
+		WillReturnResult(sqlmock.NewErrorResult(expectedErr))
+
+	mock.ExpectRollback()
 
 	err := repo.Review(
-		context.Background(),
-		10,
-		"resolved",
-		"reviewed",
-		99,
+		context.Background(), 10, "resolved", "reviewed", 99,
 	)
 
 	if !errors.Is(err, expectedErr) {
-		t.Fatalf(
-			"expected rows affected error, got %v",
-			err,
-		)
+		t.Fatalf("expected rows affected error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_Review_AuditFailure(t *testing.T) {
+	repo, mock := newReportsSQLMock(t)
+	expectedErr := errors.New("audit insert failed")
+
+	expectReportReviewLock(mock, 10)
+
+	expectReportReviewUpdate(mock, 10).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	expectReportReviewAudit(mock, 10).
+		WillReturnError(expectedErr)
+
+	mock.ExpectRollback()
+
+	err := repo.Review(
+		context.Background(), 10, "resolved", "reviewed", 99,
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected audit error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_Review_ZeroRowsAffected(t *testing.T) {
+	repo, mock := newReportsSQLMock(t)
+
+	expectReportReviewLock(mock, 10)
+
+	expectReportReviewUpdate(mock, 10).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	mock.ExpectRollback()
+
+	err := repo.Review(
+		context.Background(), 10, "resolved", "reviewed", 99,
+	)
+
+	if !errors.Is(err, ErrReportNotFound) {
+		t.Fatalf("expected ErrReportNotFound, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_Review_LockError(t *testing.T) {
+	repo, mock := newReportsSQLMock(t)
+	expectedErr := errors.New("report lock failed")
+
+	mock.ExpectBegin()
+
+	mock.ExpectQuery(
+		`SELECT.*status.*COALESCE.*FROM reports.*WHERE id = \$1.*FOR UPDATE`,
+	).
+		WithArgs(uint(10)).
+		WillReturnError(expectedErr)
+
+	mock.ExpectRollback()
+
+	err := repo.Review(
+		context.Background(), 10, "resolved", "reviewed", 99,
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected lock error, got %v", err)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {

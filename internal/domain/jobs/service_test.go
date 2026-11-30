@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type MockRepository struct {
@@ -76,7 +77,6 @@ func (m *MockRepository) Search(ctx context.Context, req SearchJobRequest) ([]Jo
 	}
 	return nil, nil
 }
-
 
 type MockCompanyAuthorizer struct {
 	CanManageCompanyFunc func(
@@ -3071,4 +3071,38 @@ func TestService_PublishPaidJob_UpdateError(t *testing.T) {
 			err,
 		)
 	}
+}
+
+func (m *MockRepository) PublishPaidJobAtomic(
+	ctx context.Context,
+	jobID uint,
+	countDaily bool,
+	countUsage bool,
+) (*Job, error) {
+	job, err := m.GetByID(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+
+	if job == nil || job.Status != StatusPendingPayment {
+		return nil, ErrInvalidStatusTransition
+	}
+
+	published := *job
+	published.Status = StatusOpen
+
+	if err := m.Update(ctx, &published); err != nil {
+		return nil, err
+	}
+
+	return &published, nil
+}
+
+func (m *MockRepository) UpdateProtected(
+	ctx context.Context,
+	job *Job,
+	expectedStatus string,
+	expectedUpdatedAt time.Time,
+) error {
+	return m.Update(ctx, job)
 }

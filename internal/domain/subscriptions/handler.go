@@ -67,6 +67,10 @@ func (h *Handler) CreateOrUpdateMine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	subscription, err := h.service.CreateOrUpdate(r.Context(), currentUser.UserID, req)
+	if errors.Is(err, ErrBillingManagedSubscription) {
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -99,6 +103,10 @@ func (h *Handler) UpdateMineStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = h.service.UpdateStatus(r.Context(), currentUser.UserID, req)
+	if errors.Is(err, ErrBillingManagedSubscription) {
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return

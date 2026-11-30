@@ -5,6 +5,7 @@ import "time"
 type Booking struct {
 	ID                 uint       `json:"id"`
 	JobID              uint       `json:"job_id"`
+	PropertyID         *uint      `json:"property_id,omitempty"`
 	ApplicationID      *uint      `json:"application_id"`
 	ClientID           uint       `json:"client_id"`
 	CleanerID          uint       `json:"cleaner_id"`

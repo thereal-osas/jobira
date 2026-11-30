@@ -17,6 +17,14 @@ func NewService(repo Repository) *Service {
 func (s *Service) CreateCompany(ctx context.Context, ownerID uint, req CreateCompanyRequest) (*Company, error) {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Description = strings.TrimSpace(req.Description)
+	req.AccountType = strings.ToLower(strings.TrimSpace(req.AccountType))
+
+	switch req.AccountType {
+	case "duo", "small_team", "company":
+		// Supported account types.
+	default:
+		return nil, ErrInvalidInput
+	}
 
 	if ownerID == 0 || req.Name == "" {
 		return nil, ErrInvalidInput
@@ -24,15 +32,12 @@ func (s *Service) CreateCompany(ctx context.Context, ownerID uint, req CreateCom
 
 	company := &Company{
 		OwnerID:     ownerID,
+		AccountType: req.AccountType,
 		Name:        req.Name,
 		Description: req.Description,
 	}
 
-	if err := s.repo.CreateCompany(ctx, company); err != nil {
-		return nil, err
-	}
-
-	if err := s.repo.AddMember(ctx, company.ID, ownerID, "owner"); err != nil {
+	if err := s.repo.CreateCompanyWithOwner(ctx, company); err != nil {
 		return nil, err
 	}
 
@@ -71,25 +76,30 @@ func (s *Service) AddMember(ctx context.Context, companyID uint, requesterID uin
 		return ErrForbidden
 	}
 
+	if req.Role == "admin" {
+		access, err := s.repo.GetCompanySubscriptionAccess(
+			ctx,
+			companyID,
+		)
+		if err != nil {
+			return err
+		}
+
+		if access == nil {
+			return ErrSeatPlanNotFound
+		}
+
+		if access.PlanType == "duo" {
+			return ErrForbidden
+		}
+	}
+
 	if req.Role == "cleaner" {
-		seatLimit, err := s.repo.GetCleanerSeatLimit(
+		if err := s.ensureCleanerSeatAvailable(
 			ctx,
 			companyID,
-		)
-		if err != nil {
+		); err != nil {
 			return err
-		}
-
-		seatsUsed, err := s.repo.CountActiveCleanerSeats(
-			ctx,
-			companyID,
-		)
-		if err != nil {
-			return err
-		}
-
-		if seatsUsed >= seatLimit {
-			return ErrSeatLimitReached
 		}
 	}
 
@@ -225,28 +235,13 @@ func (s *Service) UpdateMemberStatus(ctx context.Context, companyID uint, reques
 	if member.Role == "cleaner" &&
 		req.Status == "active" &&
 		member.Status != "active" {
-		seatLimit, err :=
-			s.repo.GetCleanerSeatLimit(
-				ctx,
-				companyID,
-			)
-		if err != nil {
+		if err := s.ensureCleanerSeatAvailable(
+			ctx,
+			companyID,
+		); err != nil {
 			return err
 		}
 
-		seatUsed, err :=
-			s.repo.CountActiveCleanerSeats(
-				ctx,
-				companyID,
-			)
-		if err != nil {
-			return err
-		}
-
-		if seatUsed >=
-			seatLimit {
-			return ErrSeatLimitReached
-		}
 	}
 
 	return s.repo.UpdateMemberStatus(
@@ -309,28 +304,33 @@ func (s *Service) UpdateMemberRole(ctx context.Context, companyID uint, requeste
 		return ErrForbidden
 	}
 
+	if req.Role == "admin" {
+		access, err := s.repo.GetCompanySubscriptionAccess(
+			ctx,
+			companyID,
+		)
+		if err != nil {
+			return err
+		}
+
+		if access == nil {
+			return ErrSeatPlanNotFound
+		}
+
+		if access.PlanType == "duo" {
+			return ErrForbidden
+		}
+	}
+
 	if req.Role == "cleaner" &&
 		member.Role != "cleaner" &&
 		member.Status == "active" {
 
-		seatLimit, err := s.repo.GetCleanerSeatLimit(
+		if err := s.ensureCleanerSeatAvailable(
 			ctx,
 			companyID,
-		)
-		if err != nil {
+		); err != nil {
 			return err
-		}
-
-		seatsUsed, err := s.repo.CountActiveCleanerSeats(
-			ctx,
-			companyID,
-		)
-		if err != nil {
-			return err
-		}
-
-		if seatsUsed >= seatLimit {
-			return ErrSeatLimitReached
 		}
 	}
 
@@ -514,6 +514,45 @@ func (s *Service) requireCompanyManager(ctx context.Context, companyID uint, use
 	}
 
 	return member, nil
+}
+
+func (s *Service) ensureCleanerSeatAvailable(ctx context.Context, companyID uint) error {
+	access, err := s.repo.GetCompanySubscriptionAccess(
+		ctx,
+		companyID,
+	)
+	if err != nil {
+		return err
+	}
+
+	if access == nil {
+		return ErrSeatPlanNotFound
+	}
+
+	var seatsUsed int
+
+	if access.PlanType == "duo" {
+		seatsUsed, err = s.repo.CountActiveDuoSeats(
+			ctx,
+			companyID,
+		)
+	} else {
+		seatsUsed, err = s.repo.CountActiveCleanerSeats(
+			ctx,
+			companyID,
+		)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if access.CleanerSeatLimit <= 0 ||
+		seatsUsed >= access.CleanerSeatLimit {
+		return ErrSeatLimitReached
+	}
+
+	return nil
 }
 
 func validCompanyRole(

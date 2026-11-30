@@ -188,6 +188,8 @@ func TestSQLRepository_CreatePlan_Success(
 
 	now := time.Now()
 
+	mock.ExpectBegin()
+
 	mock.ExpectQuery(
 		regexp.QuoteMeta(
 			"INSERT INTO subscription_plans",
@@ -217,6 +219,20 @@ func TestSQLRepository_CreatePlan_Success(
 			),
 		)
 
+	mock.ExpectExec("INSERT INTO admin_audit_logs").
+		WithArgs(
+			uint(99),
+			"subscription.plan.create",
+			"subscription_plan",
+			uint(10),
+			"",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectCommit()
+
 	plan := &AdminSubscriptionPlan{
 		Name:             "Standard",
 		RoleType:         "cleaner",
@@ -228,7 +244,7 @@ func TestSQLRepository_CreatePlan_Success(
 	}
 
 	err = repo.CreatePlan(
-		context.Background(),
+		subscriptionAuditTestContext(),
 		plan,
 	)
 
@@ -246,6 +262,10 @@ func TestSQLRepository_CreatePlan_Success(
 	if !plan.IsActive {
 		t.Fatal("expected active plan")
 	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSQLRepository_CreatePlan_Error(
@@ -261,9 +281,13 @@ func TestSQLRepository_CreatePlan_Error(
 
 	expectedErr := errors.New("create failed")
 
+	mock.ExpectBegin()
+
 	mock.ExpectQuery(
 		"INSERT INTO subscription_plans",
 	).WillReturnError(expectedErr)
+
+	mock.ExpectRollback()
 
 	plan := &AdminSubscriptionPlan{
 		Name:             "Standard",
@@ -273,7 +297,7 @@ func TestSQLRepository_CreatePlan_Error(
 	}
 
 	err = repo.CreatePlan(
-		context.Background(),
+		subscriptionAuditTestContext(),
 		plan,
 	)
 
@@ -283,6 +307,10 @@ func TestSQLRepository_CreatePlan_Error(
 			expectedErr,
 			err,
 		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -296,6 +324,19 @@ func TestSQLRepository_UpdatePlan_Success(
 	defer db.Close()
 
 	repo := NewSQLRepository(db)
+
+	mock.ExpectBegin()
+
+	mock.ExpectQuery("SELECT name,.*FROM subscription_plans.*FOR UPDATE").
+		WithArgs(uint(2)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"name", "role_type", "price_pence",
+			"billing_interval", "application_limit",
+			"job_post_limit", "cleaner_seat_limit", "is_active",
+		}).AddRow(
+			"Standard", "cleaner", 1799,
+			"monthly", 50, 0, 1, true,
+		))
 
 	mock.ExpectExec(
 		"UPDATE subscription_plans",
@@ -316,8 +357,22 @@ func TestSQLRepository_UpdatePlan_Success(
 			sqlmock.NewResult(0, 1),
 		)
 
+	mock.ExpectExec("INSERT INTO admin_audit_logs").
+		WithArgs(
+			uint(99),
+			"subscription.plan.update",
+			"subscription_plan",
+			uint(2),
+			"",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectCommit()
+
 	err = repo.UpdatePlan(
-		context.Background(),
+		subscriptionAuditTestContext(),
 		&AdminSubscriptionPlan{
 			ID:               2,
 			Name:             "Premium",
@@ -334,6 +389,10 @@ func TestSQLRepository_UpdatePlan_Success(
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSQLRepository_UpdatePlan_NotFound(
@@ -347,14 +406,19 @@ func TestSQLRepository_UpdatePlan_NotFound(
 
 	repo := NewSQLRepository(db)
 
-	mock.ExpectExec(
-		"UPDATE subscription_plans",
-	).WillReturnResult(
-		sqlmock.NewResult(0, 0),
-	)
+	mock.ExpectBegin()
+
+	mock.ExpectQuery("SELECT name,.*FROM subscription_plans.*FOR UPDATE").
+		WithArgs(uint(999)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"name", "role_type", "price_pence",
+			"billing_interval", "application_limit",
+			"job_post_limit", "cleaner_seat_limit", "is_active",
+		}))
+	mock.ExpectRollback()
 
 	err = repo.UpdatePlan(
-		context.Background(),
+		subscriptionAuditTestContext(),
 		&AdminSubscriptionPlan{
 			ID:               999,
 			Name:             "Plan",
@@ -373,6 +437,10 @@ func TestSQLRepository_UpdatePlan_NotFound(
 			err,
 		)
 	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSQLRepository_UpdatePlan_Error(
@@ -388,12 +456,27 @@ func TestSQLRepository_UpdatePlan_Error(
 
 	expectedErr := errors.New("update failed")
 
+	mock.ExpectBegin()
+
+	mock.ExpectQuery("SELECT name,.*FROM subscription_plans.*FOR UPDATE").
+		WithArgs(uint(2)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"name", "role_type", "price_pence",
+			"billing_interval", "application_limit",
+			"job_post_limit", "cleaner_seat_limit", "is_active",
+		}).AddRow(
+			"Standard", "cleaner", 1799,
+			"monthly", 50, 0, 1, true,
+		))
+
 	mock.ExpectExec(
 		"UPDATE subscription_plans",
 	).WillReturnError(expectedErr)
 
+	mock.ExpectRollback()
+
 	err = repo.UpdatePlan(
-		context.Background(),
+		subscriptionAuditTestContext(),
 		&AdminSubscriptionPlan{
 			ID:               2,
 			Name:             "Plan",
@@ -410,6 +493,10 @@ func TestSQLRepository_UpdatePlan_Error(
 			err,
 		)
 	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSQLRepository_DisablePlan_Success(
@@ -423,6 +510,19 @@ func TestSQLRepository_DisablePlan_Success(
 
 	repo := NewSQLRepository(db)
 
+	mock.ExpectBegin()
+
+	mock.ExpectQuery("SELECT name,.*FROM subscription_plans.*FOR UPDATE").
+		WithArgs(uint(2)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"name", "role_type", "price_pence",
+			"billing_interval", "application_limit",
+			"job_post_limit", "cleaner_seat_limit", "is_active",
+		}).AddRow(
+			"Standard", "cleaner", 1799,
+			"monthly", 50, 0, 1, true,
+		))
+
 	mock.ExpectExec(
 		"UPDATE subscription_plans",
 	).
@@ -434,13 +534,31 @@ func TestSQLRepository_DisablePlan_Success(
 			sqlmock.NewResult(0, 1),
 		)
 
+	mock.ExpectExec("INSERT INTO admin_audit_logs").
+		WithArgs(
+			uint(99),
+			"subscription.plan.disable",
+			"subscription_plan",
+			uint(2),
+			"",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectCommit()
+
 	err = repo.DisablePlan(
-		context.Background(),
+		subscriptionAuditTestContext(),
 		2,
 	)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -455,14 +573,19 @@ func TestSQLRepository_DisablePlan_NotFound(
 
 	repo := NewSQLRepository(db)
 
-	mock.ExpectExec(
-		"UPDATE subscription_plans",
-	).WillReturnResult(
-		sqlmock.NewResult(0, 0),
-	)
+	mock.ExpectBegin()
+
+	mock.ExpectQuery("SELECT name,.*FROM subscription_plans.*FOR UPDATE").
+		WithArgs(uint(999)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"name", "role_type", "price_pence",
+			"billing_interval", "application_limit",
+			"job_post_limit", "cleaner_seat_limit", "is_active",
+		}))
+	mock.ExpectRollback()
 
 	err = repo.DisablePlan(
-		context.Background(),
+		subscriptionAuditTestContext(),
 		999,
 	)
 
@@ -474,6 +597,10 @@ func TestSQLRepository_DisablePlan_NotFound(
 			"expected ErrPlanNotFound, got %v",
 			err,
 		)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -795,9 +922,7 @@ func TestSQLRepository_GetUserSubscriptions_DatabaseError(
 	}
 }
 
-func TestSQLRepository_CreateOrUpdateUserSubscription(
-	t *testing.T,
-) {
+func TestSQLRepository_CreateOrUpdateUserSubscription(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -806,27 +931,211 @@ func TestSQLRepository_CreateOrUpdateUserSubscription(
 
 	repo := NewSQLRepository(db)
 
-	mock.ExpectExec(
-		"INSERT INTO user_subscriptions",
-	).
+	mock.ExpectBegin()
+
+	mock.ExpectQuery("SELECT id FROM users").
+		WithArgs(uint(8)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"id"}).AddRow(8),
+		)
+
+	mock.ExpectQuery("SELECT stripe_subscription_id").
+		WithArgs(uint(8)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"stripe_subscription_id", "plan_id", "status", "current_period_start", "current_period_end"}).
+				AddRow(nil, 2, "active", nil, nil),
+		)
+
+	mock.ExpectQuery("SELECT billing_interval FROM subscription_plans").
+		WithArgs(uint(2)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"billing_interval"}).AddRow("monthly"),
+		)
+
+	mock.ExpectExec("INSERT INTO user_subscriptions").
 		WithArgs(
 			uint(8),
 			uint(2),
 			"active",
 			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
 		).
-		WillReturnResult(
-			sqlmock.NewResult(1, 1),
-		)
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectExec("INSERT INTO admin_audit_logs").
+		WithArgs(
+			uint(99),
+			"subscription.user.update",
+			"user",
+			uint(8),
+			"",
+			sqlmock.AnyArg(),
+			sqlmock.AnyArg(),
+		).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 
 	err = repo.CreateOrUpdateUserSubscription(
-		context.Background(),
+		subscriptionAuditTestContext(),
+		8,
+		2,
+		"active",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestSQLRepository_CreateOrUpdateUserSubscription_StripeManaged(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	repo := NewSQLRepository(db)
+
+	mock.ExpectBegin()
+
+	mock.ExpectQuery("SELECT id FROM users").
+		WithArgs(uint(8)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"id"}).AddRow(8),
+		)
+
+	mock.ExpectQuery("SELECT stripe_subscription_id").
+		WithArgs(uint(8)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"stripe_subscription_id", "plan_id", "status", "current_period_start", "current_period_end"}).
+				AddRow("sub_test_123", 2, "active", nil, nil),
+		)
+
+	mock.ExpectRollback()
+
+	err = repo.CreateOrUpdateUserSubscription(
+		subscriptionAuditTestContext(),
 		8,
 		2,
 		"active",
 	)
 
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if !errors.Is(err, ErrStripeManagedSubscription) {
+		t.Fatalf("expected Stripe-managed subscription error, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestSQLRepository_AdminSubscriptionTransactionCases(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(sqlmock.Sqlmock)
+		wantErr bool
+	}{
+		{
+			name: "new subscription succeeds",
+			setup: func(mock sqlmock.Sqlmock) {
+				mock.ExpectBegin()
+				mock.ExpectQuery("SELECT id FROM users").
+					WithArgs(uint(8)).
+					WillReturnRows(
+						sqlmock.NewRows([]string{"id"}).AddRow(8),
+					)
+				mock.ExpectQuery("SELECT stripe_subscription_id").
+					WithArgs(uint(8)).
+					WillReturnError(sql.ErrNoRows)
+				mock.ExpectQuery("SELECT billing_interval FROM subscription_plans").
+					WithArgs(uint(2)).
+					WillReturnRows(
+						sqlmock.NewRows([]string{"billing_interval"}).AddRow("monthly"),
+					)
+
+				mock.ExpectExec("INSERT INTO user_subscriptions").
+					WithArgs(uint(8), uint(2), "active", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+					WillReturnResult(sqlmock.NewResult(1, 1))
+				mock.ExpectExec("INSERT INTO admin_audit_logs").
+					WithArgs(
+						uint(99),
+						"subscription.user.update",
+						"user",
+						uint(8),
+						"",
+						sqlmock.AnyArg(),
+						sqlmock.AnyArg(),
+					).
+					WillReturnResult(sqlmock.NewResult(1, 1))
+				mock.ExpectCommit()
+			},
+		},
+		{
+			name: "database update error rolls back",
+			setup: func(mock sqlmock.Sqlmock) {
+				mock.ExpectBegin()
+				mock.ExpectQuery("SELECT id FROM users").
+					WithArgs(uint(8)).
+					WillReturnRows(
+						sqlmock.NewRows([]string{"id"}).AddRow(8),
+					)
+				mock.ExpectQuery("SELECT stripe_subscription_id").
+					WithArgs(uint(8)).
+					WillReturnRows(
+						sqlmock.NewRows([]string{"stripe_subscription_id", "plan_id", "status", "current_period_start", "current_period_end"}).
+							AddRow(nil, 2, "active", nil, nil),
+					)
+				mock.ExpectQuery("SELECT billing_interval FROM subscription_plans").
+					WithArgs(uint(2)).
+					WillReturnRows(
+						sqlmock.NewRows([]string{"billing_interval"}).AddRow("monthly"),
+					)
+
+				mock.ExpectExec("INSERT INTO user_subscriptions").
+					WithArgs(uint(8), uint(2), "active", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+					WillReturnError(errors.New("database write failed"))
+				mock.ExpectRollback()
+			},
+			wantErr: true,
+		},
+		{
+			name: "missing user rolls back",
+			setup: func(mock sqlmock.Sqlmock) {
+				mock.ExpectBegin()
+				mock.ExpectQuery("SELECT id FROM users").
+					WithArgs(uint(8)).
+					WillReturnError(sql.ErrNoRows)
+				mock.ExpectRollback()
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+
+			tt.setup(mock)
+
+			repo := NewSQLRepository(db)
+
+			err = repo.CreateOrUpdateUserSubscription(
+				subscriptionAuditTestContext(), 8, 2, "active",
+			)
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

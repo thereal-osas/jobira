@@ -233,216 +233,6 @@ func TestSQLRepository_GetByID_DatabaseError(t *testing.T) {
 	}
 }
 
-func TestSQLRepository_Suspend_Success(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	repo := NewSQLRepository(db)
-
-	mock.ExpectExec(
-		"UPDATE users[[:space:]]+SET[[:space:]]+account_status = 'suspended'",
-	).
-		WithArgs(
-			"Repeated no-shows",
-			uint(14),
-			sqlmock.AnyArg(),
-			uint(10),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 1),
-		)
-
-	err = repo.Suspend(
-		context.Background(),
-		10,
-		14,
-		"Repeated no-shows",
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSQLRepository_Suspend_UserNotFound(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	repo := NewSQLRepository(db)
-
-	mock.ExpectExec(
-		"UPDATE users[[:space:]]+SET[[:space:]]+account_status = 'suspended'",
-	).
-		WithArgs(
-			"Repeated no-shows",
-			uint(14),
-			sqlmock.AnyArg(),
-			uint(999),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 0),
-		)
-
-	err = repo.Suspend(
-		context.Background(),
-		999,
-		14,
-		"Repeated no-shows",
-	)
-
-	if !errors.Is(err, ErrUserNotFound) {
-		t.Fatalf(
-			"expected ErrUserNotFound got %v",
-			err,
-		)
-	}
-}
-
-func TestSQLRepository_Suspend_DatabaseError(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	repo := NewSQLRepository(db)
-
-	expectedErr := errors.New("database failed")
-
-	mock.ExpectExec(
-		"UPDATE users[[:space:]]+SET[[:space:]]+account_status = 'suspended'",
-	).
-		WithArgs(
-			"Repeated no-shows",
-			uint(14),
-			sqlmock.AnyArg(),
-			uint(10),
-		).
-		WillReturnError(expectedErr)
-
-	err = repo.Suspend(
-		context.Background(),
-		10,
-		14,
-		"Repeated no-shows",
-	)
-
-	if !errors.Is(err, expectedErr) {
-		t.Fatalf(
-			"expected database error got %v",
-			err,
-		)
-	}
-}
-
-func TestSQLRepository_Reactivate_Success(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	repo := NewSQLRepository(db)
-
-	mock.ExpectExec(
-		"UPDATE users[[:space:]]+SET[[:space:]]+account_status = 'active',[[:space:]]+updated_at = \\$1[[:space:]]+WHERE id = \\$2",
-	).
-		WithArgs(
-			sqlmock.AnyArg(),
-			uint(10),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 1),
-		)
-
-	err = repo.Reactivate(
-		context.Background(),
-		10,
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSQLRepository_Reactivate_UserNotFound(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	repo := NewSQLRepository(db)
-
-	mock.ExpectExec(
-		"UPDATE users[[:space:]]+SET[[:space:]]+account_status = 'active'",
-	).
-		WithArgs(
-			sqlmock.AnyArg(),
-			uint(999),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 0),
-		)
-
-	err = repo.Reactivate(
-		context.Background(),
-		999,
-	)
-
-	if !errors.Is(err, ErrUserNotFound) {
-		t.Fatalf(
-			"expected ErrUserNotFound got %v",
-			err,
-		)
-	}
-}
-
-func TestSQLRepository_Reactivate_DatabaseError(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	repo := NewSQLRepository(db)
-
-	expectedErr := errors.New("database failed")
-
-	mock.ExpectExec(
-		"UPDATE users[[:space:]]+SET[[:space:]]+account_status = 'active'",
-	).
-		WithArgs(
-			sqlmock.AnyArg(),
-			uint(10),
-		).
-		WillReturnError(expectedErr)
-
-	err = repo.Reactivate(
-		context.Background(),
-		10,
-	)
-
-	if !errors.Is(err, expectedErr) {
-		t.Fatalf(
-			"expected database error got %v",
-			err,
-		)
-	}
-}
-
 func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -695,5 +485,296 @@ func TestSQLRepository_ListForAdmin_QueryError(t *testing.T) {
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_Suspend_AuditTransaction(t *testing.T) {
+	databaseErr := errors.New("database operation failed")
+
+	tests := []struct {
+		name    string
+		failure string
+		wantErr error
+	}{
+		{"success", "", nil},
+		{"begin_failure", "begin", databaseErr},
+		{"user_not_found", "missing", ErrUserNotFound},
+		{"lock_failure", "lock", databaseErr},
+		{"already_suspended", "suspended", ErrUserAlreadySuspended},
+		{"update_failure", "update", databaseErr},
+		{"no_rows_updated", "zero", ErrUserNotFound},
+		{"rows_affected_failure", "affected", databaseErr},
+		{"audit_failure", "audit", databaseErr},
+		{"commit_failure", "commit", databaseErr},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+
+			repo := NewSQLRepository(db)
+
+			begin := mock.ExpectBegin()
+
+			if tt.failure == "begin" {
+				begin.WillReturnError(databaseErr)
+			} else {
+				query := mock.ExpectQuery(
+					"SELECT account_status FROM users WHERE id = .* FOR UPDATE",
+				).WithArgs(uint(10))
+
+				switch tt.failure {
+				case "missing":
+					query.WillReturnError(sql.ErrNoRows)
+				case "lock":
+					query.WillReturnError(databaseErr)
+				case "suspended":
+					query.WillReturnRows(
+						sqlmock.NewRows(
+							[]string{"account_status"},
+						).AddRow("suspended"),
+					)
+				default:
+					query.WillReturnRows(
+						sqlmock.NewRows(
+							[]string{"account_status"},
+						).AddRow("active"),
+					)
+				}
+
+				if tt.failure != "missing" &&
+					tt.failure != "lock" &&
+					tt.failure != "suspended" {
+
+					update := mock.ExpectExec(
+						"UPDATE users SET account_status = 'suspended'",
+					).WithArgs(
+						"Repeated no-shows",
+						uint(14),
+						sqlmock.AnyArg(),
+						uint(10),
+					)
+
+					switch tt.failure {
+					case "update":
+						update.WillReturnError(databaseErr)
+					case "zero":
+						update.WillReturnResult(
+							sqlmock.NewResult(0, 0),
+						)
+					case "affected":
+						update.WillReturnResult(
+							sqlmock.NewErrorResult(databaseErr),
+						)
+					default:
+						update.WillReturnResult(
+							sqlmock.NewResult(0, 1),
+						)
+					}
+
+					if tt.failure != "update" &&
+						tt.failure != "zero" &&
+						tt.failure != "affected" {
+
+						audit := mock.ExpectExec(
+							"INSERT INTO admin_audit_logs",
+						).WithArgs(
+							uint(14),
+							"user.suspend",
+							"user",
+							uint(10),
+							"Repeated no-shows",
+							`{"account_status":"active"}`,
+							`{"account_status":"suspended"}`,
+						)
+
+						if tt.failure == "audit" {
+							audit.WillReturnError(databaseErr)
+						} else {
+							audit.WillReturnResult(
+								sqlmock.NewResult(1, 1),
+							)
+						}
+					}
+				}
+
+				switch tt.failure {
+				case "":
+					mock.ExpectCommit()
+				case "commit":
+					mock.ExpectCommit().
+						WillReturnError(databaseErr)
+				default:
+					mock.ExpectRollback()
+				}
+			}
+
+			err = repo.Suspend(
+				context.Background(),
+				10,
+				14,
+				"Repeated no-shows",
+			)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf(
+					"expected %v, got %v",
+					tt.wantErr,
+					err,
+				)
+			}
+
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestSQLRepository_Reactivate_AuditTransaction(t *testing.T) {
+	databaseErr := errors.New("database operation failed")
+
+	tests := []struct {
+		name    string
+		failure string
+		wantErr error
+	}{
+		{"success", "", nil},
+		{"begin_failure", "begin", databaseErr},
+		{"user_not_found", "missing", ErrUserNotFound},
+		{"lock_failure", "lock", databaseErr},
+		{"already_active", "active", ErrUserAlreadyActive},
+		{"update_failure", "update", databaseErr},
+		{"no_rows_updated", "zero", ErrUserNotFound},
+		{"rows_affected_failure", "affected", databaseErr},
+		{"audit_failure", "audit", databaseErr},
+		{"commit_failure", "commit", databaseErr},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+
+			repo := NewSQLRepository(db)
+
+			begin := mock.ExpectBegin()
+
+			if tt.failure == "begin" {
+				begin.WillReturnError(databaseErr)
+			} else {
+				query := mock.ExpectQuery(
+					"SELECT account_status FROM users WHERE id = .* FOR UPDATE",
+				).WithArgs(uint(10))
+
+				switch tt.failure {
+				case "missing":
+					query.WillReturnError(sql.ErrNoRows)
+				case "lock":
+					query.WillReturnError(databaseErr)
+				case "active":
+					query.WillReturnRows(
+						sqlmock.NewRows(
+							[]string{"account_status"},
+						).AddRow("active"),
+					)
+				default:
+					query.WillReturnRows(
+						sqlmock.NewRows(
+							[]string{"account_status"},
+						).AddRow("suspended"),
+					)
+				}
+
+				if tt.failure != "missing" &&
+					tt.failure != "lock" &&
+					tt.failure != "active" {
+
+					update := mock.ExpectExec(
+						"UPDATE users SET account_status = 'active'",
+					).WithArgs(
+						sqlmock.AnyArg(),
+						uint(10),
+					)
+
+					switch tt.failure {
+					case "update":
+						update.WillReturnError(databaseErr)
+					case "zero":
+						update.WillReturnResult(
+							sqlmock.NewResult(0, 0),
+						)
+					case "affected":
+						update.WillReturnResult(
+							sqlmock.NewErrorResult(databaseErr),
+						)
+					default:
+						update.WillReturnResult(
+							sqlmock.NewResult(0, 1),
+						)
+					}
+
+					if tt.failure != "update" &&
+						tt.failure != "zero" &&
+						tt.failure != "affected" {
+
+						audit := mock.ExpectExec(
+							"INSERT INTO admin_audit_logs",
+						).WithArgs(
+							uint(99),
+							"user.reactivate",
+							"user",
+							uint(10),
+							"",
+							`{"account_status":"suspended"}`,
+							`{"account_status":"active"}`,
+						)
+
+						if tt.failure == "audit" {
+							audit.WillReturnError(databaseErr)
+						} else {
+							audit.WillReturnResult(
+								sqlmock.NewResult(1, 1),
+							)
+						}
+					}
+				}
+
+				switch tt.failure {
+				case "":
+					mock.ExpectCommit()
+				case "commit":
+					mock.ExpectCommit().
+						WillReturnError(databaseErr)
+				default:
+					mock.ExpectRollback()
+				}
+			}
+
+			err = repo.Reactivate(
+				context.Background(),
+				10,
+				99,
+			)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf(
+					"expected %v, got %v",
+					tt.wantErr,
+					err,
+				)
+			}
+
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

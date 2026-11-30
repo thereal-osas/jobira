@@ -2,6 +2,7 @@ package jobs
 
 type CreateJobRequest struct {
 	CompanyID         *uint   `json:"company_id"`
+	PropertyID        *uint   `json:"property_id,omitempty"`
 	Title             string  `json:"title"`
 	Description       string  `json:"description"`
 	Location          string  `json:"location"`
@@ -13,13 +14,14 @@ type CreateJobRequest struct {
 }
 
 type UpdateJobRequest struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Location    string `json:"location"`
-	JobType     string `json:"job_type"`
-	ListingType string `json:"listing_type"`
-	Budget      int    `json:"budget"`
-	Status      string `json:"status"`
+	PropertyID  OptionalPropertyID `json:"property_id"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	Location    string             `json:"location"`
+	JobType     string             `json:"job_type"`
+	ListingType string             `json:"listing_type"`
+	Budget      int                `json:"budget"`
+	Status      string             `json:"status"`
 }
 
 type UpdateJobStatusRequest struct {

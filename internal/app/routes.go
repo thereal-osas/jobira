@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/go-chi/chi/v5"
 	"net/http"
 
 	"context"
@@ -44,6 +45,7 @@ import (
 	preferredcleanersdomain "github.com/rodrigueghenda/jobira/internal/domain/preferredcleaners"
 	profilemediadomain "github.com/rodrigueghenda/jobira/internal/domain/profilemedia"
 	profilesdomain "github.com/rodrigueghenda/jobira/internal/domain/profiles"
+	propertyprofilesdomain "github.com/rodrigueghenda/jobira/internal/domain/propertyprofiles"
 	recentviewsdomain "github.com/rodrigueghenda/jobira/internal/domain/recentviews"
 	recruitmentdomain "github.com/rodrigueghenda/jobira/internal/domain/recruitment"
 	referralsdomain "github.com/rodrigueghenda/jobira/internal/domain/referrals"
@@ -60,6 +62,7 @@ import (
 	verificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/verifications"
 	workhistorydomain "github.com/rodrigueghenda/jobira/internal/domain/workhistory"
 	workproofdomain "github.com/rodrigueghenda/jobira/internal/domain/workproof"
+	"github.com/rodrigueghenda/jobira/internal/platform/kycstorage"
 	"github.com/rodrigueghenda/jobira/internal/platform/mediaupload"
 	jwtsecurity "github.com/rodrigueghenda/jobira/internal/security/jwt"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/middleware"
@@ -85,7 +88,7 @@ func (a *App) registerRoutes() {
 	blockChecker := blockedcleanersdomain.NewChecker(a.DB)
 
 	reputationRepo := reputationdomain.NewSQLRepository(a.DB)
-	reputationService := reputationdomain.NewService(reputationRepo)
+	reputationService := reputationdomain.NewService(reputationRepo).WithCredentialRepository(reputationdomain.NewSQLCredentialRepository(a.DB))
 
 	adminOnlyMiddleware := middleware.RequireRole("admin")
 
@@ -129,12 +132,22 @@ func (a *App) registerRoutes() {
 	companyAccountRepo := companyaccountsdomain.NewSQLRepository(a.DB)
 	companyAccountService := companyaccountsdomain.NewService(companyAccountRepo)
 
+	propertyProfilesRepo := propertyprofilesdomain.NewSQLRepository(a.DB)
+	propertyProfilesService := propertyprofilesdomain.NewService(propertyProfilesRepo)
+	propertyProfilesHandler := propertyprofilesdomain.NewHandler(propertyProfilesService)
+
+	propertyprofilesdomain.RegisterRoutes(
+		a.R,
+		propertyProfilesHandler,
+		authMiddleware,
+	)
 	jobRepo := jobs.NewSQLRepository(a.DB)
 	jobService := jobs.NewService(
 		jobRepo,
 		usageService,
 		subscriptionaccessService,
 		companyAccountService)
+	jobService.SetPropertyAuthorizer(propertyProfilesService)
 	jobService.SetGeoResolver(geolocation.NewPostcodesIOResolver(nil))
 	jobHandler := jobs.NewHandler(jobService)
 	jobs.RegisterRoutes(a.R, jobHandler, authMiddleware)
@@ -170,10 +183,15 @@ func (a *App) registerRoutes() {
 		jobPulseService,
 	)
 
-	jobpulsedomain.RegisterRoutes(
-		a.R,
-		jobPulseHandler,
-	)
+	a.R.Group(func(r chi.Router) {
+		r.Use(authMiddleware)
+		r.Use(jobpulsedomain.RequireJobPulse(
+			subscriptionsdomain.NewService(
+				subscriptionsdomain.NewSQLRepository(a.DB),
+			),
+		))
+		jobpulsedomain.RegisterRoutes(r, jobPulseHandler)
+	})
 
 	notificationsRepo := notificationsdomain.NewSQLRepository(a.DB)
 	notificationsService := notificationsdomain.NewService(notificationsRepo)
@@ -407,6 +425,8 @@ func (a *App) registerRoutes() {
 
 	repeatBookingsRepo := repeatbookingsdomain.NewSQLRepository(a.DB)
 	repeatBookingsService := repeatbookingsdomain.NewService(repeatBookingsRepo, notificationsService, blockChecker, availabilityService)
+	repeatBookingsService.SetPropertyAuthorizer(propertyProfilesService)
+	repeatBookingsService.SetCompanyAuthorizer(companyAccountService)
 	repeatBookingsHandler := repeatbookingsdomain.NewHandler(repeatBookingsService)
 
 	repeatbookingsdomain.RegisterRoutes(a.R, repeatBookingsHandler, authMiddleware)
@@ -486,9 +506,35 @@ func (a *App) registerRoutes() {
 		),
 	)
 
+	bookingsService.SetBookingPropertyAuthorizer(propertyProfilesService)
+	bookingsService.SetHiringCompanyAuthorizer(companyAccountService)
+
 	a.bookingsService = bookingsService
 
+	bookingsService.SetRateAgreementRepository(
+		bookingsdomain.NewSQLRateAgreementRepository(a.DB),
+	)
+
 	bookingsService.SetAvailabilityChecker(availabilityService)
+
+	// Recurring booking persistence.
+	// The public API remains disabled until validation is complete.
+	recurringBookingsRepo := bookingsdomain.NewSQLRecurringBookingRepository(a.DB)
+
+	bookingsService.SetRecurringBookingRepository(
+		recurringBookingsRepo,
+	)
+
+	bookingsService.SetRecurringBookingCancellationRepository(
+		recurringBookingsRepo,
+	)
+
+	bookingsService.SetReputationRefresher(
+		func(ctx context.Context, cleanerID uint) error {
+			_, err := reputationService.Refresh(ctx, cleanerID)
+			return err
+		},
+	)
 
 	bookingsHandler := bookingsdomain.NewHandler(bookingsService)
 
@@ -525,6 +571,13 @@ func (a *App) registerRoutes() {
 
 	verificationsRepo := verificationsdomain.NewSQLRepository(a.DB)
 	verificationsService := verificationsdomain.NewService(verificationsRepo)
+	verificationsService.SetCompanyVerificationAuthorizer(companyAccountService)
+
+	// Secure KYC upload lookup.
+	// Only verified, unexpired uploads belonging to the
+	// authenticated owner can be submitted.
+	kycUploadRepo := kycstorage.NewSQLRepository(a.DB)
+	verificationsService.SetVerifiedUploadLookup(kycUploadRepo)
 	verificationsService.SetXPMilestoneAwarder(xpService)
 	verificationsService.SetXPUserLookup(usersdomain.NewSQLRepository(a.DB))
 
@@ -538,6 +591,89 @@ func (a *App) registerRoutes() {
 	verificationsHandler := verificationsdomain.NewHandler(verificationsService)
 
 	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, adminOnlyMiddleware)
+
+	// Private KYC document uploads.
+	// Use a dedicated S3 bucket, separate from public profile media.
+	if a.Cfg.AWSRegion != "" && a.Cfg.KYCS3Bucket != "" {
+		kycAWSCfg, err := awsconfig.LoadDefaultConfig(
+			context.Background(),
+			awsconfig.WithRegion(a.Cfg.AWSRegion),
+		)
+		if err != nil {
+			log.Printf("KYC S3 configuration unavailable: %v", err)
+		} else {
+			kycS3Client := s3.NewFromConfig(kycAWSCfg)
+
+			kycSigner, err := kycstorage.NewS3Signer(
+				s3.NewPresignClient(kycS3Client),
+				a.Cfg.KYCS3Bucket,
+			)
+			if err != nil {
+				log.Printf("KYC S3 signer unavailable: %v", err)
+			} else {
+				kycTicketService := verificationsdomain.NewKYCUploadTicketService(
+					kycSigner,
+					kycUploadRepo,
+					companyAccountService,
+				)
+
+				kycTicketHandler := verificationsdomain.NewKYCUploadTicketHandler(
+					kycTicketService,
+				)
+
+				verificationsdomain.RegisterKYCUploadTicketRoutes(
+					a.R,
+					kycTicketHandler,
+					authMiddleware,
+				)
+
+				// Secure KYC upload confirmation.
+				// Verify the private S3 object before marking its upload record verified.
+				kycInspector, err := kycstorage.NewS3Inspector(
+					kycS3Client,
+					a.Cfg.KYCS3Bucket,
+				)
+				if err != nil {
+					log.Printf("KYC S3 inspector unavailable: %v", err)
+				} else {
+					kycHeaderReader, err := kycstorage.NewS3HeaderReader(
+						kycS3Client,
+						a.Cfg.KYCS3Bucket,
+					)
+					if err != nil {
+						log.Printf("KYC S3 header reader unavailable: %v", err)
+					} else {
+						kycDocumentVerifier, err := kycstorage.NewDocumentVerifier(
+							kycInspector,
+							kycHeaderReader,
+						)
+						if err != nil {
+							log.Printf("KYC document verifier unavailable: %v", err)
+						} else {
+							kycConfirmationService := verificationsdomain.NewKYCUploadConfirmationService(
+								kycUploadRepo,
+								kycDocumentVerifier,
+								kycUploadRepo,
+								companyAccountService,
+							)
+
+							kycConfirmationHandler := verificationsdomain.NewKYCUploadConfirmationHandler(
+								kycConfirmationService,
+							)
+
+							verificationsdomain.RegisterKYCUploadConfirmationRoutes(
+								a.R,
+								kycConfirmationHandler,
+								authMiddleware,
+							)
+						}
+					}
+				}
+			}
+		}
+	} else {
+		log.Printf("KYC uploads disabled: AWS_REGION or KYC_S3_BUCKET not configured")
+	}
 
 	reportsRepo := reportsdomain.NewSQLRepository(a.DB)
 	reportService := reportsdomain.NewService(reportsRepo)
@@ -623,6 +759,13 @@ func (a *App) registerRoutes() {
 	reputationHandler := reputationdomain.NewHandler(reputationService)
 
 	reputationdomain.RegisterRoutes(a.R, reputationHandler)
+
+	// Batch 19: Cleaning Company leaderboard.
+	// Primary ranking: overall reputation score out of 100.
+	reputationdomain.RegisterCompanyLeaderboardRoutes(
+		a.R,
+		a.DB,
+	)
 
 	adminService := admin.NewService(reputationService, userService, jobService)
 

@@ -16,7 +16,16 @@ func RegisterRoutes(
 
 		r.Post("/", handler.Create)
 		r.Get("/me", handler.ListMine)
+
+		// Recurring booking cancellation.
+		r.Post("/recurring", handler.CreateRecurring)
+		r.Post("/recurring/{seriesID}/cancel", handler.CancelRecurring)
 		r.Get("/{bookingID}", handler.GetByID)
+
+		// Rate agreement workflow.
+		r.Get("/{bookingID}/rate-agreement", handler.GetRateAgreement)
+		r.Put("/{bookingID}/rate-agreement", handler.UpsertRateAgreement)
+		r.Post("/{bookingID}/rate-agreement/approve", handler.ApproveRateAgreement)
 
 		r.Patch("/{bookingID}/confirm", handler.Confirm)
 		r.Patch("/{bookingID}/start", handler.Start)

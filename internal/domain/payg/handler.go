@@ -49,6 +49,20 @@ func (h *Handler) CreatePayment(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if errors.Is(err, ErrInvalidStatus) {
+		response.Error(w, http.StatusConflict, "invalid payment status")
+		return
+	}
+
+	if errors.Is(err, ErrInvalidPaymentIntent) {
+		response.Error(w, http.StatusConflict, "payment already initiated")
+		return
+	}
+
+	if errors.Is(err, ErrInvalidPayment) {
+		response.Error(w, http.StatusBadRequest, "invalid posting payment")
+		return
+	}
 
 	if errors.Is(err, ErrDuplicatePayment) {
 		response.Error(w, http.StatusConflict, err.Error())
@@ -97,6 +111,20 @@ func (h *Handler) CreateCheckoutSession(w http.ResponseWriter, r *http.Request) 
 
 	if errors.Is(err, ErrUnsupportedJob) {
 		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if errors.Is(err, ErrInvalidStatus) {
+		response.Error(w, http.StatusConflict, "invalid payment status")
+		return
+	}
+
+	if errors.Is(err, ErrInvalidPaymentIntent) {
+		response.Error(w, http.StatusConflict, "payment already initiated")
+		return
+	}
+
+	if errors.Is(err, ErrDuplicatePayment) {
+		response.Error(w, http.StatusConflict, "checkout already exists")
 		return
 	}
 

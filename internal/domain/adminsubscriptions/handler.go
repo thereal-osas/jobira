@@ -52,6 +52,14 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
+	// Temporary launch restriction: existing subscription plans
+	// must not be modified until Stripe retirement is operational.
+	if subscriptionPlanChangesLocked() {
+		response.Error(w, http.StatusConflict,
+			"subscription plan changes are temporarily restricted")
+		return
+	}
+
 	planID, err := parseIDParam(r, "planID")
 	if err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid request body")
@@ -85,6 +93,14 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DisablePlan(w http.ResponseWriter, r *http.Request) {
+	// Temporary launch restriction: existing subscription plans
+	// must not be modified until Stripe retirement is operational.
+	if subscriptionPlanChangesLocked() {
+		response.Error(w, http.StatusConflict,
+			"subscription plan changes are temporarily restricted")
+		return
+	}
+
 	planID, err := parseIDParam(r, "planID")
 	if err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid plan id")
@@ -172,6 +188,11 @@ func (h *Handler) UpdateUserSubscription(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if errors.Is(err, ErrStripeManagedSubscription) {
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, err.Error())
 		return
@@ -191,4 +212,8 @@ func parseIDParam(r *http.Request, name string) (uint, error) {
 	}
 
 	return uint(parsedID), nil
+}
+
+func subscriptionPlanChangesLocked() bool {
+	return true
 }

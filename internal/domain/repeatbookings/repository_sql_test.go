@@ -563,33 +563,39 @@ func TestSQLRepository_GetOriginBooking_WithApplicationID(t *testing.T) {
 
 	mock.ExpectQuery(
 		regexp.QuoteMeta(`
-			SELECT
-				id,
-				job_id,
-				application_id,
-				client_id,
-				cleaner_id,
-				status
-			FROM bookings
-			WHERE id = $1
-			LIMIT 1
-		`),
+    SELECT
+        id,
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status
+    FROM bookings
+    WHERE id = $1
+    LIMIT 1
+`),
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
 			sqlmock.NewRows([]string{
 				"id",
 				"job_id",
+				"property_id",
 				"application_id",
 				"client_id",
 				"cleaner_id",
+				"hiring_company_id",
 				"status",
 			}).AddRow(
 				10,
 				7,
+				nil,
 				33,
 				5,
 				8,
+				nil,
 				"closed",
 			),
 		)
@@ -616,6 +622,10 @@ func TestSQLRepository_GetOriginBooking_WithApplicationID(t *testing.T) {
 			*booking.ApplicationID,
 		)
 	}
+
+	if booking.PropertyID != nil || booking.HiringCompanyID != nil {
+		t.Fatal("expected legacy booking attribution to remain nil")
+	}
 }
 
 func TestSQLRepository_GetOriginBooking_WithoutApplicationID(t *testing.T) {
@@ -628,23 +638,40 @@ func TestSQLRepository_GetOriginBooking_WithoutApplicationID(t *testing.T) {
 	repo := NewSQLRepository(db)
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta("FROM bookings"),
+		regexp.QuoteMeta(`
+    SELECT
+        id,
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status
+    FROM bookings
+    WHERE id = $1
+    LIMIT 1
+`),
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
 			sqlmock.NewRows([]string{
 				"id",
 				"job_id",
+				"property_id",
 				"application_id",
 				"client_id",
 				"cleaner_id",
+				"hiring_company_id",
 				"status",
 			}).AddRow(
 				10,
 				7,
 				nil,
+				nil,
 				5,
 				8,
+				nil,
 				"completed",
 			),
 		)
@@ -663,6 +690,10 @@ func TestSQLRepository_GetOriginBooking_WithoutApplicationID(t *testing.T) {
 			*booking.ApplicationID,
 		)
 	}
+
+	if booking.PropertyID != nil || booking.HiringCompanyID != nil {
+		t.Fatal("expected legacy booking attribution to remain nil")
+	}
 }
 
 func TestSQLRepository_GetOriginBooking_DatabaseError(t *testing.T) {
@@ -676,7 +707,20 @@ func TestSQLRepository_GetOriginBooking_DatabaseError(t *testing.T) {
 	expectedErr := errors.New("booking lookup failed")
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta("FROM bookings"),
+		regexp.QuoteMeta(`
+    SELECT
+        id,
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status
+    FROM bookings
+    WHERE id = $1
+    LIMIT 1
+`),
 	).
 		WithArgs(uint(10)).
 		WillReturnError(expectedErr)
@@ -719,13 +763,43 @@ func TestSQLRepository_CreateRepeatBookings_Success(t *testing.T) {
 		2 * time.Hour,
 	)
 	mock.ExpectQuery(
-		regexp.QuoteMeta("INSERT INTO bookings"),
+		regexp.QuoteMeta(`
+    INSERT INTO bookings (
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status,
+        scheduled_at,
+        scheduled_end_at,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1,
+        $2,
+        $3,
+        $4,
+        $5,
+        $6,
+        'pending',
+        $7,
+        $8,
+        $9,
+        $9
+    )
+    RETURNING id
+`),
 	).
 		WithArgs(
 			uint(7),
+			nil,
 			applicationID,
 			uint(5),
 			uint(8),
+			nil,
 			scheduledAt,
 			scheduledEndAt,
 			sqlmock.AnyArg(),
@@ -757,6 +831,10 @@ func TestSQLRepository_CreateRepeatBookings_Success(t *testing.T) {
 			newBookingID,
 		)
 	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
 }
 
 func TestSQLRepository_CreateRepeatBookings_DatabaseError(t *testing.T) {
@@ -770,7 +848,35 @@ func TestSQLRepository_CreateRepeatBookings_DatabaseError(t *testing.T) {
 	expectedErr := errors.New("create booking failed")
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta("INSERT INTO bookings"),
+		regexp.QuoteMeta(`
+    INSERT INTO bookings (
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status,
+        scheduled_at,
+        scheduled_end_at,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1,
+        $2,
+        $3,
+        $4,
+        $5,
+        $6,
+        'pending',
+        $7,
+        $8,
+        $9,
+        $9
+    )
+    RETURNING id
+`),
 	).
 		WillReturnError(expectedErr)
 
@@ -798,6 +904,10 @@ func TestSQLRepository_CreateRepeatBookings_DatabaseError(t *testing.T) {
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
 	}
 }
 
@@ -933,30 +1043,54 @@ func TestSQLRepository_CreateBookAgainTransaction_Success(t *testing.T) {
 	repo := NewSQLRepository(db)
 
 	applicationID := uint(33)
-	scheduledAt := time.Date(
-		2026,
-		time.August,
-		10,
-		10,
-		0,
-		0,
-		0,
-		time.UTC,
-	)
+	propertyID := uint(40)
+	companyID := uint(25)
+	scheduledAt := time.Now().Add(24 * time.Hour)
 
 	now := time.Now()
 
 	mock.ExpectBegin()
+	expectRepeatScheduleAvailable(
+		mock,
+		scheduledAt,
+		scheduledAt.Add(2*time.Hour),
+		30,
+		&propertyID,
+		&companyID,
+		&applicationID,
+	)
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta("INSERT INTO bookings"),
+		regexp.QuoteMeta(`
+    INSERT INTO bookings (
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status,
+        scheduled_at,
+        scheduled_end_at,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1, $2, $3, $4, $5, $6,
+        'pending', $7, $8, $9, $9
+    )
+    RETURNING id
+`),
 	).
 		WithArgs(
 			uint(7),
+			&propertyID,
 			&applicationID,
 			uint(5),
 			uint(8),
+			&companyID,
 			scheduledAt,
+			scheduledAt.Add(2*time.Hour),
 			sqlmock.AnyArg(),
 		).
 		WillReturnRows(
@@ -965,17 +1099,35 @@ func TestSQLRepository_CreateBookAgainTransaction_Success(t *testing.T) {
 		)
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta(
-			"INSERT INTO repeat_booking_requests",
-		),
+		regexp.QuoteMeta(`
+    INSERT INTO repeat_booking_requests (
+        original_booking_id,
+        new_booking_id,
+        client_id,
+        cleaner_id,
+        job_id,
+        scheduled_at,
+        scheduled_end_at,
+        status,
+        message,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9, $10, $10
+    )
+    RETURNING id, created_at, updated_at
+`),
 	).
 		WithArgs(
 			uint(10),
-			sqlmock.AnyArg(),
+			uint(40),
 			uint(5),
 			uint(8),
 			uint(7),
 			scheduledAt,
+			scheduledAt.Add(2*time.Hour),
 			"created",
 			"Please return",
 			sqlmock.AnyArg(),
@@ -1002,7 +1154,11 @@ func TestSQLRepository_CreateBookAgainTransaction_Success(t *testing.T) {
 			CleanerID:         8,
 			JobID:             7,
 			ApplicationID:     &applicationID,
+			PropertyID:        &propertyID,
+			HiringCompanyID:   &companyID,
 			ScheduledAt:       scheduledAt,
+			ScheduledEndAt:    scheduledAt.Add(2 * time.Hour),
+			BufferMinutes:     30,
 			Status:            "created",
 			Message:           "Please return",
 		},
@@ -1033,6 +1189,26 @@ func TestSQLRepository_CreateBookAgainTransaction_Success(t *testing.T) {
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
 	}
+
+	if !request.ScheduledAt.Equal(scheduledAt) {
+		t.Fatal("scheduled start was not preserved")
+	}
+
+	if request.ScheduledEndAt == nil ||
+		!request.ScheduledEndAt.Equal(
+			scheduledAt.Add(2*time.Hour),
+		) {
+		t.Fatal("scheduled end was not preserved")
+	}
+
+	if request.OriginalBookingID != 10 ||
+		request.ClientID != 5 ||
+		request.CleanerID != 8 ||
+		request.JobID != 7 ||
+		request.Status != "created" ||
+		request.Message != "Please return" {
+		t.Fatalf("incorrect transaction response: %+v", request)
+	}
 }
 
 func TestSQLRepository_CreateBookAgainTransaction_BeginError(
@@ -1047,12 +1223,23 @@ func TestSQLRepository_CreateBookAgainTransaction_BeginError(
 	repo := NewSQLRepository(db)
 	expectedErr := errors.New("begin failed")
 
+	scheduledAt := time.Now().Add(24 * time.Hour)
+
 	mock.ExpectBegin().
 		WillReturnError(expectedErr)
 
 	request, err := repo.CreateBookAgainTransaction(
 		context.Background(),
-		BookAgainTransaction{},
+		BookAgainTransaction{
+			OriginalBookingID: 10,
+			ClientID:          5,
+			CleanerID:         8,
+			JobID:             7,
+			ScheduledAt:       scheduledAt,
+			ScheduledEndAt:    scheduledAt.Add(2 * time.Hour),
+			BufferMinutes:     30,
+			Status:            "created",
+		},
 	)
 
 	if request != nil {
@@ -1061,6 +1248,10 @@ func TestSQLRepository_CreateBookAgainTransaction_BeginError(
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
 	}
 }
 
@@ -1076,10 +1267,32 @@ func TestSQLRepository_CreateBookAgainTransaction_BookingInsertError(
 	repo := NewSQLRepository(db)
 	expectedErr := errors.New("booking insert failed")
 
+	scheduledAt := time.Now().Add(24 * time.Hour)
+
 	mock.ExpectBegin()
+	expectRepeatScheduleAvailable(mock, scheduledAt, scheduledAt.Add(2*time.Hour), 30)
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta("INSERT INTO bookings"),
+		regexp.QuoteMeta(`
+    INSERT INTO bookings (
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status,
+        scheduled_at,
+        scheduled_end_at,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1, $2, $3, $4, $5, $6,
+        'pending', $7, $8, $9, $9
+    )
+    RETURNING id
+`),
 	).
 		WillReturnError(expectedErr)
 
@@ -1087,7 +1300,16 @@ func TestSQLRepository_CreateBookAgainTransaction_BookingInsertError(
 
 	request, err := repo.CreateBookAgainTransaction(
 		context.Background(),
-		BookAgainTransaction{},
+		BookAgainTransaction{
+			OriginalBookingID: 10,
+			ClientID:          5,
+			CleanerID:         8,
+			JobID:             7,
+			ScheduledAt:       scheduledAt,
+			ScheduledEndAt:    scheduledAt.Add(2 * time.Hour),
+			BufferMinutes:     30,
+			Status:            "created",
+		},
 	)
 
 	if request != nil {
@@ -1115,21 +1337,32 @@ func TestSQLRepository_CreateBookAgainTransaction_RequestInsertError(
 	repo := NewSQLRepository(db)
 
 	expectedErr := errors.New("request insert failed")
-	scheduledAt := time.Date(
-		2026,
-		time.August,
-		10,
-		10,
-		0,
-		0,
-		0,
-		time.UTC,
-	)
+	scheduledAt := time.Now().Add(24 * time.Hour)
 
 	mock.ExpectBegin()
+	expectRepeatScheduleAvailable(mock, scheduledAt, scheduledAt.Add(2*time.Hour), 30)
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta("INSERT INTO bookings"),
+		regexp.QuoteMeta(`
+    INSERT INTO bookings (
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status,
+        scheduled_at,
+        scheduled_end_at,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1, $2, $3, $4, $5, $6,
+        'pending', $7, $8, $9, $9
+    )
+    RETURNING id
+`),
 	).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).
@@ -1137,9 +1370,26 @@ func TestSQLRepository_CreateBookAgainTransaction_RequestInsertError(
 		)
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta(
-			"INSERT INTO repeat_booking_requests",
-		),
+		regexp.QuoteMeta(`
+    INSERT INTO repeat_booking_requests (
+        original_booking_id,
+        new_booking_id,
+        client_id,
+        cleaner_id,
+        job_id,
+        scheduled_at,
+        scheduled_end_at,
+        status,
+        message,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9, $10, $10
+    )
+    RETURNING id, created_at, updated_at
+`),
 	).
 		WillReturnError(expectedErr)
 
@@ -1153,6 +1403,8 @@ func TestSQLRepository_CreateBookAgainTransaction_RequestInsertError(
 			CleanerID:         8,
 			JobID:             7,
 			ScheduledAt:       scheduledAt,
+			ScheduledEndAt:    scheduledAt.Add(2 * time.Hour),
+			BufferMinutes:     30,
 			Status:            "created",
 			Message:           "Please return",
 		},
@@ -1183,22 +1435,33 @@ func TestSQLRepository_CreateBookAgainTransaction_CommitError(
 	repo := NewSQLRepository(db)
 
 	expectedErr := errors.New("commit failed")
-	scheduledAt := time.Date(
-		2026,
-		time.August,
-		10,
-		10,
-		0,
-		0,
-		0,
-		time.UTC,
-	)
+	scheduledAt := time.Now().Add(24 * time.Hour)
 	now := time.Now()
 
 	mock.ExpectBegin()
+	expectRepeatScheduleAvailable(mock, scheduledAt, scheduledAt.Add(2*time.Hour), 30)
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta("INSERT INTO bookings"),
+		regexp.QuoteMeta(`
+    INSERT INTO bookings (
+        job_id,
+        property_id,
+        application_id,
+        client_id,
+        cleaner_id,
+        hiring_company_id,
+        status,
+        scheduled_at,
+        scheduled_end_at,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1, $2, $3, $4, $5, $6,
+        'pending', $7, $8, $9, $9
+    )
+    RETURNING id
+`),
 	).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).
@@ -1206,9 +1469,26 @@ func TestSQLRepository_CreateBookAgainTransaction_CommitError(
 		)
 
 	mock.ExpectQuery(
-		regexp.QuoteMeta(
-			"INSERT INTO repeat_booking_requests",
-		),
+		regexp.QuoteMeta(`
+    INSERT INTO repeat_booking_requests (
+        original_booking_id,
+        new_booking_id,
+        client_id,
+        cleaner_id,
+        job_id,
+        scheduled_at,
+        scheduled_end_at,
+        status,
+        message,
+        created_at,
+        updated_at
+    )
+    VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9, $10, $10
+    )
+    RETURNING id, created_at, updated_at
+`),
 	).
 		WillReturnRows(
 			sqlmock.NewRows([]string{
@@ -1233,6 +1513,8 @@ func TestSQLRepository_CreateBookAgainTransaction_CommitError(
 			CleanerID:         8,
 			JobID:             7,
 			ScheduledAt:       scheduledAt,
+			ScheduledEndAt:    scheduledAt.Add(2 * time.Hour),
+			BufferMinutes:     30,
 			Status:            "created",
 			Message:           "Please return",
 		},

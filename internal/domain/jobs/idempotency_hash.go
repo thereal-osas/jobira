@@ -8,6 +8,7 @@ import (
 
 type jobRequestFingerprint struct {
 	CompanyID         *uint  `json:"company_id"`
+	PropertyID        *uint  `json:"property_id,omitempty"`
 	Title             string `json:"title"`
 	Description       string `json:"description"`
 	Location          string `json:"location"`
@@ -20,6 +21,7 @@ type jobRequestFingerprint struct {
 func hashJobRequest(req CreateJobRequest) (string, error) {
 	payload := jobRequestFingerprint{
 		CompanyID:         req.CompanyID,
+		PropertyID:        req.PropertyID,
 		Title:             req.Title,
 		Description:       req.Description,
 		Location:          req.Location,

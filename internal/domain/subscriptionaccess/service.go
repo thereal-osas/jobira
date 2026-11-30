@@ -61,9 +61,5 @@ func (s *Service) EnsureCanApply(ctx context.Context, userID uint) error {
 		return err
 	}
 
-	if !status.CanApply {
-		return ErrDailyApplicationLimit
-	}
-
-	return nil
+	return classifyApplicationAllowance(status)
 }

@@ -3,6 +3,7 @@ package subscriptions
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 type Service struct {
@@ -34,7 +35,7 @@ func (s *Service) CreateOrUpdate(ctx context.Context, userID uint, req CreateSub
 		return nil, err
 	}
 
-	return s.repo.CreateOrUpdateUserSubscription(ctx, userID, req.PlanID, "trial")
+	return nil, ErrBillingManagedSubscription
 }
 
 func (s *Service) UpdateStatus(ctx context.Context, userID uint, req UpdateSubscriptionStatusRequest) error {
@@ -48,7 +49,7 @@ func (s *Service) UpdateStatus(ctx context.Context, userID uint, req UpdateSubsc
 		return ErrInvalidStatus
 	}
 
-	return s.repo.UpdateStatus(ctx, userID, req.Status)
+	return ErrBillingManagedSubscription
 }
 
 func (s *Service) GetEntitlements(
@@ -80,9 +81,7 @@ func (s *Service) GetEntitlements(
 		return nil, err
 	}
 
-	hasAccess := HasSubscriptionAccess(
-		subscription.Status,
-	)
+	hasAccess := eligibleSubscriptionEntitlement(subscription, plan, time.Now().UTC())
 
 	entitlements := &Entitlements{
 		PlanID:          plan.ID,
@@ -127,6 +126,15 @@ func (s *Service) GetEntitlements(
 	entitlements.CanPostJob =
 		hasAccess &&
 			plan.PostingIncluded
+
+	if !hasAccess {
+		entitlements.IsActive = false
+		entitlements.IsTrial = false
+		entitlements.ApplicationLimit = 0
+		entitlements.JobPostLimit = 0
+		entitlements.IncludePermanentSeats = 0
+		entitlements.ExtraPermanentSeatPricePence = 0
+	}
 
 	return entitlements, nil
 }

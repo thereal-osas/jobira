@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/rodrigueghenda/jobira/internal/adminaudit"
 	"strings"
 	"time"
 )
@@ -145,6 +146,30 @@ func (r *SQLRepository) ApplyModerationDecision(
 	if err != nil {
 		return fmt.Errorf("insert moderation audit event: %w", err)
 	}
+	if reviewerID != nil {
+		action := "media.approve"
+		if decision.Status == ModerationRejected {
+			action = "media.reject"
+		}
+
+		err = adminaudit.Record(ctx, tx, adminaudit.Entry{
+			AdminUserID: *reviewerID,
+			Action:      action,
+			TargetType:  "profile_media",
+			TargetID:    mediaID,
+			Reason:      decision.Reason,
+			PreviousState: map[string]string{
+				"moderation_status": string(PreviousStatus),
+			},
+			NewState: map[string]string{
+				"moderation_status": string(decision.Status),
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("record media administrative audit: %w", err)
+		}
+	}
+
 	return tx.Commit()
 }
 

@@ -218,6 +218,15 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updatedJob, err := h.service.Update(r.Context(), id, currentUser.UserID, currentUser.Role, req)
+
+	if errors.Is(err, ErrConcurrentJobUpdate) {
+		response.Error(
+			w,
+			http.StatusConflict,
+			ErrConcurrentJobUpdate.Error(),
+		)
+		return
+	}
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -274,6 +283,15 @@ func (h *Handler) ChangeStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if errors.Is(err, ErrConcurrentJobUpdate) {
+		response.Error(
+			w,
+			http.StatusConflict,
+			ErrConcurrentJobUpdate.Error(),
+		)
+		return
+	}
+
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -312,6 +330,15 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = h.service.Delete(r.Context(), id, currentUser.UserID, currentUser.Role)
+
+	if errors.Is(err, ErrJobPaymentHistoryProtected) {
+		response.Error(
+			w,
+			http.StatusConflict,
+			ErrJobPaymentHistoryProtected.Error(),
+		)
+		return
+	}
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return

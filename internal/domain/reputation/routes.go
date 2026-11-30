@@ -8,6 +8,7 @@ func RegisterRoutes(
 ) {
 	r.Route("/reputation", func(r chi.Router) {
 		r.Get("/leaderboard", handler.ListLeaderboard)
+		r.Get("/leaderboard/solo", handler.ListSoloLeaderboard)
 		r.Get("/{cleanerID}", handler.GetByCleanerID)
 	})
 }

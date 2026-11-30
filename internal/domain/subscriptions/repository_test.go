@@ -104,6 +104,7 @@ func subscriptionColumns() []string {
 		"trial_ends_at",
 		"current_period_start",
 		"current_period_end",
+		"cancel_at",
 		"created_at",
 		"updated_at",
 	}
@@ -422,195 +423,72 @@ func TestSQLRepository_GetPlanByID_DatabaseError(
 	}
 }
 
-func TestSQLRepository_CreateOrUpdateUserSubscription_Success(
-	t *testing.T,
-) {
-	repository, mock :=
-		newSubscriptionRepositoryTest(t)
+func TestSQLRepository_CreateOrUpdateUserSubscription_BlocksTrial(t *testing.T) {
+	repository, mock := newSubscriptionRepositoryTest(t)
 
-	now := time.Now()
-	trialEnds := now.Add(30 * 24 * time.Hour)
-	periodStart := now
-	periodEnd := now.Add(30 * 24 * time.Hour)
+	subscription, err := repository.CreateOrUpdateUserSubscription(
+		context.Background(),
+		10,
+		2,
+		"trial",
+	)
 
-	mock.ExpectQuery(
-		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT.*RETURNING`,
-	).
-		WithArgs(
-			uint(10),
-			uint(2),
-			"trial",
-			sqlmock.AnyArg(),
-		).
-		WillReturnRows(
-			sqlmock.NewRows(
-				subscriptionColumns(),
-			).AddRow(
-				5,
-				10,
-				2,
-				"trial",
-				now,
-				trialEnds,
-				periodStart,
-				periodEnd,
-				now,
-				now,
-			),
-		)
-
-	subscription, err :=
-		repository.CreateOrUpdateUserSubscription(
-			context.Background(),
-			10,
-			2,
-			"trial",
-		)
-
-	if err != nil {
-		t.Fatalf(
-			"unexpected error: %v",
-			err,
-		)
+	if subscription != nil {
+		t.Fatal("unexpected subscription mutation")
 	}
 
-	if subscription.ID != 5 {
-		t.Fatalf(
-			"expected ID 5 got %d",
-			subscription.ID,
-		)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
 	}
 
-	if subscription.PlanID == nil ||
-		*subscription.PlanID != 2 {
-		t.Fatal("expected plan ID 2")
-	}
-
-	if subscription.TrialEndsAt == nil {
-		t.Fatal(
-			"expected TrialEndsAt",
-		)
-	}
-
-	if subscription.CurrentPeriodStart == nil {
-		t.Fatal(
-			"expected CurrentPeriodStart",
-		)
-	}
-
-	if subscription.CurrentPeriodEnd == nil {
-		t.Fatal(
-			"expected CurrentPeriodEnd",
-		)
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestSQLRepository_CreateOrUpdateUserSubscription_NullOptionalFields(
-	t *testing.T,
-) {
-	repository, mock :=
-		newSubscriptionRepositoryTest(t)
+func TestSQLRepository_CreateOrUpdateUserSubscription_BlocksPaidActivation(t *testing.T) {
+	repository, mock := newSubscriptionRepositoryTest(t)
 
-	now := time.Now()
+	subscription, err := repository.CreateOrUpdateUserSubscription(
+		context.Background(),
+		10,
+		2,
+		"active",
+	)
 
-	mock.ExpectQuery(
-		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT.*RETURNING`,
-	).
-		WithArgs(
-			uint(10),
-			uint(2),
-			"trial",
-			sqlmock.AnyArg(),
-		).
-		WillReturnRows(
-			sqlmock.NewRows(
-				subscriptionColumns(),
-			).AddRow(
-				5,
-				10,
-				nil,
-				"trial",
-				now,
-				nil,
-				nil,
-				nil,
-				now,
-				now,
-			),
-		)
-
-	subscription, err :=
-		repository.CreateOrUpdateUserSubscription(
-			context.Background(),
-			10,
-			2,
-			"trial",
-		)
-
-	if err != nil {
-		t.Fatalf(
-			"unexpected error: %v",
-			err,
-		)
+	if subscription != nil {
+		t.Fatal("unexpected subscription mutation")
 	}
 
-	if subscription.PlanID != nil {
-		t.Fatal(
-			"expected nil PlanID",
-		)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
 	}
 
-	if subscription.TrialEndsAt != nil {
-		t.Fatal(
-			"expected nil TrialEndsAt",
-		)
-	}
-
-	if subscription.CurrentPeriodStart != nil {
-		t.Fatal(
-			"expected nil CurrentPeriodStart",
-		)
-	}
-
-	if subscription.CurrentPeriodEnd != nil {
-		t.Fatal(
-			"expected nil CurrentPeriodEnd",
-		)
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestSQLRepository_CreateOrUpdateUserSubscription_Error(
-	t *testing.T,
-) {
-	repository, mock :=
-		newSubscriptionRepositoryTest(t)
+func TestSQLRepository_CreateOrUpdateUserSubscription_BlocksPlanReplacement(t *testing.T) {
+	repository, mock := newSubscriptionRepositoryTest(t)
 
-	createErr := errors.New("create failed")
+	subscription, err := repository.CreateOrUpdateUserSubscription(
+		context.Background(),
+		10,
+		17,
+		"trial",
+	)
 
-	mock.ExpectQuery(
-		`(?s)INSERT INTO user_subscriptions.*ON CONFLICT`,
-	).
-		WithArgs(
-			uint(10),
-			uint(2),
-			"trial",
-			sqlmock.AnyArg(),
-		).
-		WillReturnError(createErr)
+	if subscription != nil {
+		t.Fatal("unexpected subscription mutation")
+	}
 
-	_, err :=
-		repository.CreateOrUpdateUserSubscription(
-			context.Background(),
-			10,
-			2,
-			"trial",
-		)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
+	}
 
-	if !errors.Is(err, createErr) {
-		t.Fatalf(
-			"expected create error got %v",
-			err,
-		)
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -635,6 +513,7 @@ func TestSQLRepository_GetByUserID_Success(
 				2,
 				"active",
 				now,
+				nil,
 				nil,
 				nil,
 				nil,
@@ -725,23 +604,8 @@ func TestSQLRepository_GetByUserID_DatabaseError(
 	}
 }
 
-func TestSQLRepository_UpdateStatus_Success(
-	t *testing.T,
-) {
-	repository, mock :=
-		newSubscriptionRepositoryTest(t)
-
-	mock.ExpectExec(
-		`(?s)UPDATE user_subscriptions.*SET status = \$1.*WHERE user_id = \$3`,
-	).
-		WithArgs(
-			"active",
-			sqlmock.AnyArg(),
-			uint(10),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 1),
-		)
+func TestSQLRepository_UpdateStatus_BlocksActivation(t *testing.T) {
+	repository, mock := newSubscriptionRepositoryTest(t)
 
 	err := repository.UpdateStatus(
 		context.Background(),
@@ -749,78 +613,48 @@ func TestSQLRepository_UpdateStatus_Success(
 		"active",
 	)
 
-	if err != nil {
-		t.Fatalf(
-			"unexpected error: %v",
-			err,
-		)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestSQLRepository_UpdateStatus_NotFound(
-	t *testing.T,
-) {
-	repository, mock :=
-		newSubscriptionRepositoryTest(t)
-
-	mock.ExpectExec(
-		`(?s)UPDATE user_subscriptions.*WHERE user_id = \$3`,
-	).
-		WithArgs(
-			"active",
-			sqlmock.AnyArg(),
-			uint(999),
-		).
-		WillReturnResult(
-			sqlmock.NewResult(0, 0),
-		)
+func TestSQLRepository_UpdateStatus_BlocksTrialReset(t *testing.T) {
+	repository, mock := newSubscriptionRepositoryTest(t)
 
 	err := repository.UpdateStatus(
 		context.Background(),
 		999,
-		"active",
+		"trial",
 	)
 
-	if !errors.Is(
-		err,
-		ErrSubscriptionNotFound,
-	) {
-		t.Fatalf(
-			"expected not found got %v",
-			err,
-		)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestSQLRepository_UpdateStatus_DatabaseError(
-	t *testing.T,
-) {
-	repository, mock :=
-		newSubscriptionRepositoryTest(t)
-
-	updateErr := errors.New("update failed")
-
-	mock.ExpectExec(
-		`(?s)UPDATE user_subscriptions.*WHERE user_id = \$3`,
-	).
-		WithArgs(
-			"active",
-			sqlmock.AnyArg(),
-			uint(10),
-		).
-		WillReturnError(updateErr)
+func TestSQLRepository_UpdateStatus_BlocksCancellation(t *testing.T) {
+	repository, mock := newSubscriptionRepositoryTest(t)
 
 	err := repository.UpdateStatus(
 		context.Background(),
 		10,
-		"active",
+		"cancelled",
 	)
 
-	if !errors.Is(err, updateErr) {
-		t.Fatalf(
-			"expected update error got %v",
-			err,
-		)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

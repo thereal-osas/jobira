@@ -58,6 +58,7 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 	INSERT INTO jobs (
 		client_id,
 		company_id,
+		property_id,
 		title,
 		description,
 		location,
@@ -69,15 +70,17 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		status,
 		created_at,
 		updated_at,
-		reposted_from_job_id
-		idempotency_key
+		reposted_from_job_id,
+		idempotency_key,
+		idempotency_request_hash
 	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 	RETURNING id
 	`)).
 		WithArgs(
 			job.ClientID,
 			job.CompanyID,
+			job.PropertyID,
 			job.Title,
 			job.Description,
 			job.Location,
@@ -91,6 +94,7 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			sqlmock.AnyArg(),
 			job.RepostedFromJobID,
 			job.IdempotencyKey,
+			job.IdempotencyRequestHash,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(12),
@@ -142,6 +146,7 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 		WithArgs(
 			job.ClientID,
 			job.CompanyID,
+			job.PropertyID,
 			job.Title,
 			job.Description,
 			job.Location,
@@ -155,6 +160,7 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 			sqlmock.AnyArg(),
 			job.RepostedFromJobID,
 			job.IdempotencyKey,
+			job.IdempotencyRequestHash,
 		).
 		WillReturnError(expected)
 
@@ -179,6 +185,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -194,6 +201,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		12,
 		5,
 		nil,
+		nil,
 		"Cleaner needed",
 		"Clean a flat",
 		"London",
@@ -207,7 +215,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		now,
 	)
 
-	mock.ExpectQuery("SELECT").
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnRows(rows)
 
@@ -237,7 +245,7 @@ func TestSQLRepository_GetByID_NotFound(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
-	mock.ExpectQuery("SELECT").
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(99)).
 		WillReturnError(sql.ErrNoRows)
 
@@ -258,7 +266,7 @@ func TestSQLRepository_GetByID_DatabaseError(t *testing.T) {
 
 	expected := errors.New("query failed")
 
-	mock.ExpectQuery("SELECT").
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnError(expected)
 
@@ -281,6 +289,7 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -296,6 +305,7 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 		"not-an-integer",
 		5,
 		nil,
+		nil,
 		"Cleaner needed",
 		"Clean a flat",
 		"London",
@@ -309,7 +319,7 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 		time.Now(),
 	)
 
-	mock.ExpectQuery("SELECT").
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnRows(rows)
 
@@ -334,6 +344,7 @@ func TestSQLRepository_List_Success(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -350,7 +361,8 @@ func TestSQLRepository_List_Success(t *testing.T) {
 			1,
 			5,
 			nil,
-			"First job",
+
+			nil, "First job",
 			"First description",
 			"London",
 			nil,
@@ -366,7 +378,8 @@ func TestSQLRepository_List_Success(t *testing.T) {
 			2,
 			6,
 			nil,
-			"Second job",
+
+			nil, "Second job",
 			"Second description",
 			"Essex",
 			nil,
@@ -414,6 +427,7 @@ func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -429,7 +443,8 @@ func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
 		1,
 		5,
 		nil,
-		"Open job",
+
+		nil, "Open job",
 		"Available job",
 		"London",
 		nil,
@@ -495,6 +510,7 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -510,7 +526,8 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 		"invalid-id",
 		5,
 		nil,
-		"Cleaner needed",
+
+		nil, "Cleaner needed",
 		"Clean flat",
 		"London",
 		nil,
@@ -601,6 +618,7 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -616,7 +634,8 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 		1,
 		5,
 		nil,
-		"Cleaner needed",
+
+		10, "Cleaner needed",
 		"Clean flat",
 		"London",
 		nil,
@@ -642,6 +661,9 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 		t.Fatalf("expected 1 job, got %d", len(jobs))
 	}
 
+	if jobs[0].PropertyID == nil || *jobs[0].PropertyID != 10 {
+		t.Fatalf("expected property ID 10, got %v", jobs[0].PropertyID)
+	}
 	if jobs[0].ClientID != 5 {
 		t.Fatalf("expected client ID 5, got %d", jobs[0].ClientID)
 	}
@@ -676,6 +698,7 @@ func TestSQLRepository_ListByClientID_ScanError(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -691,7 +714,8 @@ func TestSQLRepository_ListByClientID_ScanError(t *testing.T) {
 		"invalid-id",
 		5,
 		nil,
-		"Cleaner needed",
+
+		nil, "Cleaner needed",
 		"Clean flat",
 		"London",
 		nil,
@@ -729,6 +753,7 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -745,7 +770,8 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 			1,
 			5,
 			nil,
-			"Cleaner needed",
+
+			nil, "Cleaner needed",
 			"Clean flat",
 			"London",
 			nil,
@@ -802,6 +828,8 @@ func TestSQLRepository_Update_Success(t *testing.T) {
 			job.Status,
 			sqlmock.AnyArg(),
 			job.ID,
+			false,
+			nil,
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -845,6 +873,8 @@ func TestSQLRepository_Update_ExecError(t *testing.T) {
 			job.Status,
 			sqlmock.AnyArg(),
 			job.ID,
+			false,
+			nil,
 		).
 		WillReturnError(expected)
 
@@ -984,6 +1014,7 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -999,7 +1030,8 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 		1,
 		5,
 		nil,
-		"Cleaner needed",
+
+		10, "Cleaner needed",
 		"Clean flat",
 		"London",
 		nil,
@@ -1035,6 +1067,9 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 		t.Fatalf("expected 1 job, got %d", len(jobs))
 	}
 
+	if jobs[0].PropertyID == nil || *jobs[0].PropertyID != 10 {
+		t.Fatalf("expected property ID 10, got %v", jobs[0].PropertyID)
+	}
 	if jobs[0].Budget != 100 {
 		t.Fatalf("expected budget 100, got %d", jobs[0].Budget)
 	}
@@ -1050,6 +1085,7 @@ func TestSQLRepository_Search_OnlyOpenJobs(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -1065,7 +1101,8 @@ func TestSQLRepository_Search_OnlyOpenJobs(t *testing.T) {
 		1,
 		5,
 		nil,
-		"Cleaner needed",
+
+		nil, "Cleaner needed",
 		"Clean flat",
 		"London",
 		nil,
@@ -1119,6 +1156,7 @@ func TestSQLRepository_Search_NoFilters(t *testing.T) {
 			"id",
 			"client_id",
 			"company_id",
+			"property_id",
 			"title",
 			"description",
 			"location",
@@ -1170,6 +1208,7 @@ func TestSQLRepository_Search_ScanError(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -1185,7 +1224,8 @@ func TestSQLRepository_Search_ScanError(t *testing.T) {
 		"invalid-id",
 		5,
 		nil,
-		"Cleaner needed",
+
+		nil, "Cleaner needed",
 		"Clean flat",
 		"London",
 		nil,
@@ -1222,6 +1262,7 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -1238,7 +1279,8 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 			1,
 			5,
 			nil,
-			"Cleaner needed",
+
+			nil, "Cleaner needed",
 			"Clean flat",
 			"London",
 			nil,
@@ -1300,6 +1342,7 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		"id",
 		"client_id",
 		"company_id",
+		"property_id",
 		"title",
 		"description",
 		"location",
@@ -1315,7 +1358,8 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		12,
 		5,
 		nil,
-		"Cleaner needed",
+
+		10, "Cleaner needed",
 		"Clean a flat",
 		"London",
 		nil,
@@ -1350,6 +1394,9 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
+	if len(jobs) != 1 || jobs[0].PropertyID == nil || *jobs[0].PropertyID != 10 {
+		t.Fatalf("expected one job with property ID 10, got %+v", jobs)
+	}
 	if total != 1 {
 		t.Fatalf("expected total 1, got %d", total)
 	}
@@ -1400,6 +1447,7 @@ func TestSQLRepository_ListForAdmin_JobTypeWithoutStatus(t *testing.T) {
 				"id",
 				"client_id",
 				"company_id",
+				"property_id",
 				"title",
 				"description",
 				"location",
@@ -1461,6 +1509,8 @@ func TestSQLRepository_ListForAdmin_NoFilters(t *testing.T) {
 			sqlmock.NewRows([]string{
 				"id",
 				"client_id",
+				"company_id",
+				"property_id",
 				"title",
 				"description",
 				"location",
@@ -1601,6 +1651,7 @@ func TestSQLRepository_Create_RepostedJob(t *testing.T) {
 		WithArgs(
 			job.ClientID,
 			job.CompanyID,
+			job.PropertyID,
 			job.Title,
 			job.Description,
 			job.Location,
@@ -1614,6 +1665,7 @@ func TestSQLRepository_Create_RepostedJob(t *testing.T) {
 			sqlmock.AnyArg(),
 			originalJobID,
 			job.IdempotencyKey,
+			job.IdempotencyRequestHash,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(99),

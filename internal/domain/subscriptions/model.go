@@ -58,6 +58,7 @@ type UserSubscription struct {
 	TrialEndsAt        *time.Time `json:"trial_ends_at"`
 	CurrentPeriodStart *time.Time `json:"current_period_start"`
 	CurrentPeriodEnd   *time.Time `json:"current_period_end"`
+	CancelAt           *time.Time `json:"cancel_at"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 }

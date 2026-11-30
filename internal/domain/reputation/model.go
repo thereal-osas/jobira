@@ -11,11 +11,14 @@ type CleanerReputation struct {
 	WouldHireAgainCount      int     `json:"would_hire_again_count"`
 	RecommendationPercentage int     `json:"recommendation_percentage"`
 	ReputationScore          int     `json:"reputation_score"`
+	CredentialScore          int     `json:"credential_score"`
+	CredentialScoreMax       int     `json:"credential_score_max"`
 	IsVerified               bool    `json:"is_verified"`
 
 	// Reliability Metrics.
 	TotalBookings        int `json:"total_bookings"`
 	CleanerCancellations int `json:"cleaner_cancellations"`
+	ConfirmedNoShows     int `json:"confirmed_no_shows"`
 	CompletionRate       int `json:"completion_rate"`
 	CancellationRate     int `json:"cancellation_rate"`
 	ReliabilityScore     int `json:"reliability_score"`
@@ -59,9 +62,10 @@ type Achievement struct {
 }
 
 type LeaderboardFilters struct {
-	Search   string
-	Location string
-	Verified *bool
+	Search      string
+	Location    string
+	Verified    *bool
+	AccountType string
 
 	SortBy    string
 	SortOrder string
@@ -98,11 +102,14 @@ type LeaderboardEntry struct {
 
 	TotalBookings        int `json:"total_bookings"`
 	CleanerCancellations int `json:"cleaner_cancellations"`
+	ConfirmedNoShows     int `json:"confirmed_no_shows"`
 
-	CompletionRate   int `json:"completion_rate"`
-	CancellationRate int `json:"cancellation_rate"`
-	ReliabilityScore int `json:"reliability_score"`
-	ReputationScore  int `json:"reputation_score"`
+	CompletionRate     int `json:"completion_rate"`
+	CancellationRate   int `json:"cancellation_rate"`
+	ReliabilityScore   int `json:"reliability_score"`
+	ReputationScore    int `json:"reputation_score"`
+	CredentialScore    int `json:"credential_score"`
+	CredentialScoreMax int `json:"credential_score_max"`
 
 	EligibleResponseMessages int `json:"eligible_response_messages"`
 	RespondedMessages        int `json:"responded_messages"`

@@ -330,18 +330,12 @@ func TestCanApply_MonetisationDisabled(t *testing.T) {
 		},
 	}
 
-	service := NewService(repo)
-
-	err := service.CanApply(
-		context.Background(),
-		5,
+	err := NewService(repo).CanApply(
+		context.Background(), 5,
 	)
 
-	if err != nil {
-		t.Fatalf(
-			"expected unrestricted access got %v",
-			err,
-		)
+	if !errors.Is(err, ErrApplicationLimitReached) {
+		t.Fatalf("expected exhausted allowance, got %v", err)
 	}
 }
 

@@ -655,24 +655,43 @@ func TestService_BookingAgain_AvailableSuccess_Edge(
 			}, nil
 		},
 
-		createRepeatBookingsFn: func(
+		createBookAgainTransactionFn: func(
 			ctx context.Context,
-			booking *BookingSnapshot,
-			scheduledAt time.Time,
-			scheduledEndAt time.Time,
-		) (uint, error) {
+			input BookAgainTransaction,
+		) (*RepeatBookingRequest, error) {
+			if input.OriginalBookingID != 10 ||
+				input.ClientID != 5 ||
+				input.CleanerID != 8 ||
+				input.JobID != 7 ||
+				input.Status != "created" {
+				t.Fatalf("incorrect transaction input: %+v", input)
+			}
+
+			if !input.ScheduledEndAt.After(input.ScheduledAt) {
+				t.Fatal("invalid transaction scheduling range")
+			}
+
 			transactionCalled = true
 
-			return 40, nil
-		},
+			if input.BufferMinutes != 45 {
+				t.Fatalf("expected configured buffer 45, got %d", input.BufferMinutes)
+			}
 
-		createBookAgainRequestFn: func(
-			ctx context.Context,
-			request *RepeatBookingRequest,
-		) error {
-			request.ID = 50
+			newBookingID := uint(40)
+			scheduledEndAt := input.ScheduledEndAt
 
-			return nil
+			return &RepeatBookingRequest{
+				ID:                50,
+				OriginalBookingID: input.OriginalBookingID,
+				NewBookingID:      &newBookingID,
+				ClientID:          input.ClientID,
+				CleanerID:         input.CleanerID,
+				JobID:             input.JobID,
+				ScheduledAt:       input.ScheduledAt,
+				ScheduledEndAt:    &scheduledEndAt,
+				Status:            input.Status,
+				Message:           input.Message,
+			}, nil
 		},
 	}
 
@@ -687,6 +706,20 @@ func TestService_BookingAgain_AvailableSuccess_Edge(
 	}
 
 	availabilityChecker := &mockAvailabilityChecker{
+		getSettingsFn: func(
+			ctx context.Context,
+			cleanerID uint,
+		) (*availabilitydomain.AvailabilitySettings, error) {
+			if cleanerID != 8 {
+				t.Fatalf("unexpected cleaner ID: %d", cleanerID)
+			}
+
+			return &availabilitydomain.AvailabilitySettings{
+				CleanerID:     cleanerID,
+				Timezone:      "UTC",
+				BufferMinutes: 45,
+			}, nil
+		},
 		listByCleanerIDFn: func(
 			ctx context.Context,
 			cleanerID uint,
@@ -771,21 +804,51 @@ func TestService_BookingAgain_ConvertsUTCToCleanerTimezone(t *testing.T) {
 			}, nil
 		},
 
-		createRepeatBookingsFn: func(
+		createBookAgainTransactionFn: func(
 			ctx context.Context,
-			booking *BookingSnapshot,
-			scheduledAt time.Time,
-			scheduledEndAt time.Time,
-		) (uint, error) {
-			return 40, nil
-		},
+			input BookAgainTransaction,
+		) (*RepeatBookingRequest, error) {
+			if input.OriginalBookingID != 10 ||
+				input.ClientID != 5 ||
+				input.CleanerID != 8 ||
+				input.JobID != 7 ||
+				input.Status != "created" {
+				t.Fatalf("incorrect transaction input: %+v", input)
+			}
 
-		createBookAgainRequestFn: func(
-			ctx context.Context,
-			request *RepeatBookingRequest,
-		) error {
-			request.ID = 50
-			return nil
+			if !input.ScheduledEndAt.After(input.ScheduledAt) {
+				t.Fatal("invalid transaction scheduling range")
+			}
+
+			if input.BufferMinutes != 0 {
+				t.Fatalf("expected configured zero buffer, got %d", input.BufferMinutes)
+			}
+
+			if input.ScheduledAt.Format(time.RFC3339) !=
+				"2027-07-02T09:00:00Z" {
+				t.Fatal("original scheduled start was not preserved")
+			}
+
+			if input.ScheduledEndAt.Format(time.RFC3339) !=
+				"2027-07-02T11:00:00Z" {
+				t.Fatal("original scheduled end was not preserved")
+			}
+
+			newBookingID := uint(40)
+			scheduledEndAt := input.ScheduledEndAt
+
+			return &RepeatBookingRequest{
+				ID:                50,
+				OriginalBookingID: input.OriginalBookingID,
+				NewBookingID:      &newBookingID,
+				ClientID:          input.ClientID,
+				CleanerID:         input.CleanerID,
+				JobID:             input.JobID,
+				ScheduledAt:       input.ScheduledAt,
+				ScheduledEndAt:    &scheduledEndAt,
+				Status:            input.Status,
+				Message:           input.Message,
+			}, nil
 		},
 	}
 

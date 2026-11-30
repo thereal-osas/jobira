@@ -7,10 +7,16 @@ import (
 	"time"
 )
 
+type CompnayVerificationAuthorizer interface {
+	CanManageCompany(ctx context.Context, companyID uint, userID uint) (bool, error)
+}
+
 type Service struct {
-	repo               Repository
-	xpMilestoneAwarder verificationXPMilestoneAwarder
-	xpUserLookup       VerificationXPUserLookup
+	repo                 Repository
+	xpMilestoneAwarder   verificationXPMilestoneAwarder
+	xpUserLookup         VerificationXPUserLookup
+	companyAuthorizer    CompnayVerificationAuthorizer
+	verifiedUploadLookup VerifiedUploadLookup
 }
 
 type enhancedReviewRepository interface {
@@ -19,6 +25,11 @@ type enhancedReviewRepository interface {
 
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
+}
+
+func (s *Service) SetCompanyVerificationAuthorizer(authorizer CompnayVerificationAuthorizer,
+) {
+	s.companyAuthorizer = authorizer
 }
 
 func (s *Service) Create(
@@ -49,6 +60,57 @@ func (s *Service) Create(
 	}
 
 	return request, nil
+}
+
+func (s *Service) CreateCompanyVerification(ctx context.Context, companyID uint, submittedBy uint, req CreateVerificationRequest,
+) (*VerificationRequest, error) {
+	req.VerificationType = strings.TrimSpace(req.VerificationType)
+	req.DocumentURL = strings.TrimSpace(req.DocumentURL)
+
+	if companyID == 0 || submittedBy == 0 ||
+		req.VerificationType == "" || req.DocumentURL == "" {
+		return nil, ErrInvalidInput
+	}
+
+	if s.companyAuthorizer == nil {
+		return nil, ErrForbidden
+	}
+
+	canManage, err := s.companyAuthorizer.CanManageCompany(
+		ctx,
+		companyID,
+		submittedBy,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if !canManage {
+		return nil, ErrForbidden
+	}
+
+	switch req.VerificationType {
+	case VerificationTypeInsurance,
+		VerificationTypeBusinessRegistration:
+		// These credentials can being to a company.
+	default:
+		return nil, ErrInvalidVerificationType
+	}
+
+	request := &VerificationRequest{
+		CompanyID:        &companyID,
+		SubmittedBy:      &submittedBy,
+		VerificationType: req.VerificationType,
+		DocumentURL:      req.DocumentURL,
+		Status:           StatusPending,
+	}
+
+	if err := s.repo.Create(ctx, request); err != nil {
+		return nil, err
+	}
+
+	return request, nil
+
 }
 
 func (s *Service) GetByID(
@@ -82,6 +144,31 @@ func (s *Service) ListMine(
 	}
 
 	return s.repo.ListByUserID(ctx, userID)
+}
+
+func (s *Service) ListByCompanyID(ctx context.Context, companyID uint, userID uint) ([]VerificationRequest, error) {
+	if companyID == 0 || userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	if s.companyAuthorizer == nil {
+		return nil, ErrForbidden
+	}
+
+	canManage, err := s.companyAuthorizer.CanManageCompany(
+		ctx,
+		companyID,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if !canManage {
+		return nil, ErrForbidden
+	}
+
+	return s.repo.ListByCompanyID(ctx, companyID)
 }
 
 func (s *Service) ListAll(
@@ -145,7 +232,10 @@ func (s *Service) Review(
 		return nil, err
 	}
 
-	if req.Status == StatusApproved {
+	if req.Status == StatusApproved &&
+		reviewedRequest != nil &&
+		reviewedRequest.CompanyID == nil &&
+		reviewedRequest.UserID != 0 {
 		s.awardVerificationMilestone(ctx, reviewedRequest)
 	}
 
@@ -190,7 +280,8 @@ func isAllowedVerficationType(verificationType string) bool {
 	case VerificationTypeID,
 		VerificationTypeDBS,
 		VerificationTypeInsurance,
-		VerificationTypeRightToWork:
+		VerificationTypeRightToWork,
+		VerificationTypeUTR:
 		return true
 	default:
 		return false

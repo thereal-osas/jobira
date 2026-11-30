@@ -34,6 +34,7 @@ func expectTransactionJobInsert(
 		WithArgs(
 			uint(5),
 			nil,
+			nil,
 			"Office cleaner",
 			"Weekly office cleaning",
 			"London",
@@ -62,16 +63,16 @@ func TestCreateWithPostingUsageCommit(t *testing.T) {
 	mock.ExpectBegin()
 	expectTransactionJobInsert(mock, 101)
 
-	mock.ExpectExec(`INSERT INTO user_daily_access`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	mock.ExpectExec(`UPDATE user_daily_access`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
 	mock.ExpectExec(`INSERT INTO user_usage`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectExec(`UPDATE user_usage`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectExec(`INSERT INTO user_daily_access`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectExec(`UPDATE user_daily_access`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectCommit()
@@ -129,13 +130,20 @@ func TestCreateWithPostingUsageCounterFailureRollsBack(t *testing.T) {
 	job := transactionTestJob()
 
 	mock.ExpectBegin()
+	expected := errors.New("daily counter failed")
 	expectTransactionJobInsert(mock, 102)
+
+	mock.ExpectExec(`INSERT INTO user_usage`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectExec(`UPDATE user_usage`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectExec(`INSERT INTO user_daily_access`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectExec(`UPDATE user_daily_access`).
-		WillReturnError(errors.New("daily counter failed"))
+		WillReturnError(expected)
 
 	mock.ExpectRollback()
 
@@ -146,8 +154,8 @@ func TestCreateWithPostingUsageCounterFailureRollsBack(t *testing.T) {
 		true,
 	)
 
-	if err == nil {
-		t.Fatal("expected counter failure")
+	if !errors.Is(err, expected) {
+		t.Fatalf("expected daily counter failure, got %v", err)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {

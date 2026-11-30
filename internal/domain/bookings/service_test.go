@@ -10,7 +10,9 @@ import (
 )
 
 type mockRepository struct {
+	hasScheduleConflictFn      func(context.Context, uint, time.Time, time.Time, uint) (bool, error)
 	createFn                   func(context.Context, *Booking) error
+	createScheduledFn          func(context.Context, *Booking, int) error
 	getByIDFn                  func(context.Context, uint) (*Booking, error)
 	listByUserIDFn             func(context.Context, uint) ([]Booking, error)
 	updateStatusFn             func(context.Context, uint, string) error
@@ -38,6 +40,17 @@ func (m *mockRepository) Create(ctx context.Context, booking *Booking) error {
 	return nil
 }
 
+func (m *mockRepository) CreateScheduled(
+	ctx context.Context,
+	booking *Booking,
+	bufferMinutes int,
+) error {
+	if m.createScheduledFn != nil {
+		return m.createScheduledFn(ctx, booking, bufferMinutes)
+	}
+
+	return m.Create(ctx, booking)
+}
 func (m *mockRepository) GetByID(ctx context.Context, id uint) (*Booking, error) {
 	if m.getByIDFn != nil {
 		return m.getByIDFn(ctx, id)
@@ -125,8 +138,23 @@ func (m *mockRepository) CloseWithTransaction(ctx context.Context, tx CloseBooki
 	return nil
 }
 
-func (m *mockRepository) HasScheduleConflict(ctx context.Context, cleanerID uint, startAt time.Time, endAt time.Time, excludeBookingID uint,
+func (m *mockRepository) HasScheduleConflict(
+	ctx context.Context,
+	cleanerID uint,
+	startAt time.Time,
+	endAt time.Time,
+	excludeBookingID uint,
 ) (bool, error) {
+	if m.hasScheduleConflictFn != nil {
+		return m.hasScheduleConflictFn(
+			ctx,
+			cleanerID,
+			startAt,
+			endAt,
+			excludeBookingID,
+		)
+	}
+
 	return false, nil
 }
 
@@ -1035,6 +1063,7 @@ func TestService_Complete_Success(t *testing.T) {
 	getCalls := 0
 	completeCalled := false
 	jobCompletedCalled := false
+	refreshCalls := 0
 
 	repo := &mockRepository{
 		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
@@ -1083,6 +1112,24 @@ func TestService_Complete_Success(t *testing.T) {
 	}
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+
+		if !completeCalled || !jobCompletedCalled {
+			t.Fatal("reputation refreshed before booking and job completion")
+		}
+
+		if cleanerID != 8 {
+			t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+		}
+
+		if refreshCalls != 1 {
+			t.Fatalf("expected 1 reputation refresh, got %d", refreshCalls)
+		}
+
+		return nil
+	})
 
 	booking, err := service.Complete(context.Background(), 1, 8, "cleaner")
 	if err != nil {
@@ -1257,6 +1304,13 @@ func TestService_Complete_MarkJobCompletedError(t *testing.T) {
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
 
+	refreshCalls := 0
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+		return nil
+	})
+
 	booking, err := service.Complete(context.Background(), 1, 8, "cleaner")
 
 	if booking != nil {
@@ -1265,6 +1319,70 @@ func TestService_Complete_MarkJobCompletedError(t *testing.T) {
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if refreshCalls != 0 {
+		t.Fatalf("expected no reputation refresh after repository failure, got %d", refreshCalls)
+	}
+}
+
+func TestService_Complete_ReputationRefreshError(t *testing.T) {
+	getCalls := 0
+	refreshCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			getCalls++
+
+			status := "in_progress"
+			if getCalls > 1 {
+				status = "completed"
+			}
+
+			return &Booking{
+				ID:        1,
+				JobID:     7,
+				ClientID:  5,
+				CleanerID: 8,
+				Status:    status,
+			}, nil
+		},
+		completeFn: func(ctx context.Context, bookingID uint, status string) error {
+			return nil
+		},
+		markJobCompletedFn: func(ctx context.Context, jobID uint) error {
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+
+		if cleanerID != 8 {
+			t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+		}
+
+		return errors.New("reputation database unavailable")
+	})
+
+	booking, err := service.Complete(context.Background(), 1, 8, "cleaner")
+
+	if err != nil {
+		t.Fatalf("completion should succeed despite refresh failure: %v", err)
+	}
+
+	if booking == nil || booking.Status != "completed" {
+		t.Fatalf("expected completed booking, got %+v", booking)
+	}
+
+	if refreshCalls != 1 {
+		t.Fatalf("expected 1 reputation refresh attempt, got %d", refreshCalls)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected 2 booking lookups, got %d", getCalls)
 	}
 }
 
@@ -1332,6 +1450,8 @@ func TestService_Cancel_InvalidReason(t *testing.T) {
 func TestService_Cancel_Success(t *testing.T) {
 	getCalls := 0
 	cancelCalled := false
+	refreshCalls := 0
+	cancelSaved := false
 
 	repo := &mockRepository{
 		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
@@ -1361,6 +1481,7 @@ func TestService_Cancel_Success(t *testing.T) {
 			reason string,
 		) error {
 			cancelCalled = true
+			cancelSaved = true
 
 			if bookingID != 1 {
 				t.Fatalf("expected booking id 1, got %d", bookingID)
@@ -1378,6 +1499,24 @@ func TestService_Cancel_Success(t *testing.T) {
 		},
 	}
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+
+		if !cancelSaved {
+			t.Fatal("reputation refreshed before cancellation was saved")
+		}
+
+		if cleanerID != 8 {
+			t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+		}
+
+		if refreshCalls != 1 {
+			t.Fatalf("expected 1 reputation refresh, got %d", refreshCalls)
+		}
+
+		return nil
+	})
 
 	booking, err := service.Cancel(
 		context.Background(),
@@ -1608,6 +1747,7 @@ func TestService_Cancel_CleanerSuccess(t *testing.T) {
 
 func TestService_Cancel_AdminSuccess(t *testing.T) {
 	getCalls := 0
+	refreshCalls := 0
 
 	repo := &mockRepository{
 		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
@@ -1655,6 +1795,11 @@ func TestService_Cancel_AdminSuccess(t *testing.T) {
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
 
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+		return nil
+	})
+
 	booking, err := service.Cancel(
 		context.Background(),
 		1,
@@ -1675,6 +1820,79 @@ func TestService_Cancel_AdminSuccess(t *testing.T) {
 
 	if booking.Status != "cancelled" {
 		t.Fatalf("expected cancelled, got %q", booking.Status)
+	}
+
+	if refreshCalls != 0 {
+		t.Fatalf("expected no reputation refresh, got %d", refreshCalls)
+	}
+}
+
+func TestService_Cancel_ReputationRefreshError(t *testing.T) {
+	getCalls := 0
+	refreshCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			getCalls++
+
+			status := "confirmed"
+			if getCalls > 1 {
+				status = "cancelled"
+			}
+
+			return &Booking{
+				ID:        1,
+				ClientID:  5,
+				CleanerID: 8,
+				Status:    status,
+			}, nil
+		},
+		cancelFn: func(
+			ctx context.Context,
+			bookingID uint,
+			cancelledBy uint,
+			reason string,
+		) error {
+			if cancelledBy != 8 {
+				t.Fatalf("expected cleaner 8, got %d", cancelledBy)
+			}
+
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+
+		if cleanerID != 8 {
+			t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+		}
+
+		return errors.New("reputation database unavailable")
+	})
+
+	booking, err := service.Cancel(
+		context.Background(),
+		1,
+		8,
+		"cleaner",
+		CancelBookingRequest{
+			Reason: "Unable to attend",
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("cancellation should succeed despite reputation refresh failure: %v", err)
+	}
+
+	if booking == nil || booking.Status != "cancelled" {
+		t.Fatalf("expected cancelled booking, got %+v", booking)
+	}
+
+	if refreshCalls != 1 {
+		t.Fatalf("expected 1 reputation refresh attempt, got %d", refreshCalls)
 	}
 }
 
@@ -1715,6 +1933,13 @@ func TestService_Cancel_RepositoryError(t *testing.T) {
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
 
+	refreshCalls := 0
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+		return nil
+	})
+
 	booking, err := service.Cancel(
 		context.Background(),
 		1,
@@ -1731,6 +1956,10 @@ func TestService_Cancel_RepositoryError(t *testing.T) {
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if refreshCalls != 0 {
+		t.Fatalf("expected no reputation refresh, got %d", refreshCalls)
 	}
 }
 
@@ -2019,6 +2248,7 @@ func TestService_Close_InvalidStatus(t *testing.T) {
 func TestService_Close_Success(t *testing.T) {
 	getCalls := 0
 	transactionCalled := false
+	refreshCalls := 0
 
 	repo := &mockRepository{
 		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
@@ -2125,6 +2355,27 @@ func TestService_Close_Success(t *testing.T) {
 	}
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+
+	service.SetReputationRefresher(
+		func(ctx context.Context, cleanerID uint) error {
+			refreshCalls++
+
+			if !transactionCalled {
+				t.Fatal("reputation refreshed before transaction completed")
+			}
+
+			if cleanerID != 8 {
+				t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+			}
+
+			if refreshCalls != 1 {
+				t.Fatalf("expected reputation refresh once, got %d", refreshCalls)
+			}
+
+			return nil
+
+		},
+	)
 
 	booking, err := service.Close(
 		context.Background(),
@@ -2249,6 +2500,15 @@ func TestService_Close_TransactionError(t *testing.T) {
 
 	service := NewService(repo, nil, nil, nil, nil, nil, nil)
 
+	refreshCalls := 0
+
+	service.SetReputationRefresher(
+		func(ctx context.Context, cleanerID uint) error {
+			refreshCalls++
+			return nil
+		},
+	)
+
 	booking, err := service.Close(
 		context.Background(),
 		1,
@@ -2266,6 +2526,84 @@ func TestService_Close_TransactionError(t *testing.T) {
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected %v, got %v", expectedErr, err)
+	}
+
+	if refreshCalls != 0 {
+		t.Fatalf(
+			"expected no reputation refresh after failed transaction, got %d",
+			refreshCalls,
+		)
+	}
+}
+
+func TestService_Close_ReputationRefreshError(t *testing.T) {
+	refreshCalls := 0
+	getCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			getCalls++
+
+			status := "completed"
+			if getCalls > 1 {
+				status = "closed"
+			}
+
+			return &Booking{
+				ID:        1,
+				JobID:     7,
+				ClientID:  5,
+				CleanerID: 8,
+				Status:    status,
+			}, nil
+		},
+		closeWithTransactionFn: func(
+			ctx context.Context,
+			transaction CloseBookingTransaction,
+		) error {
+			return nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+
+	service.SetReputationRefresher(
+		func(ctx context.Context, cleanerID uint) error {
+			refreshCalls++
+
+			if cleanerID != 8 {
+				t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+			}
+
+			return errors.New("reputation database unavailable")
+		},
+	)
+
+	booking, err := service.Close(
+		context.Background(),
+		1,
+		5,
+		"client",
+		CloseBookingRequest{
+			ClientRating:   5,
+			ClosureComment: "Everything went well",
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("booking closure should succeed despite refresh failure: %v", err)
+	}
+
+	if booking == nil || booking.Status != "closed" {
+		t.Fatalf("expected closed booking, got %+v", booking)
+	}
+
+	if refreshCalls != 1 {
+		t.Fatalf("expected one refresh attempt, got %d", refreshCalls)
+	}
+
+	if getCalls != 2 {
+		t.Fatalf("expected two booking lookups, got %d", getCalls)
 	}
 }
 
@@ -3034,6 +3372,21 @@ func TestService_ReviewNoShow_ConfirmedSuccess(t *testing.T) {
 		nil,
 	)
 
+	refreshCalls := 0
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+
+		if !reviewCalled {
+			t.Fatal("reputation refreshed before confirmation was saved")
+		}
+
+		if cleanerID != 8 {
+			t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+		}
+
+		return nil
+	})
 	booking, err := service.ReviewNoShow(
 		context.Background(),
 		10,
@@ -3070,6 +3423,9 @@ func TestService_ReviewNoShow_ConfirmedSuccess(t *testing.T) {
 		t.Fatal("expected ReviewNoShow repository call")
 	}
 
+	if refreshCalls != 1 {
+		t.Fatalf("expected 1 reputation refresh, got %d", refreshCalls)
+	}
 	if countCalls != 2 {
 		t.Fatalf(
 			"expected confirmed no-show count twice, got %d",
@@ -3147,6 +3503,12 @@ func TestService_ReviewNoShow_RejectedSuccess(t *testing.T) {
 		nil,
 	)
 
+	refreshCalls := 0
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+		return nil
+	})
 	booking, err := service.ReviewNoShow(
 		context.Background(),
 		10,
@@ -3176,6 +3538,9 @@ func TestService_ReviewNoShow_RejectedSuccess(t *testing.T) {
 		t.Fatal("expected ReviewNoShow repository call")
 	}
 
+	if refreshCalls != 0 {
+		t.Fatalf("rejected no-show must not refresh reputation, got %d calls", refreshCalls)
+	}
 	if countCalls != 0 {
 		t.Fatalf(
 			"expected no reliability count for rejected report, got %d",
@@ -3188,6 +3553,104 @@ func TestService_ReviewNoShow_RejectedSuccess(t *testing.T) {
 	}
 }
 
+func TestService_ReviewNoShow_ReputationRefreshFailure(t *testing.T) {
+	reviewSaved := false
+	refreshCalls := 0
+
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			if !reviewSaved {
+				return &Booking{
+					ID:           10,
+					ClientID:     5,
+					CleanerID:    8,
+					Status:       "confirmed",
+					NoShowStatus: "disputed",
+				}, nil
+			}
+
+			return &Booking{
+				ID:           10,
+				ClientID:     5,
+				CleanerID:    8,
+				Status:       "cancelled",
+				NoShowStatus: "confirmed",
+			}, nil
+		},
+		reviewNoShowFn: func(
+			ctx context.Context,
+			bookingID uint,
+			reviewedBy uint,
+			decision string,
+			note string,
+		) error {
+			if decision != "confirmed" {
+				t.Fatalf("expected confirmed decision, got %q", decision)
+			}
+
+			reviewSaved = true
+			return nil
+		},
+		countConfirmedNoShowsFn: func(
+			ctx context.Context,
+			cleanerID uint,
+			since time.Time,
+		) (int, error) {
+			return 1, nil
+		},
+	}
+
+	service := NewService(repo, nil, nil, nil, nil, nil, nil)
+
+	service.SetReputationRefresher(func(ctx context.Context, cleanerID uint) error {
+		refreshCalls++
+
+		if !reviewSaved {
+			t.Fatal("reputation refreshed before no-show confirmation was saved")
+		}
+
+		if cleanerID != 8 {
+			t.Fatalf("expected cleaner ID 8, got %d", cleanerID)
+		}
+
+		return errors.New("reputation database unavailable")
+	})
+
+	booking, err := service.ReviewNoShow(
+		context.Background(),
+		10,
+		99,
+		"admin",
+		ReviewNoShowRequest{
+			Decision: "confirmed",
+			Note:     "Evidence verified",
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("confirmation must succeed despite reputation refresh failure: %v", err)
+	}
+
+	if booking == nil {
+		t.Fatal("expected confirmed booking")
+	}
+
+	if booking.NoShowStatus != "confirmed" {
+		t.Fatalf("expected confirmed no-show, got %q", booking.NoShowStatus)
+	}
+
+	if booking.Status != "cancelled" {
+		t.Fatalf("expected cancelled booking, got %q", booking.Status)
+	}
+
+	if !reviewSaved {
+		t.Fatal("expected admin decision to be saved")
+	}
+
+	if refreshCalls != 1 {
+		t.Fatalf("expected one reputation refresh attempt, got %d", refreshCalls)
+	}
+}
 func TestService_ReviewNoShow_NonAdminForbidden(t *testing.T) {
 	reviewCalled := false
 
@@ -4306,4 +4769,38 @@ func TestService_ProcessBookingReminders_DuplicateNotificationsStillMarkSent(t *
 			"expected booking reminder to be marked sent after duplicate-safe notifications",
 		)
 	}
+}
+
+func (m *mockBookingCompanyAttribution) GetJobAttribution(
+	ctx context.Context,
+	jobID uint,
+	clientID uint,
+	authorizer BookingPropertyAuthorizer,
+) (*BookingJobAttribution, error) {
+	companyID, err := m.GetHiringCompanyID(
+		ctx,
+		jobID,
+		clientID,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &BookingJobAttribution{
+		HiringCompanyID: companyID,
+	}, nil
+}
+
+func (m *mockRepository) CompleteWithJobTransaction(
+	ctx context.Context,
+	bookingID uint,
+	jobID uint,
+	cleanerID uint,
+) error {
+	if err := m.Complete(ctx, bookingID, "completed"); err != nil {
+		return err
+	}
+
+	return m.MarkJobCompleted(ctx, jobID)
 }

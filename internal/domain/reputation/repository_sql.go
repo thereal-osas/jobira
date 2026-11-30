@@ -76,6 +76,10 @@ func (r *SQLRepository) Refresh(
 					AND b.cancelled_by = b.cleaner_id
 				)::int AS cleaner_cancellations,
 
+                                COUNT(*) FILTER (
+                                        WHERE b.no_show_status = 'confirmed'
+                                )::int AS confirmed_no_shows,
+
 				COUNT(*) FILTER (
 					WHERE b.status = 'closed'
 					AND b.client_would_hire_again = true
@@ -213,7 +217,10 @@ func (r *SQLRepository) Refresh(
 			cleaner_cancellations =
 				booking_stats.cleaner_cancellations,
 
-			eligible_response_messages =
+			confirmed_no_shows =
+                            booking_stats.confirmed_no_shows,
+
+                    eligible_response_messages =
 				response_stats.eligible_response_messages,
 
 			responded_messages =
@@ -260,6 +267,7 @@ func (r *SQLRepository) GetByCleanerID(
 
 			cr.total_bookings,
 			cr.cleaner_cancellations,
+                        cr.confirmed_no_shows,
 
 			cr.eligible_response_messages,
 			cr.responded_messages,
@@ -294,6 +302,7 @@ func (r *SQLRepository) GetByCleanerID(
 
 		&reputation.TotalBookings,
 		&reputation.CleanerCancellations,
+		&reputation.ConfirmedNoShows,
 
 		&reputation.EligibleResponseMessages,
 		&reputation.RespondedMessages,
@@ -364,7 +373,8 @@ func (r *SQLRepository) ListLeaderboard(
 			cr.total_bookings,
 			cr.cleaner_cancellations,
 
-			cr.eligible_response_messages,
+			cr.confirmed_no_shows,
+                        cr.eligible_response_messages,
 			cr.responded_messages,
 			cr.average_response_minutes,
 
@@ -410,11 +420,29 @@ func (r *SQLRepository) ListLeaderboard(
 		)
 
 		AND (
-			$3::boolean IS NULL
-			OR COALESCE(cp.is_verified, FALSE) = $3
-		)
+        $3::boolean IS NULL
+        OR COALESCE(cp.is_verified, FALSE) = $3
+)
 
-		ORDER BY cr.cleaner_id ASC
+AND (
+        $4 = ''
+        OR (
+                $4 = 'solo'
+                AND EXISTS (
+                        SELECT 1
+                        FROM user_subscriptions us
+                        INNER JOIN subscription_plans sp
+                                ON sp.id = us.plan_id
+                        WHERE us.user_id = cr.cleaner_id
+                          AND us.status = 'active'
+                          AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
+                          AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+                          AND sp.plan_type = 'solo'
+                )
+        )
+)
+
+ORDER BY cr.cleaner_id ASC
 	`
 
 	rows, err := r.db.QueryContext(
@@ -423,6 +451,7 @@ func (r *SQLRepository) ListLeaderboard(
 		filters.Search,
 		filters.Location,
 		filters.Verified,
+		filters.AccountType,
 	)
 	if err != nil {
 		return nil, err
@@ -464,6 +493,7 @@ func (r *SQLRepository) ListLeaderboard(
 			&entry.TotalBookings,
 			&entry.CleanerCancellations,
 
+			&entry.ConfirmedNoShows,
 			&entry.EligibleResponseMessages,
 			&entry.RespondedMessages,
 			&entry.AverageResponseMinutes,

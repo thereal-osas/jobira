@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/lib/pq"
 )
 
 type idempotencyTestRepository struct {
@@ -178,5 +180,80 @@ func TestServiceCreateSameKeyDifferentClients(t *testing.T) {
 
 	if repo.creates != 2 {
 		t.Fatalf("expected two creations, got %d", repo.creates)
+	}
+}
+
+
+
+type transactionalIdempotencyTestRepository struct {
+	*idempotencyTestRepository
+	existingJob *Job
+}
+
+func (r *transactionalIdempotencyTestRepository) CreateWithPostingUsage(
+	ctx context.Context,
+	job *Job,
+	countDaily bool,
+	countUsage bool,
+) error {
+	return &pq.Error{
+		Code:       "23505",
+		Constraint: "idx_jobs_client_idempotency",
+	}
+}
+
+func (r *transactionalIdempotencyTestRepository) GetByIdempotencyKey(
+	ctx context.Context,
+	clientID uint,
+	key string,
+) (*Job, error) {
+	if r.existingJob == nil {
+		return nil, ErrJobNotFound
+	}
+
+	return r.existingJob, nil
+}
+
+func TestServiceCreateTransactionalIdempotencyConflict(t *testing.T) {
+	key := "transaction-conflict-001"
+
+	originalRequest := testIdempotencyRequest(key)
+
+	originalHash, err := hashJobRequest(originalRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repo := &transactionalIdempotencyTestRepository{
+		idempotencyTestRepository: newIdempotencyTestRepository(),
+		existingJob: &Job{
+			ID:                     101,
+			ClientID:               5,
+			IdempotencyKey:         &key,
+			IdempotencyRequestHash: &originalHash,
+		},
+	}
+
+	service := NewService(repo, nil, nil)
+
+	// Reuse the same key with a different request.
+	conflictingRequest := testIdempotencyRequest(key)
+	conflictingRequest.Budget = 250
+
+	job, err := service.Create(
+		context.Background(),
+		5,
+		conflictingRequest,
+	)
+
+	if !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf(
+			"expected ErrIdempotencyConflict, got %v",
+			err,
+		)
+	}
+
+	if job != nil {
+		t.Fatalf("expected no job on conflict, got %+v", job)
 	}
 }

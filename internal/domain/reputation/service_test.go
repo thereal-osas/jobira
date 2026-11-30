@@ -950,15 +950,15 @@ func findAchievementForTest(
 	return nil
 }
 
-func TestService_ListLeaderboard_DefaultReliabilityRanking(t *testing.T) {
+func TestService_ListLeaderboard_DefaultReputationRanking(t *testing.T) {
 	repository := &mockRepository{
 		listLeaderboardFn: func(
 			ctx context.Context,
 			filters LeaderboardFilters,
 		) ([]LeaderboardEntry, error) {
-			if filters.SortBy != "reliability" {
+			if filters.SortBy != "reputation" {
 				t.Fatalf(
-					"expected default sort reliability, got %q",
+					"expected default sort reputation, got %q",
 					filters.SortBy,
 				)
 			}
@@ -1266,9 +1266,9 @@ func TestService_ListLeaderboard_NormalisesFilters(t *testing.T) {
 			ctx context.Context,
 			filters LeaderboardFilters,
 		) ([]LeaderboardEntry, error) {
-			if filters.SortBy != "reliability" {
+			if filters.SortBy != "reputation" {
 				t.Fatalf(
-					"expected invalid sort to default to reliability, got %q",
+					"expected invalid sort to default to reputation, got %q",
 					filters.SortBy,
 				)
 			}
@@ -1364,6 +1364,108 @@ func TestService_ListLeaderboard_RepositoryError(t *testing.T) {
 		t.Fatalf(
 			"expected nil result, got %+v",
 			result,
+		)
+	}
+}
+
+func TestService_ListLeaderboard_ReputationOutranksReliability(t *testing.T) {
+	repository := &mockRepository{
+		listLeaderboardFn: func(
+			ctx context.Context,
+			filters LeaderboardFilters,
+		) ([]LeaderboardEntry, error) {
+			return []LeaderboardEntry{
+				{
+					CleanerID:                1,
+					AverageRating:            5.0,
+					TotalReviews:             20,
+					CompletedJobs:            20,
+					RepeatClients:            3,
+					RecommendationPercentage: 100,
+					TotalBookings:            20,
+					EligibleResponseMessages: 20,
+					RespondedMessages:        20,
+				},
+				{
+					CleanerID:                2,
+					AverageRating:            4.0,
+					TotalReviews:             3,
+					CompletedJobs:            1,
+					TotalBookings:            1,
+					EligibleResponseMessages: 1,
+					RespondedMessages:        1,
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repository)
+
+	result, err := service.ListLeaderboard(
+		context.Background(),
+		LeaderboardFilters{SortBy: "reputation"},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(result.Items) != 2 {
+		t.Fatalf("expected 2 cleaners, got %d", len(result.Items))
+	}
+
+	if result.Items[0].CleanerID != 1 {
+		t.Fatalf(
+			"expected cleaner 1 first, got cleaner %d",
+			result.Items[0].CleanerID,
+		)
+	}
+
+	if result.Items[0].ReputationScore <= result.Items[1].ReputationScore {
+		t.Fatal("expected first cleaner to have a higher reputation score")
+	}
+}
+
+func TestReliabilityScore_ConfirmedNoShowReducesScore(t *testing.T) {
+	base := &CleanerReputation{
+		AverageRating:            4.8,
+		TotalReviews:             12,
+		CompletedJobs:            10,
+		RepeatClients:            3,
+		RecommendationPercentage: 90,
+		CleanerCancellations:     0,
+		EligibleResponseMessages: 20,
+		RespondedMessages:        18,
+		TotalBookings:            10,
+	}
+
+	withNoShow := *base
+	withNoShow.ConfirmedNoShows = 1
+	withNoShow.TotalBookings = 11
+
+	enrichReputation(base)
+	enrichReputation(&withNoShow)
+
+	if withNoShow.CompletionRate >= base.CompletionRate {
+		t.Fatalf(
+			"confirmed no-show did not reduce completion rate: %d vs %d",
+			base.CompletionRate,
+			withNoShow.CompletionRate,
+		)
+	}
+
+	if withNoShow.ReliabilityScore >= base.ReliabilityScore {
+		t.Fatalf(
+			"confirmed no-show did not reduce reliability score: %d vs %d",
+			base.ReliabilityScore,
+			withNoShow.ReliabilityScore,
+		)
+	}
+
+	if withNoShow.CancellationRate != base.CancellationRate {
+		t.Fatalf(
+			"confirmed no-show changed cleaner cancellation rate: %d vs %d",
+			base.CancellationRate,
+			withNoShow.CancellationRate,
 		)
 	}
 }

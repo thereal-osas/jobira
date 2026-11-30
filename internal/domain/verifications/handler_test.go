@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rodrigueghenda/jobira/internal/platform/kycstorage"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
 )
 
@@ -80,54 +82,78 @@ func TestHandler_NewHandler(t *testing.T) {
 }
 
 func TestHandler_Create_Success(t *testing.T) {
-	repo := &MockRepository{}
+	repo := &mockSecureVerificationRepository{
+		MockRepository: &MockRepository{},
+	}
 
-	router := newVerificationTestRouter(
-		repo,
-		5,
-		"cleaner",
+	lookup := &mockVerifiedUploadLookup{
+		record: &kycstorage.UploadRecord{
+			ID:          55,
+			OwnerType:   "users",
+			OwnerID:     5,
+			RequestedBy: 5,
+			ObjectKey:   "kyc/users/5/document.pdf",
+			VersionID:   "version-1",
+			Status:      kycstorage.UploadStatusVerified,
+			ExpiresAt:   time.Now().Add(time.Hour),
+		},
+	}
+
+	service := NewService(repo)
+	service.SetVerifiedUploadLookup(lookup)
+
+	router := chi.NewRouter()
+	RegisterRoutes(
+		router,
+		NewHandler(service),
+		verificationsTestAuth(5, "cleaner"),
+		verificationsPassthroughAdmin,
 	)
 
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/verifications/",
 		bytes.NewBufferString(`{
-			"verification_type":"dbs_check",
-			"document_url":"https://test/dbs.pdf"
-		}`),
+            "verification_type":"dbs_check",
+            "upload_id":55
+        }`),
 	)
 
 	res := httptest.NewRecorder()
-
 	router.ServeHTTP(res, req)
 
 	if res.Code != http.StatusCreated {
-		t.Fatalf(
-			"expected 201 got %d: %s",
-			res.Code,
-			res.Body.String(),
-		)
+		t.Fatalf("expected 201 got %d: %s", res.Code, res.Body.String())
 	}
 
-	if repo.createdRequest == nil {
+	if !lookup.called || !repo.secureCalled {
+		t.Fatal("expected verified upload lookup and secure creation")
+	}
+
+	if lookup.uploadID != 55 ||
+		lookup.ownerType != "users" ||
+		lookup.ownerID != 5 ||
+		lookup.requestedBy != 5 {
+		t.Fatal("incorrect verified upload ownership")
+	}
+
+	created := repo.lastRequest
+	if created == nil {
 		t.Fatal("expected verification request created")
 	}
 
-	if repo.createdRequest.UserID != 5 {
-		t.Fatalf(
-			"expected user ID 5 got %d",
-			repo.createdRequest.UserID,
-		)
+	if created.UserID != 5 || created.Status != StatusPending {
+		t.Fatal("incorrect verification request")
 	}
 
-	if repo.createdRequest.Status != "pending" {
-		t.Fatalf(
-			"expected pending got %q",
-			repo.createdRequest.Status,
-		)
+	if created.DocumentURL != "" {
+		t.Fatal("private document URL must not be exposed")
+	}
+
+	if repo.MockRepository.createdRequest != nil {
+		t.Fatal("legacy Create must not be called")
 	}
 }
-
 func TestHandler_Create_Unauthorized(t *testing.T) {
 	handler := NewHandler(
 		NewService(
@@ -237,35 +263,64 @@ func TestHandler_Create_InvalidVerificationType(
 }
 
 func TestHandler_Create_ServiceError(t *testing.T) {
-	router := newVerificationTestRouter(
-		&MockRepository{
-			createErr: errors.New("database failed"),
+	repo := &mockSecureVerificationRepository{
+		MockRepository: &MockRepository{},
+		secureErr:      errors.New("database failed"),
+	}
+
+	lookup := &mockVerifiedUploadLookup{
+		record: &kycstorage.UploadRecord{
+			ID:          55,
+			OwnerType:   "users",
+			OwnerID:     1,
+			RequestedBy: 1,
+			ObjectKey:   "kyc/users/1/document.pdf",
+			VersionID:   "version-1",
+			Status:      kycstorage.UploadStatusVerified,
+			ExpiresAt:   time.Now().Add(time.Hour),
 		},
-		1,
-		"cleaner",
+	}
+
+	service := NewService(repo)
+	service.SetVerifiedUploadLookup(lookup)
+
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		NewHandler(service),
+		verificationsTestAuth(1, "cleaner"),
+		verificationsPassthroughAdmin,
 	)
 
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/verifications/",
 		bytes.NewBufferString(`{
-			"verification_type":"id_check",
-			"document_url":"https://test/doc"
-		}`),
+            "verification_type":"id_check",
+            "upload_id":55
+        }`),
 	)
 
 	res := httptest.NewRecorder()
-
 	router.ServeHTTP(res, req)
 
 	if res.Code != http.StatusInternalServerError {
 		t.Fatalf(
-			"expected 500 got %d",
+			"expected 500 got %d: %s",
 			res.Code,
+			res.Body.String(),
 		)
 	}
-}
 
+	if !lookup.called || !repo.secureCalled {
+		t.Fatal("expected secure upload lookup and repository call")
+	}
+
+	if repo.MockRepository.createdRequest != nil {
+		t.Fatal("legacy repository Create must not be called")
+	}
+}
 func TestHandler_GetByID_Success(t *testing.T) {
 	repo := &MockRepository{
 		request: &VerificationRequest{
@@ -967,7 +1022,6 @@ func TestParseIDParam_Valid(t *testing.T) {
 	}
 }
 
-
 func TestHandler_Review_RejectsExpiredEvidence(t *testing.T) {
 	repo := &MockRepository{}
 
@@ -1010,3 +1064,549 @@ func TestHandler_Review_RejectsExpiredEvidence(t *testing.T) {
 	}
 }
 
+func TestHandler_CreateCompanyVerification_Success(t *testing.T) {
+	repo := &mockSecureVerificationRepository{
+		MockRepository: &MockRepository{},
+	}
+
+	lookup := &mockVerifiedUploadLookup{
+		record: &kycstorage.UploadRecord{
+			ID:          77,
+			OwnerType:   "companies",
+			OwnerID:     12,
+			RequestedBy: 5,
+			ObjectKey:   "kyc/companies/12/document.pdf",
+			VersionID:   "version-2",
+			Status:      kycstorage.UploadStatusVerified,
+			ExpiresAt:   time.Now().Add(time.Hour),
+		},
+	}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: true,
+	}
+
+	service := NewService(repo)
+	service.SetVerifiedUploadLookup(lookup)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		NewHandler(service),
+		verificationsTestAuth(5, "company"),
+		verificationsPassthroughAdmin,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/companies/12/verifications/",
+		bytes.NewBufferString(`{
+            "verification_type":"insurance",
+            "upload_id":77
+        }`),
+	)
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusCreated {
+		t.Fatalf(
+			"expected 201, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if !authorizer.called {
+		t.Fatal("expected company permission check")
+	}
+
+	if authorizer.lastCompanyID != 12 ||
+		authorizer.lastUserID != 5 {
+		t.Fatal("incorrect company authorisation arguments")
+	}
+
+	if !lookup.called ||
+		lookup.uploadID != 77 ||
+		lookup.ownerType != "companies" ||
+		lookup.ownerID != 12 ||
+		lookup.requestedBy != 5 {
+		t.Fatal("incorrect verified upload ownership")
+	}
+
+	if !repo.secureCalled {
+		t.Fatal("secure repository transaction was not called")
+	}
+
+	created := repo.lastRequest
+	if created == nil {
+		t.Fatal("expected verification record to be created")
+	}
+
+	if created.CompanyID == nil || *created.CompanyID != 12 {
+		t.Fatal("expected company ID 12")
+	}
+
+	if created.SubmittedBy == nil || *created.SubmittedBy != 5 {
+		t.Fatal("expected authenticated user ID 5 as submitter")
+	}
+
+	if created.UserID != 0 {
+		t.Fatal("company verification must not have an individual owner")
+	}
+
+	if created.Status != StatusPending {
+		t.Fatalf("expected pending status, got %q", created.Status)
+	}
+
+	if created.DocumentURL != "" {
+		t.Fatal("private document URL must not be exposed")
+	}
+
+	if repo.MockRepository.createdRequest != nil {
+		t.Fatal("legacy repository Create must not be called")
+	}
+}
+func TestHandler_CreateCompanyVerification_Forbidden(t *testing.T) {
+	repo := &MockRepository{}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: false,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	handler := NewHandler(service)
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		handler,
+		verificationsTestAuth(99, "cleaner"),
+		verificationsPassthroughAdmin,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/companies/12/verifications/",
+		bytes.NewBufferString(`{
+			"verification_type": "insurance",
+			"upload_id": 77
+		}`),
+	)
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected 403, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if !authorizer.called {
+		t.Fatal("expected company permission check")
+	}
+
+	if authorizer.lastCompanyID != 12 ||
+		authorizer.lastUserID != 99 {
+		t.Fatal("incorrect company authorisation arguments")
+	}
+
+	if repo.createdRequest != nil {
+		t.Fatal("unauthorised user must not create verification records")
+	}
+}
+
+func TestHandler_CreateCompanyVerification_InvalidCompanyID(t *testing.T) {
+	repo := &MockRepository{}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: true,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	handler := NewHandler(service)
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		handler,
+		verificationsTestAuth(5, "company"),
+		verificationsPassthroughAdmin,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/companies/invalid/verifications/",
+		bytes.NewBufferString(`{
+			"verification_type": "insurance",
+			"document_url": "private/company-insurance.pdf"
+		}`),
+	)
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected 400, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if authorizer.called {
+		t.Fatal("invalid company ID must not trigger authorisation lookup")
+	}
+
+	if repo.createdRequest != nil {
+		t.Fatal("invalid company ID must not create a verification record")
+	}
+}
+
+func TestHandler_CreateCompanyVerification_InvalidBody(t *testing.T) {
+	repo := &MockRepository{}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: true,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	handler := NewHandler(service)
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		handler,
+		verificationsTestAuth(5, "company"),
+		verificationsPassthroughAdmin,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/companies/12/verifications/",
+		bytes.NewBufferString(`{"verification_type":`),
+	)
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected 400, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if authorizer.called {
+		t.Fatal("invalid JSON must not trigger company authorisation")
+	}
+
+	if repo.createdRequest != nil {
+		t.Fatal("invalid JSON must not create a verification record")
+	}
+}
+
+func TestHandler_CreateCompanyVerification_Unauthorized(t *testing.T) {
+	repo := &MockRepository{}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: true,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	handler := NewHandler(service)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/companies/12/verifications/",
+		bytes.NewBufferString(`{
+			"verification_type": "insurance",
+			"document_url": "private/company-insurance.pdf"
+		}`),
+	)
+
+	res := httptest.NewRecorder()
+
+	// Call the handler directly without injecting an identity.
+	handler.CreateCompanyVerification(res, req)
+
+	if res.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected 401, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if authorizer.called {
+		t.Fatal("unauthenticated request must not trigger authorisation")
+	}
+
+	if repo.createdRequest != nil {
+		t.Fatal("unauthenticated request must not create a verification record")
+	}
+}
+
+func TestHandler_ListCompanyVerifications_Success(t *testing.T) {
+	companyID := uint(12)
+	submittedBy := uint(5)
+
+	repo := &MockRepository{
+		requests: []VerificationRequest{
+			{
+				ID:               20,
+				CompanyID:        &companyID,
+				SubmittedBy:      &submittedBy,
+				VerificationType: VerificationTypeInsurance,
+				Status:           StatusPending,
+			},
+		},
+	}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: true,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		NewHandler(service),
+		verificationsTestAuth(5, "company"),
+		verificationsPassthroughAdmin,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/companies/12/verifications/",
+		nil,
+	)
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", res.Code, res.Body.String())
+	}
+
+	if !authorizer.called ||
+		authorizer.lastCompanyID != 12 ||
+		authorizer.lastUserID != 5 {
+		t.Fatal("expected company authorisation for company 12 and user 5")
+	}
+
+	if !repo.listByCompanyCalled {
+		t.Fatal("expected company verification repository to be queried")
+	}
+
+	var requests []VerificationRequest
+	if err := json.Unmarshal(res.Body.Bytes(), &requests); err != nil {
+		t.Fatalf("invalid JSON response: %v", err)
+	}
+
+	if len(requests) != 1 || requests[0].ID != 20 {
+		t.Fatalf("unexpected verification history: %+v", requests)
+	}
+
+	if requests[0].CompanyID == nil ||
+		*requests[0].CompanyID != companyID {
+		t.Fatal("incorrect company ownership")
+	}
+}
+func TestHandler_ListCompanyVerifications_Forbidden(t *testing.T) {
+	repo := &MockRepository{}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: false,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		NewHandler(service),
+		verificationsTestAuth(99, "cleaner"),
+		verificationsPassthroughAdmin,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/companies/12/verifications/",
+		nil,
+	)
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusForbidden {
+		t.Fatalf(
+			"expected 403, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if !authorizer.called {
+		t.Fatal("expected company authorisation check")
+	}
+
+	if authorizer.lastCompanyID != 12 ||
+		authorizer.lastUserID != 99 {
+		t.Fatal("incorrect company authorisation arguments")
+	}
+
+	if repo.listByCompanyCalled {
+		t.Fatal("unauthorised user must not access verification history")
+	}
+}
+func TestHandler_ListCompanyVerifications_InvalidCompanyID(t *testing.T) {
+	repo := &MockRepository{}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: true,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		NewHandler(service),
+		verificationsTestAuth(5, "company"),
+		verificationsPassthroughAdmin,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/companies/invalid/verifications/",
+		nil,
+	)
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected 400, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if authorizer.called {
+		t.Fatal("invalid company ID must not trigger authorisation")
+	}
+
+	if repo.listByCompanyCalled {
+		t.Fatal("invalid company ID must not query verification history")
+	}
+}
+func TestHandler_ListCompanyVerifications_Unauthorized(t *testing.T) {
+	repo := &MockRepository{}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: true,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	handler := NewHandler(service)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/companies/12/verifications/",
+		nil,
+	)
+
+	res := httptest.NewRecorder()
+
+	// Call the handler directly without injecting an identity.
+	handler.ListCompanyVerifications(res, req)
+
+	if res.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected 401, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if authorizer.called {
+		t.Fatal("unauthenticated request must not trigger company authorisation")
+	}
+
+	if repo.listByCompanyCalled {
+		t.Fatal("unauthenticated request must not query verification history")
+	}
+}
+func TestHandler_ListCompanyVerifications_EmptyHistory(t *testing.T) {
+	repo := &MockRepository{}
+
+	authorizer := &MockCompanyVerificationAuthorizer{
+		allowed: true,
+	}
+
+	service := NewService(repo)
+	service.SetCompanyVerificationAuthorizer(authorizer)
+
+	router := chi.NewRouter()
+
+	RegisterRoutes(
+		router,
+		NewHandler(service),
+		verificationsTestAuth(5, "company"),
+		verificationsPassthroughAdmin,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/companies/12/verifications/",
+		nil,
+	)
+
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusOK {
+		t.Fatalf(
+			"expected 200, got %d: %s",
+			res.Code,
+			res.Body.String(),
+		)
+	}
+
+	if !authorizer.called {
+		t.Fatal("expected company authorisation check")
+	}
+
+	if !repo.listByCompanyCalled {
+		t.Fatal("expected verification history query")
+	}
+
+	if got := res.Body.String(); got != "[]\n" && got != "[]" {
+		t.Fatalf("expected empty JSON array, got %q", got)
+	}
+}

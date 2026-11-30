@@ -53,8 +53,39 @@ func (h *Handler) CreateCheckoutSession(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if errors.Is(err, ErrCustomerCreationInProgress) {
+		response.Error(
+			w,
+			http.StatusConflict,
+			"Billing setup is already in progress. Please try again shortly.",
+		)
+		return
+	}
+
+	if errors.Is(err, ErrCustomerReconciliationRequired) {
+		response.Error(
+			w,
+			http.StatusServiceUnavailable,
+			"Billing setup needs verification. Please contact support.",
+		)
+		return
+	}
+
+	if errors.Is(err, ErrCustomerConflict) {
+		response.Error(
+			w,
+			http.StatusConflict,
+			"Billing account verification failed. Please contact support.",
+		)
+		return
+	}
+
 	if err != nil {
-		response.Error(w, http.StatusInternalServerError, err.Error())
+		response.Error(
+			w,
+			http.StatusInternalServerError,
+			"Unable to create checkout session. Please try again later.",
+		)
 		return
 	}
 
@@ -92,18 +123,61 @@ func (h *Handler) CreateBillingPortalSession(w http.ResponseWriter, r *http.Requ
 	response.JSON(w, http.StatusOK, portalSession)
 }
 
+const maxStripeWebhookBodyBytes int64 = 1 << 20
+
 func (h *Handler) StripeWebhook(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(
+		w,
+		r.Body,
+		maxStripeWebhookBodyBytes,
+	)
+	defer r.Body.Close()
+
 	payload, err := io.ReadAll(r.Body)
 	if err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid webhook body")
+		var sizeErr *http.MaxBytesError
+
+		if errors.As(err, &sizeErr) {
+			response.Error(
+				w,
+				http.StatusRequestEntityTooLarge,
+				"webhook body too large",
+			)
+			return
+		}
+
+		response.Error(
+			w,
+			http.StatusBadRequest,
+			"invalid webhook body",
+		)
 		return
 	}
 
 	signatureHeader := r.Header.Get("Stripe-Signature")
 
-	if err := h.service.HandleWebhook(r.Context(), payload, signatureHeader); err != nil {
+	if err := h.service.HandleWebhook(
+		r.Context(),
+		payload,
+		signatureHeader,
+	); err != nil {
 		log.Printf("STRIPE WEBHOOK ERROR: %v", err)
-		response.Error(w, http.StatusBadRequest, err.Error())
+
+		if errors.Is(err, ErrWebhookInvalid) ||
+			errors.Is(err, ErrInvalidInput) {
+			response.Error(
+				w,
+				http.StatusBadRequest,
+				"invalid webhook event",
+			)
+			return
+		}
+
+		response.Error(
+			w,
+			http.StatusInternalServerError,
+			"webhook processing failed",
+		)
 		return
 	}
 

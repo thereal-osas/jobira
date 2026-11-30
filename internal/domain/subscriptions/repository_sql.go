@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 )
 
 type SQLRepository struct {
@@ -20,7 +19,8 @@ func (r *SQLRepository) ListPlans(ctx context.Context) ([]SubscriptionPlan, erro
 		SELECT
 			id,
 			name,
-			role_type,
+role_type,
+ plan_type,
 			price_pence,
 			billing_interval,
 			application_limit,
@@ -163,77 +163,7 @@ func scanSubscriptionPlan(
 }
 
 func (r *SQLRepository) CreateOrUpdateUserSubscription(ctx context.Context, userID uint, planID uint, status string) (*UserSubscription, error) {
-	now := time.Now()
-
-	query := `
-		INSERT INTO user_subscriptions (
-			user_id,
-			plan_id,
-			status,
-			trial_started_at,
-			created_at,
-			updated_at
-		)
-		VALUES ($1, $2, $3, $4, $4, $4)
-		ON CONFLICT (user_id)
-		DO UPDATE SET
-			plan_id = EXCLUDED.plan_id,
-			status = EXCLUDED.status,
-			updated_at = EXCLUDED.updated_at
-		RETURNING
-			id,
-			user_id,
-			plan_id,
-			status,
-			trial_started_at,
-			trial_ends_at,
-			current_period_start,
-			current_period_end,
-			created_at,
-			updated_at
-	`
-
-	var subscription UserSubscription
-	var planIDValue sql.NullInt64
-	var trialEndsAt sql.NullTime
-	var CurrentPeriodStart sql.NullTime
-	var CurrentPeriodEnd sql.NullTime
-
-	err := r.db.QueryRowContext(ctx, query, userID, planID, status, now).Scan(
-		&subscription.ID,
-		&subscription.UserID,
-		&planIDValue,
-		&subscription.Status,
-		&subscription.TrialStartedAt,
-		&trialEndsAt,
-		&CurrentPeriodStart,
-		&CurrentPeriodEnd,
-		&subscription.CreatedAt,
-		&subscription.UpdatedAt,
-	)
-
-	if err != nil {
-		return nil, err
-	}
-
-	if planIDValue.Valid {
-		value := uint(planIDValue.Int64)
-		subscription.PlanID = &value
-	}
-
-	if trialEndsAt.Valid {
-		subscription.TrialEndsAt = &trialEndsAt.Time
-	}
-
-	if CurrentPeriodStart.Valid {
-		subscription.CurrentPeriodStart = &CurrentPeriodStart.Time
-	}
-
-	if CurrentPeriodEnd.Valid {
-		subscription.CurrentPeriodEnd = &CurrentPeriodEnd.Time
-	}
-
-	return &subscription, nil
+	return nil, ErrBillingManagedSubscription
 }
 
 func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubscription, error) {
@@ -242,12 +172,12 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubs
 			id,
 			user_id,
 			plan_id,
-			plan_type,
 			status,
 			trial_started_at,
 			trial_ends_at,
 			current_period_start,
-			current_period_end,
+current_period_end,
+ cancel_at,
 			created_at,
 			updated_at
 		FROM user_subscriptions
@@ -260,6 +190,7 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubs
 	var trialEndsAt sql.NullTime
 	var CurrentPeriodStart sql.NullTime
 	var CurrentPeriodEnd sql.NullTime
+	var cancelAt sql.NullTime
 
 	err := r.db.QueryRowContext(ctx, query, userID).Scan(
 		&subscription.ID,
@@ -270,6 +201,7 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubs
 		&trialEndsAt,
 		&CurrentPeriodStart,
 		&CurrentPeriodEnd,
+		&cancelAt,
 		&subscription.CreatedAt,
 		&subscription.UpdatedAt,
 	)
@@ -299,30 +231,13 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubs
 		subscription.CurrentPeriodEnd = &CurrentPeriodEnd.Time
 	}
 
+	if cancelAt.Valid {
+		subscription.CancelAt = &cancelAt.Time
+	}
+
 	return &subscription, nil
 
 }
 func (r *SQLRepository) UpdateStatus(ctx context.Context, userID uint, status string) error {
-	query := `
-		UPDATE user_subscriptions
-		SET status = $1,
-			updated_at = $2
-		WHERE user_id = $3
-	`
-
-	result, err := r.db.ExecContext(ctx, query, status, time.Now(), userID)
-	if err != nil {
-		return err
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-
-	if rowsAffected == 0 {
-		return ErrSubscriptionNotFound
-	}
-
-	return nil
+	return ErrBillingManagedSubscription
 }

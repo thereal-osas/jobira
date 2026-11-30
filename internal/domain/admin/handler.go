@@ -213,9 +213,15 @@ func (h *Handler) ReactivateUser(
 		return
 	}
 
+	currentUser, identityErr := identity.FromContext(r.Context())
+	if identityErr != nil || currentUser.UserID == 0 {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
 	user, err := h.service.ReactivateUser(
 		r.Context(),
-		userID,
+		userID, currentUser.UserID,
 	)
 	if err != nil {
 		switch {

@@ -11,6 +11,7 @@ type Repository interface {
 	ListByUserID(ctx context.Context, userID uint) ([]Booking, error)
 	UpdateStatus(ctx context.Context, bookingID uint, status string) error
 	Complete(ctx context.Context, bookingID uint, status string) error
+	CompleteWithJobTransaction(ctx context.Context, bookingID uint, jobID uint, cleanerID uint) error
 	Cancel(ctx context.Context, bookingID uint, cancelledBy uint, reason string) error
 	GetUserEmail(ctx context.Context, userID uint) (string, error)
 	Close(ctx context.Context, bookingID uint, rating int, wouldHireAgain bool, comment string) error

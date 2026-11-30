@@ -114,18 +114,6 @@ func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req Cre
 		}
 	}
 
-	if s.subscriptionaccess != nil {
-		if err := s.subscriptionaccess.EnsureCanApply(ctx, cleanerID); err != nil {
-			return nil, err
-		}
-	}
-
-	if s.usageService != nil {
-		if err := s.usageService.CanApply(ctx, cleanerID); err != nil {
-			return nil, err
-		}
-	}
-
 	application := &Application{
 		JobID:        jobID,
 		CleanerID:    cleanerID,
@@ -134,33 +122,48 @@ func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req Cre
 		Status:       "pending",
 	}
 
-	// applications is created here
-	if err := s.repo.Create(ctx, application); err != nil {
-		return nil, err
-	}
-
-	if s.timelineRecorder != nil {
-		if err := s.timelineRecorder.Record(
+	if atomicRepo, ok := s.repo.(*SQLRepository); ok {
+		if err := atomicRepo.CreateWithApplicationUsage(
 			ctx,
-			application.ID,
-			"pending",
-			cleanerID,
-			"Application submitted",
+			application,
+			ensureTransactionalApplicationAccess,
 		); err != nil {
 			return nil, err
 		}
-	}
-
-	if s.subscriptionaccess != nil {
-		if err := s.subscriptionaccess.IncrementApplicationsToday(ctx, cleanerID); err != nil {
+	} else {
+		if err := s.ensureApplicationAccess(ctx, cleanerID); err != nil {
 			return nil, err
 		}
-	}
 
-	if s.usageService != nil {
-		if err := s.usageService.IncrementApplicationCount(ctx, cleanerID); err != nil {
+		// applications is created here
+		if err := s.repo.Create(ctx, application); err != nil {
 			return nil, err
 		}
+
+		if s.timelineRecorder != nil {
+			if err := s.timelineRecorder.Record(
+				ctx,
+				application.ID,
+				"pending",
+				cleanerID,
+				"Application submitted",
+			); err != nil {
+				return nil, err
+			}
+		}
+
+		if s.subscriptionaccess != nil {
+			if err := s.subscriptionaccess.IncrementApplicationsToday(ctx, cleanerID); err != nil {
+				return nil, err
+			}
+		}
+
+		if s.usageService != nil {
+			if err := s.usageService.IncrementApplicationCount(ctx, cleanerID); err != nil {
+				return nil, err
+			}
+		}
+
 	}
 
 	jobTitle, _ := s.repo.GetJobTitle(ctx, jobID)

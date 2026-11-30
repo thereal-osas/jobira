@@ -273,6 +273,8 @@ func TestSQLRepository_GetCleanerAccessStatus_Premium(t *testing.T) {
 				[]string{
 					"user_id",
 					"subscription_status",
+					"paid_access_eligible",
+					"paid_application_limit",
 					"trial_active",
 					"application_count",
 					"free_application_limit",
@@ -283,6 +285,8 @@ func TestSQLRepository_GetCleanerAccessStatus_Premium(t *testing.T) {
 			).AddRow(
 				7,
 				"active",
+				true,
+				999999,
 				false,
 				10,
 				5,
@@ -398,6 +402,8 @@ func TestSQLRepository_GetCleanerAccessStatus_Trial(t *testing.T) {
 				[]string{
 					"user_id",
 					"subscription_status",
+					"paid_access_eligible",
+					"paid_application_limit",
 					"trial_active",
 					"application_count",
 					"free_application_limit",
@@ -408,6 +414,8 @@ func TestSQLRepository_GetCleanerAccessStatus_Trial(t *testing.T) {
 			).AddRow(
 				7,
 				"none",
+				false,
+				0,
 				true,
 				1,
 				5,
@@ -521,6 +529,8 @@ func TestSQLRepository_GetCleanerAccessStatus_FreeDailyLimitReached(
 				[]string{
 					"user_id",
 					"subscription_status",
+					"paid_access_eligible",
+					"paid_application_limit",
 					"trial_active",
 					"application_count",
 					"free_application_limit",
@@ -531,6 +541,8 @@ func TestSQLRepository_GetCleanerAccessStatus_FreeDailyLimitReached(
 			).AddRow(
 				7,
 				"none",
+				false,
+				0,
 				false,
 				2,
 				5,
@@ -767,6 +779,8 @@ func TestSQLRepository_GetCleanerAccessStatus_LaunchGraceQueryError(
 				[]string{
 					"user_id",
 					"subscription_status",
+					"paid_access_eligible",
+					"paid_application_limit",
 					"trial_active",
 					"application_count",
 					"free_application_limit",
@@ -777,6 +791,8 @@ func TestSQLRepository_GetCleanerAccessStatus_LaunchGraceQueryError(
 			).AddRow(
 				7,
 				"none",
+				false,
+				0,
 				false,
 				1,
 				5,
@@ -844,6 +860,8 @@ func TestSQLRepository_GetClientAccessStatus_Premium(t *testing.T) {
 				[]string{
 					"user_id",
 					"subscription_status",
+					"paid_access_eligible",
+					"paid_job_post_limit",
 					"job_post_count",
 					"free_job_post_limit",
 					"jobs_posted_today",
@@ -852,6 +870,8 @@ func TestSQLRepository_GetClientAccessStatus_Premium(t *testing.T) {
 			).AddRow(
 				11,
 				"active",
+				true,
+				999999,
 				9,
 				5,
 				5,
@@ -947,6 +967,8 @@ func TestSQLRepository_GetClientAccessStatus_LaunchGrace(t *testing.T) {
 				[]string{
 					"user_id",
 					"subscription_status",
+					"paid_access_eligible",
+					"paid_job_post_limit",
 					"job_post_count",
 					"free_job_post_limit",
 					"jobs_posted_today",
@@ -955,6 +977,8 @@ func TestSQLRepository_GetClientAccessStatus_LaunchGrace(t *testing.T) {
 			).AddRow(
 				11,
 				"none",
+				false,
+				0,
 				5,
 				5,
 				1,
@@ -1036,6 +1060,8 @@ func TestSQLRepository_GetClientAccessStatus_FreeLimitReached(
 				[]string{
 					"user_id",
 					"subscription_status",
+					"paid_access_eligible",
+					"paid_job_post_limit",
 					"job_post_count",
 					"free_job_post_limit",
 					"jobs_posted_today",
@@ -1044,6 +1070,8 @@ func TestSQLRepository_GetClientAccessStatus_FreeLimitReached(
 			).AddRow(
 				11,
 				"none",
+				false,
+				0,
 				5,
 				5,
 				1,
@@ -1117,6 +1145,8 @@ func TestSQLRepository_GetClientAccessStatus_FreeCanPost(t *testing.T) {
 				[]string{
 					"user_id",
 					"subscription_status",
+					"paid_access_eligible",
+					"paid_job_post_limit",
 					"job_post_count",
 					"free_job_post_limit",
 					"jobs_posted_today",
@@ -1125,6 +1155,8 @@ func TestSQLRepository_GetClientAccessStatus_FreeCanPost(t *testing.T) {
 			).AddRow(
 				11,
 				"none",
+				false,
+				0,
 				2,
 				5,
 				1,

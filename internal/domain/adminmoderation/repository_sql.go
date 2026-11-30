@@ -3,6 +3,7 @@ package adminmoderation
 import (
 	"context"
 	"database/sql"
+	"github.com/rodrigueghenda/jobira/internal/adminaudit"
 	"time"
 )
 
@@ -136,9 +137,50 @@ func (r *SQLRepository) ListOpenReports(ctx context.Context) ([]CleanerReportAdm
 	return reports, nil
 }
 
-func (r *SQLRepository) UpdateReportStatus(ctx context.Context, reportID uint, adminID uint, status string, adminNote string) error {
-	query := `
-	 	UPDATE cleaner_reports
+func (r *SQLRepository) UpdateReportStatus(
+	ctx context.Context,
+	reportID uint,
+	adminID uint,
+	status string,
+	adminNote string,
+) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var previousStatus string
+	var previousAdminNote string
+
+	err = tx.QueryRowContext(
+		ctx,
+		`
+		SELECT
+			status,
+			COALESCE(admin_notes, '')
+		FROM cleaner_reports
+		WHERE id = $1
+		FOR UPDATE
+		`,
+		reportID,
+	).Scan(
+		&previousStatus,
+		&previousAdminNote,
+	)
+	if err == sql.ErrNoRows {
+		return ErrReportNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	now := time.Now()
+
+	result, err := tx.ExecContext(
+		ctx,
+		`
+		UPDATE cleaner_reports
 		SET
 			status = $1,
 			admin_notes = $2,
@@ -146,13 +188,7 @@ func (r *SQLRepository) UpdateReportStatus(ctx context.Context, reportID uint, a
 			resolved_at = $4,
 			updated_at = $5
 		WHERE id = $6
-	 `
-
-	now := time.Now()
-
-	result, err := r.db.ExecContext(
-		ctx,
-		query,
+		`,
 		status,
 		adminNote,
 		adminID,
@@ -169,11 +205,33 @@ func (r *SQLRepository) UpdateReportStatus(ctx context.Context, reportID uint, a
 		return err
 	}
 
-	if rowsAffected == 0 {
+	if rowsAffected != 1 {
 		return ErrReportNotFound
 	}
 
-	return nil
+	err = adminaudit.Record(
+		ctx,
+		tx,
+		adminaudit.Entry{
+			AdminUserID: adminID,
+			Action:      "report.status_update",
+			TargetType:  "cleaner_report",
+			TargetID:    reportID,
+			PreviousState: map[string]string{
+				"status":      previousStatus,
+				"admin_notes": previousAdminNote,
+			},
+			NewState: map[string]string{
+				"status":      status,
+				"admin_notes": adminNote,
+			},
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *SQLRepository) ListBlockCleaners(ctx context.Context) ([]BlockedCleanerAdminView, error) {

@@ -26,6 +26,7 @@ type Config struct {
 
 	AWSRegion     string
 	MediaS3Bucket string
+	KYCS3Bucket   string
 }
 
 func Load() Config {
@@ -137,6 +138,7 @@ func Load() Config {
 
 	awsRegion := strings.TrimSpace(os.Getenv("AWS_REGION"))
 	mediaS3Bucket := strings.TrimSpace(os.Getenv("MEDIA_S3_BUCKET"))
+	kycS3Bucket := strings.TrimSpace(os.Getenv("KYC_S3_BUCKET"))
 
 	return Config{
 		Port:                  port,
@@ -155,5 +157,6 @@ func Load() Config {
 		StripePortalReturnURL: stripePortalReturnURL,
 		AWSRegion:             awsRegion,
 		MediaS3Bucket:         mediaS3Bucket,
+		KYCS3Bucket:           kycS3Bucket,
 	}
 }

@@ -71,14 +71,20 @@ func (r *stripeSubscriptionRetriever) Get(
 	)
 }
 
-func (s *Service) CreateCheckoutSession(ctx context.Context, userID uint, req CreateCheckoutSessionRequest) (*CheckoutSessionResponse, error) {
+func (s *Service) CreateCheckoutSession(
+	ctx context.Context,
+	userID uint,
+	req CreateCheckoutSessionRequest,
+) (*CheckoutSessionResponse, error) {
 	req.PromoCode = strings.TrimSpace(req.PromoCode)
 
 	if userID == 0 || req.PlanID == 0 {
 		return nil, ErrInvalidInput
 	}
 
-	if s.cfg.SecretKey == "" || s.cfg.SuccessURL == "" || s.cfg.CancelURL == "" {
+	if s.cfg.SecretKey == "" ||
+		s.cfg.SuccessURL == "" ||
+		s.cfg.CancelURL == "" {
 		return nil, ErrCheckoutSessionError
 	}
 
@@ -98,33 +104,175 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, userID uint, req Cr
 
 	stripe.Key = s.cfg.SecretKey
 
-	stripeCustomerID, err := s.repo.GetStripeCustomerID(ctx, userID)
-	if errors.Is(err, ErrCustomerNotFound) {
-		customerParams := &stripe.CustomerParams{
-			Email: stripe.String(email),
-			Metadata: map[string]string{
-				"user_id": strconv.FormatUint(uint64(userID), 10),
-			},
-		}
+	expectedUserID := strconv.FormatUint(uint64(userID), 10)
 
-		createdCustomer, err := customer.New(customerParams)
+	stripeCustomerID, err := s.repo.GetStripeCustomerID(ctx, userID)
+
+	if errors.Is(err, ErrCustomerNotFound) {
+		idempotencyKey := "jobira-customer-create-user-" +
+			expectedUserID + "-v1"
+
+		attempt, err := s.repo.GetOrCreateCustomerCreationAttempt(
+			ctx,
+			userID,
+			idempotencyKey,
+		)
 		if err != nil {
 			return nil, err
 		}
 
-		stripeCustomerID = createdCustomer.ID
+		switch attempt.Status {
+		case "created":
+			if attempt.StripeCustomerID == nil ||
+				strings.TrimSpace(*attempt.StripeCustomerID) == "" {
+				return nil, ErrCustomerConflict
+			}
 
-		if err := s.repo.UpsertBillingCustomer(ctx, userID, email, stripeCustomerID); err != nil {
+			stripeCustomerID = *attempt.StripeCustomerID
+
+		case "pending":
+			claimed, err := s.repo.ClaimCustomerCreationAttempt(
+				ctx,
+				userID,
+			)
+			if err != nil {
+				return nil, err
+			}
+
+			if !claimed {
+				return nil, ErrCustomerCreationInProgress
+			}
+
+			customerParams := &stripe.CustomerParams{
+				Metadata: map[string]string{
+					"user_id": expectedUserID,
+				},
+			}
+
+			customerParams.SetIdempotencyKey(
+				attempt.IdempotencyKey,
+			)
+
+			createdCustomer, err := customer.New(customerParams)
+			if err != nil {
+				reconcileErr := s.repo.MarkCustomerCreationAttemptForReconciliation(
+					ctx,
+					userID,
+				)
+				if reconcileErr != nil {
+					return nil, errors.Join(
+						ErrCustomerReconciliationRequired,
+						err,
+						reconcileErr,
+					)
+				}
+
+				return nil, errors.Join(
+					ErrCustomerReconciliationRequired,
+					err,
+				)
+			}
+
+			if createdCustomer == nil ||
+				strings.TrimSpace(createdCustomer.ID) == "" {
+				reconcileErr := s.repo.MarkCustomerCreationAttemptForReconciliation(
+					ctx,
+					userID,
+				)
+				if reconcileErr != nil {
+					return nil, errors.Join(
+						ErrCustomerReconciliationRequired,
+						reconcileErr,
+					)
+				}
+
+				return nil, ErrCustomerReconciliationRequired
+			}
+
+			stripeCustomerID = createdCustomer.ID
+
+			// Persist the Stripe ID before writing the
+			// normal billing customer mapping.
+			if err := s.repo.MarkCustomerCreationAttemptCreated(
+				ctx,
+				userID,
+				stripeCustomerID,
+			); err != nil {
+				return nil, err
+			}
+
+		case "creating":
+			return nil, ErrCustomerCreationInProgress
+
+		case "reconciliation_required":
+			return nil, ErrCustomerReconciliationRequired
+
+		default:
+			return nil, ErrCustomerConflict
+		}
+
+		// Verify ownership before linking a recovered or
+		// newly created Stripe customer to this user.
+		recoveredCustomer, err := customer.Get(
+			stripeCustomerID,
+			nil,
+		)
+		if err != nil {
 			return nil, err
 		}
+
+		if recoveredCustomer == nil ||
+			recoveredCustomer.ID != stripeCustomerID ||
+			recoveredCustomer.Deleted ||
+			recoveredCustomer.Metadata["user_id"] != expectedUserID {
+			return nil, ErrCustomerConflict
+		}
+
+		if err := s.repo.UpsertBillingCustomer(
+			ctx,
+			userID,
+			email,
+			stripeCustomerID,
+		); err != nil {
+			return nil, err
+		}
+
 	} else if err != nil {
+		return nil, err
+	}
+
+	// Verify ownership for every checkout, including
+	// customers that already have a billing mapping.
+	stripeCustomer, err := customer.Get(
+		stripeCustomerID,
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if stripeCustomer == nil ||
+		stripeCustomer.ID != stripeCustomerID ||
+		stripeCustomer.Deleted ||
+		stripeCustomer.Metadata["user_id"] != expectedUserID {
+		return nil, ErrCustomerConflict
+	}
+
+	// Synchronize email only after verifying ownership.
+	_, err = customer.Update(
+		stripeCustomerID,
+		&stripe.CustomerParams{
+			Email: stripe.String(email),
+		},
+	)
+	if err != nil {
 		return nil, err
 	}
 
 	params := &stripe.CheckoutSessionParams{
 		Mode:                stripe.String("subscription"),
 		Customer:            stripe.String(stripeCustomerID),
-		ClientReferenceID:   stripe.String(strconv.FormatUint(uint64(userID), 10)),
+		ClientReferenceID:   stripe.String(expectedUserID),
 		SuccessURL:          stripe.String(s.cfg.SuccessURL),
 		CancelURL:           stripe.String(s.cfg.CancelURL),
 		AllowPromotionCodes: stripe.Bool(true),
@@ -135,7 +283,7 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, userID uint, req Cr
 			},
 		},
 		Metadata: map[string]string{
-			"user_id": strconv.FormatUint(uint64(userID), 10),
+			"user_id": expectedUserID,
 			"plan_id": strconv.FormatUint(uint64(req.PlanID), 10),
 		},
 	}
@@ -146,14 +294,29 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, userID uint, req Cr
 	}
 
 	record := &CheckoutSessionRecord{
-		UserID:               userID,
-		PlanID:               req.PlanID,
-		StripeSessionID:      session.ID,
-		StripeCustomerID:     stripeCustomerID,
-		StripeSubscriptionID: "",
-		Status:               "created",
+		PurchaseStripePriceID: plan.StripePriceID,
+		UserID:                userID,
+		PlanID:                req.PlanID,
+		StripeSessionID:       session.ID,
+		StripeCustomerID:      stripeCustomerID,
+		StripeSubscriptionID:  "",
+		Status:                "created",
 	}
+
+	if !validCheckoutPurchasePrice(record.PurchaseStripePriceID) {
+		return nil, ErrInvalidInput
+	}
+
 	if err := s.repo.SaveCheckoutSession(ctx, record); err != nil {
+		return nil, err
+	}
+
+	if err := validateCheckoutRelease(
+		ctx,
+		s.repo.GetPlanByID,
+		req.PlanID,
+		plan.StripePriceID,
+	); err != nil {
 		return nil, err
 	}
 
@@ -161,7 +324,6 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, userID uint, req Cr
 		URL:       session.URL,
 		SessionID: session.ID,
 	}, nil
-
 }
 
 func (s *Service) CreateBillingPortalSession(ctx context.Context, userID uint) (*BillingPortalResponse, error) {
@@ -208,6 +370,20 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 		return ErrWebhookInvalid
 	}
 
+	return s.processWebhookEvent(
+		ctx,
+		event.ID,
+		string(event.Type),
+		func() error {
+			return s.handleVerifiedWebhookEvent(ctx, event)
+		},
+	)
+}
+
+func (s *Service) handleVerifiedWebhookEvent(
+	ctx context.Context,
+	event stripe.Event,
+) error {
 	switch event.Type {
 	case "checkout.session.completed":
 		var session stripe.CheckoutSession
@@ -222,46 +398,50 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 				return ErrWebhookInvalid
 			}
 
-			paymentID, err := metadataUint(session.Metadata, "payment_id")
-			if err != nil {
-				return err
-			}
-
-			jobID, err := metadataUint(session.Metadata, "job_id")
-			if err != nil {
-				return err
-			}
-
-			paymentIntentID := ""
-
-			if session.PaymentIntent != nil {
-				paymentIntentID = session.PaymentIntent.ID
-			}
-
-			if strings.TrimSpace(paymentIntentID) == "" {
-				return ErrWebhookInvalid
-			}
-
-			payment, err := s.paygService.CompletePayment(
+			// Validate all payment evidence before any mutation.
+			payment, err := s.paygService.ValidateCheckoutPayment(
 				ctx,
-				paymentID,
-				session.ID,
-				paymentIntentID,
+				&session,
 			)
+
+			if err != nil {
+				if errors.Is(err, payg.ErrInvalidInput) ||
+					errors.Is(err, payg.ErrInvalidPayment) ||
+					errors.Is(err, payg.ErrInvalidStatus) ||
+					errors.Is(err, payg.ErrInvalidStripeSession) ||
+					errors.Is(err, payg.ErrInvalidPaymentIntent) {
+					return errors.Join(ErrWebhookInvalid, err)
+				}
+
+				return err
+			}
+
+			job, err := s.jobsService.GetByID(
+				ctx,
+				payment.JobID,
+			)
+
 			if err != nil {
 				return err
 			}
 
-			if payment == nil || payment.JobID != jobID {
+			if job == nil ||
+				job.ID != payment.JobID ||
+				job.ClientID != payment.UserID ||
+				!strings.EqualFold(
+					strings.TrimSpace(job.JobType),
+					payment.JobType,
+				) {
 				return ErrWebhookInvalid
 			}
 
-			job, err := s.jobsService.GetByID(ctx, jobID)
-			if err != nil {
-				return err
-			}
-
+			// An already-published job is only a valid replay
+			// when its original payment was recorded as paid.
 			if job.Status == jobs.StatusOpen {
+				if payment.Status != payg.PaymentStatusPaid {
+					return ErrWebhookInvalid
+				}
+
 				return nil
 			}
 
@@ -269,15 +449,32 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 				return jobs.ErrInvalidStatusTransition
 			}
 
-			_, err = s.jobsService.PublishPaidJob(
+			completedPayment, err := s.paygService.CompletePayment(
 				ctx,
-				jobID,
+				payment.ID,
+				session.ID,
+				session.PaymentIntent.ID,
 			)
+
 			if err != nil {
 				return err
 			}
 
-			return nil
+			if completedPayment == nil ||
+				completedPayment.ID != payment.ID ||
+				completedPayment.JobID != payment.JobID ||
+				completedPayment.UserID != payment.UserID ||
+				completedPayment.Status != payg.PaymentStatusPaid ||
+				completedPayment.StripePaymentIntentID != session.PaymentIntent.ID {
+				return ErrWebhookInvalid
+			}
+
+			_, err = s.jobsService.PublishPaidJob(
+				ctx,
+				payment.JobID,
+			)
+
+			return err
 		}
 
 		// Existing subscription checkout flow.
@@ -330,16 +527,6 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return ErrWebhookInvalid
 		}
 
-		_, err = s.repo.MarkCheckoutSessionComplete(
-			ctx,
-			session.ID,
-			stripeCustomerID,
-			stripeSubscriptionID,
-		)
-		if err != nil {
-			return err
-		}
-
 		stripeSubscription, err := s.subscriptionRetriever.Get(
 			stripeSubscriptionID,
 		)
@@ -361,6 +548,22 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 		//
 		// Only currently active or trialing subscriptions
 		// are eligible for checkout activation.
+		if stripeSubscription.Status == stripe.SubscriptionStatusCanceled {
+			// Record verified historical checkout completion without
+			// activating or replacing the cancelled subscription.
+			if err := s.verifyCheckoutPurchaseEvidence(ctx, checkoutRecord, stripeSubscription); err != nil {
+				return err
+			}
+
+			_, err := s.repo.MarkCheckoutSessionComplete(
+				ctx,
+				session.ID,
+				stripeCustomerID,
+				stripeSubscriptionID,
+			)
+			return err
+		}
+
 		if stripeSubscription.Status != stripe.SubscriptionStatusActive &&
 			stripeSubscription.Status != stripe.SubscriptionStatusTrialing {
 			return nil
@@ -374,7 +577,21 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return err
 		}
 
-		return s.repo.ReplaceUserSubscriptionFromCheckout(
+		if err := s.verifyCheckoutPurchaseEvidence(ctx, checkoutRecord, stripeSubscription); err != nil {
+			return err
+		}
+
+		_, err = s.repo.MarkCheckoutSessionComplete(
+			ctx,
+			session.ID,
+			stripeCustomerID,
+			stripeSubscriptionID,
+		)
+		if err != nil {
+			return err
+		}
+
+		err = s.repo.ReplaceUserSubscriptionFromCheckout(
 			ctx,
 			userID,
 			planID,
@@ -382,6 +599,11 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			periodStart,
 			periodEnd,
 		)
+		if errors.Is(err, ErrStaleSubscriptionPeriod) {
+			return nil
+		}
+
+		return err
 
 	case "customer.subscription.deleted":
 		var subscription stripe.Subscription
@@ -454,11 +676,24 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return ErrWebhookInvalid
 		}
 
-		var cancelAt *time.Time
+		status, cancelAt, err := resolveSubscriptionCancellation(
+			currentSubscription,
+		)
 
-		if currentSubscription.CancelAt > 0 {
-			t := time.Unix(currentSubscription.CancelAt, 0).UTC()
-			cancelAt = &t
+		if err != nil {
+			return err
+		}
+
+		// A verified terminal cancellation must not depend on
+		// the availability or validity of its former pricing plan.
+		// Preserve the existing plan and billing periods.
+		if status == "cancelled" {
+			return s.repo.UpdateUserSubscriptionStatusByStripeIDs(
+				ctx,
+				subscription.Customer.ID,
+				subscription.ID,
+				status,
+			)
 		}
 
 		// Reconcile the Jobira plan with Stripe's current subscription price.
@@ -486,11 +721,18 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return ErrWebhookInvalid
 		}
 
+		if err := validateSubscriptionPrice(
+			currentSubscription,
+			plan.StripePriceID,
+		); err != nil {
+			return err
+		}
+
 		return s.repo.ReconcileUserSubscriptionByStripeIDs(
 			ctx,
 			subscription.Customer.ID,
 			subscription.ID,
-			string(currentSubscription.Status),
+			status,
 			cancelAt,
 			plan.ID,
 		)
@@ -552,12 +794,23 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return err
 		}
 
-		err = s.repo.UpdateUserSubscriptionRenewalByStripeIDs(
+		renewalPlan, err := s.resolveRenewalPlan(
+			ctx,
+			stripeSubscription,
+		)
+
+		if err != nil {
+			return err
+		}
+
+		err = s.repo.RenewUserSubscriptionWithPlan(
 			ctx,
 			invoice.Customer.ID,
 			stripeSubscriptionID,
 			periodStart,
 			periodEnd,
+			renewalPlan.ID,
+			renewalPlan.StripePriceID,
 		)
 
 		if errors.Is(err, ErrStaleSubscriptionPeriod) {
@@ -568,9 +821,9 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return err
 		}
 
-		checkoutSession, err := s.repo.GetCheckoutSessionByCustomerID(
+		checkoutSession, err := s.repo.GetCheckoutSessionBySubscriptionID(
 			ctx,
-			invoice.Customer.ID,
+			stripeSubscriptionID,
 		)
 		if err != nil {
 			return err
@@ -581,9 +834,14 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 			return ErrWebhookInvalid
 		}
 
-		if checkoutSession.StripeSubscriptionID != "" &&
-			checkoutSession.StripeSubscriptionID != stripeSubscriptionID {
+		if checkoutSession.StripeSubscriptionID != stripeSubscriptionID {
 			return ErrWebhookInvalid
+		}
+
+		if err := s.verifyPurchasedSubscriptionPrice(
+			ctx, checkoutSession.PlanID, stripeSubscription,
+		); err != nil {
+			return err
 		}
 
 		err = s.repo.ActivateUserSubscription(
@@ -707,13 +965,19 @@ func subscriptionPeriod(
 
 func metadataUint(metadata map[string]string, key string) (uint, error) {
 	rawValue := metadata[key]
+
 	if rawValue == "" {
 		return 0, ErrInvalidInput
 	}
 
-	parsedValue, err := strconv.ParseUint(rawValue, 10, 64)
-	if err != nil {
-		return 0, err
+	parsedValue, err := strconv.ParseUint(
+		rawValue,
+		10,
+		strconv.IntSize,
+	)
+
+	if err != nil || parsedValue == 0 {
+		return 0, ErrInvalidInput
 	}
 
 	return uint(parsedValue), nil
@@ -762,4 +1026,28 @@ func (s *Service) ValidatePromoCode(ctx context.Context, userID uint, req Valida
 		FixedAmountPence: promo.FixedAmountPence,
 		FreeMonths:       promo.FreeMonths,
 	}, nil
+}
+
+func (s *Service) verifyPurchasedSubscriptionPrice(
+	ctx context.Context,
+	planID uint,
+	subscription *stripe.Subscription,
+) error {
+	if planID == 0 {
+		return ErrInvalidInput
+	}
+
+	plan, err := s.repo.GetPlanByID(ctx, planID)
+	if err != nil {
+		return err
+	}
+
+	if plan == nil {
+		return ErrPlanNotFound
+	}
+
+	return validateSubscriptionPrice(
+		subscription,
+		plan.StripePriceID,
+	)
 }

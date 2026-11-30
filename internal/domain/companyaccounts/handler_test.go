@@ -83,9 +83,10 @@ func TestHandler_CreateCompany_Success(
 	)
 
 	body := []byte(`{
-		"name":"Jobira Cleaning Ltd",
-		"description":"London cleaning company"
-	}`)
+    "name": "Jobira Cleaning Ltd",
+    "description": "London cleaning company",
+    "account_type": "company"
+}`)
 
 	req := companyRequestWithUser(
 		http.MethodPost,

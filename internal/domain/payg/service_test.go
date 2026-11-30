@@ -304,7 +304,7 @@ func TestService_CreateCheckoutSession(t *testing.T) {
 			SuccessURL: "http://localhost:3000/billing/success",
 			CancelURL:  "http://localhost:3000/billing/cancel",
 		},
-		nil,
+		checkoutSecurityJobs(42, 7, JobTypeAirbnb, jobs.StatusPendingPayment),
 		createCheckout,
 	)
 
@@ -478,7 +478,7 @@ func TestService_CreateCheckoutSession_WrongJob(t *testing.T) {
 			SuccessURL: "http://localhost:3000/success",
 			CancelURL:  "http://localhost:3000/cancel",
 		},
-		nil,
+		checkoutSecurityJobs(42, 7, JobTypeAirbnb, jobs.StatusPendingPayment),
 		func(
 			params *stripe.CheckoutSessionParams,
 		) (*stripe.CheckoutSession, error) {
@@ -523,7 +523,7 @@ func TestService_CreateCheckoutSession_WrongAmount(t *testing.T) {
 			SuccessURL: "http://localhost:3000/success",
 			CancelURL:  "http://localhost:3000/cancel",
 		},
-		nil,
+		checkoutSecurityJobs(42, 7, JobTypeAirbnb, jobs.StatusPendingPayment),
 		func(
 			params *stripe.CheckoutSessionParams,
 		) (*stripe.CheckoutSession, error) {
@@ -570,7 +570,7 @@ func TestService_CreateCheckoutSession_StripeError(t *testing.T) {
 			SuccessURL: "http://localhost:3000/success",
 			CancelURL:  "http://localhost:3000/cancel",
 		},
-		nil,
+		checkoutSecurityJobs(42, 7, JobTypeAirbnb, jobs.StatusPendingPayment),
 		func(
 			params *stripe.CheckoutSessionParams,
 		) (*stripe.CheckoutSession, error) {
@@ -596,10 +596,11 @@ func TestService_CreateCheckoutSession_StripeError(t *testing.T) {
 
 func TestService_CompletePayment_Success(t *testing.T) {
 	payment := &PostingPayment{
-		ID:     10,
-		JobID:  25,
-		UserID: 7,
-		Status: PaymentStatusPending,
+		StripeCheckoutSessionID: "cs_test_123",
+		ID:                      10,
+		JobID:                   25,
+		UserID:                  7,
+		Status:                  PaymentStatusPending,
 	}
 
 	setIntentCalled := false
@@ -704,8 +705,10 @@ func TestService_CompletePayment_Success(t *testing.T) {
 
 func TestService_CompletePayment_AlreadyPaid(t *testing.T) {
 	payment := &PostingPayment{
-		ID:     10,
-		Status: PaymentStatusPaid,
+		StripePaymentIntentID:   "pi_test_123",
+		StripeCheckoutSessionID: "cs_test_123",
+		ID:                      10,
+		Status:                  PaymentStatusPaid,
 	}
 
 	setIntentCalled := false
@@ -805,8 +808,9 @@ func TestService_CompletePayment_InvalidStatus(t *testing.T) {
 			sessionID string,
 		) (*PostingPayment, error) {
 			return &PostingPayment{
-				ID:     10,
-				Status: PaymentStatusFailed,
+				StripeCheckoutSessionID: "cs_test_123",
+				ID:                      10,
+				Status:                  PaymentStatusFailed,
 			}, nil
 		},
 	}
@@ -902,8 +906,8 @@ func testJobsService() *jobs.Service {
 		job: &jobs.Job{
 			ID:       25,
 			ClientID: 7,
-			JobType:  "domestic",
-			Status:   jobs.StatusOpen,
+			JobType:  JobTypeDomestic,
+			Status:   jobs.StatusPendingPayment,
 		},
 	}
 
@@ -996,4 +1000,60 @@ func TestService_CreatePayment_UnsupportedJobType(t *testing.T) {
 			err,
 		)
 	}
+}
+
+func (m *mockPaygRepository) CompletePaymentAtomic(
+	ctx context.Context,
+	paymentID uint,
+	sessionID string,
+	paymentIntentID string,
+) (*PostingPayment, error) {
+	payment, err := m.GetByCheckoutSessionID(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	if payment == nil ||
+		payment.ID != paymentID ||
+		payment.StripeCheckoutSessionID != sessionID {
+		return nil, ErrInvalidPayment
+	}
+
+	if payment.StripePaymentIntentID != "" &&
+		payment.StripePaymentIntentID != paymentIntentID {
+		return nil, ErrInvalidPaymentIntent
+	}
+
+	if payment.Status == PaymentStatusPaid {
+		if payment.StripePaymentIntentID != paymentIntentID {
+			return nil, ErrInvalidPaymentIntent
+		}
+
+		return payment, nil
+	}
+
+	if payment.Status != PaymentStatusPending {
+		return nil, ErrInvalidStatus
+	}
+
+	if err := m.SetStripePaymentIntent(
+		ctx,
+		paymentID,
+		paymentIntentID,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := m.UpdateStatus(
+		ctx,
+		paymentID,
+		PaymentStatusPaid,
+	); err != nil {
+		return nil, err
+	}
+
+	payment.StripePaymentIntentID = paymentIntentID
+	payment.Status = PaymentStatusPaid
+
+	return payment, nil
 }

@@ -2,6 +2,7 @@ package bookings
 
 import (
 	"context"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -35,23 +36,30 @@ type AvailabilityChecker interface {
 }
 
 type Service struct {
-	repo                     Repository
-	emailService             *emaildomain.Service
-	reviewsService           *reviewsdomain.Service
-	favoritesService         *favoritesdomain.Service
-	preferredCleanersService *preferredcleanersdomain.Service
-	bookingTimeLineService   *bookingtimelinedomain.Service
-	notificationsService     *notificationsdomain.Service
-	availabilityChecker      AvailabilityChecker
-	xpMilestoneAwarder       BookingXPMilestoneAwarder
-	confirmedBookingCounter  ConfirmedBookingCounter
-	RepeatClientCounter      RepeatClientCounter
-	companyAttribution       BookingCompanyAttribution
-	companyPlacementCounter  CompanyPlacementCounter
+	recurringBookingRepo      RecurringBookingRepository
+	recurringCancellationRepo RecurringBookingCancellationRepository
+	repo                      Repository
+	emailService              *emaildomain.Service
+	reviewsService            *reviewsdomain.Service
+	favoritesService          *favoritesdomain.Service
+	preferredCleanersService  *preferredcleanersdomain.Service
+	bookingTimeLineService    *bookingtimelinedomain.Service
+	notificationsService      *notificationsdomain.Service
+	availabilityChecker       AvailabilityChecker
+	rateAgreementRepo         RateAgreementRepository
+	xpMilestoneAwarder        BookingXPMilestoneAwarder
+	confirmedBookingCounter   ConfirmedBookingCounter
+	RepeatClientCounter       RepeatClientCounter
+	companyAttribution        BookingCompanyAttribution
+	bookingPropertyAuthorizer BookingPropertyAuthorizer
+	hiringCompanyAuthorizer   HiringCompanyAuthorizer
+	companyPlacementCounter   CompanyPlacementCounter
+	reputationRefresher       func(ctx context.Context, cleanerID uint) error
 }
 
 type BookingCompanyAttribution interface {
 	GetHiringCompanyID(ctx context.Context, jobID uint, clientID uint) (*uint, error)
+	GetJobAttribution(ctx context.Context, jobID uint, clientID uint, authorizer BookingPropertyAuthorizer) (*BookingJobAttribution, error)
 	ValidateProviderCompany(ctx context.Context, companyID uint, cleanerID uint) error
 }
 
@@ -67,16 +75,32 @@ func NewService(repo Repository, emailService *emaildomain.Service, reviewsServi
 	}
 }
 
+func (s *Service) SetBookingPropertyAuthorizer(
+	authorizer BookingPropertyAuthorizer,
+) {
+	s.bookingPropertyAuthorizer = authorizer
+}
+
 func (s *Service) SetCompanyAttribution(
 	attribution BookingCompanyAttribution,
 ) {
 	s.companyAttribution = attribution
 }
 
+func (s *Service) SetRateAgreementRepository(
+	repo RateAgreementRepository,
+) {
+	s.rateAgreementRepo = repo
+}
 func (s *Service) SetAvailabilityChecker(
 	checker AvailabilityChecker,
 ) {
 	s.availabilityChecker = checker
+}
+
+func (s *Service) SetReputationRefresher(refresher func(ctx context.Context, cleanerID uint) error,
+) {
+	s.reputationRefresher = refresher
 }
 
 func (s *Service) Create(ctx context.Context, clientID uint, req CreateBookingRequest) (*Booking, error) {
@@ -125,6 +149,54 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateBookingRe
 		if parsedStart.Before(time.Now()) {
 			return nil, ErrInvalidInput
 		}
+
+		scheduledAt = &parsedStart
+		scheduledEndAt = &parsedEnd
+	}
+
+	if s.companyAttribution == nil {
+		return nil, ErrInvalidInput
+	}
+
+	attribution, err := s.companyAttribution.GetJobAttribution(
+		ctx,
+		req.JobID,
+		clientID,
+		s.bookingPropertyAuthorizer,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if attribution == nil {
+		return nil, ErrInvalidInput
+	}
+
+	if err := s.authorizeHiringCompany(
+		ctx,
+		clientID,
+		attribution.HiringCompanyID,
+	); err != nil {
+		return nil, err
+	}
+
+	if req.ProviderCompanyID != nil {
+		if *req.ProviderCompanyID == 0 {
+			return nil, ErrInvalidInput
+		}
+
+		if err := s.companyAttribution.ValidateProviderCompany(
+			ctx,
+			*req.ProviderCompanyID,
+			req.CleanerID,
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	if scheduledAt != nil {
+		parsedStart := *scheduledAt
+		parsedEnd := *scheduledEndAt
 
 		conflictStart := parsedStart
 		conflictEnd := parsedEnd
@@ -179,35 +251,6 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateBookingRe
 			}
 		}
 
-		scheduledAt = &parsedStart
-		scheduledEndAt = &parsedEnd
-	}
-
-	if s.companyAttribution == nil {
-		return nil, ErrInvalidInput
-	}
-
-	hiringCompanyID, err := s.companyAttribution.GetHiringCompanyID(
-		ctx,
-		req.JobID,
-		clientID,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	if req.ProviderCompanyID != nil {
-		if *req.ProviderCompanyID == 0 {
-			return nil, ErrInvalidInput
-		}
-
-		if err := s.companyAttribution.ValidateProviderCompany(
-			ctx,
-			*req.ProviderCompanyID,
-			req.CleanerID,
-		); err != nil {
-			return nil, err
-		}
 	}
 
 	booking := &Booking{
@@ -215,15 +258,46 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateBookingRe
 		ApplicationID:     req.ApplicationID,
 		ClientID:          clientID,
 		CleanerID:         req.CleanerID,
-		HiringCompanyID:   hiringCompanyID,
+		HiringCompanyID:   attribution.HiringCompanyID,
+		PropertyID:        attribution.PropertyID,
 		ProviderCompanyID: nil,
 		Status:            "pending",
 		ScheduledAt:       scheduledAt,
 		ScheduledEndAt:    scheduledEndAt,
 	}
 
-	if err := s.repo.Create(ctx, booking); err != nil {
-		return nil, err
+	if scheduledAt != nil {
+		creator, ok := s.repo.(ScheduledBookingCreator)
+		if !ok {
+			return nil, ErrInvalidInput
+		}
+
+		bufferMinutes := 0
+		if s.availabilityChecker != nil {
+			var err error
+			bufferMinutes, err = s.availabilityChecker.BookingBufferMinutes(
+				ctx,
+				req.CleanerID,
+			)
+			if err != nil {
+				return nil, err
+			}
+			if bufferMinutes < 0 {
+				return nil, ErrInvalidInput
+			}
+		}
+
+		if err := creator.CreateScheduled(
+			ctx,
+			booking,
+			bufferMinutes,
+		); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.repo.Create(ctx, booking); err != nil {
+			return nil, err
+		}
 	}
 
 	if s.bookingTimeLineService != nil {
@@ -437,12 +511,24 @@ func (s *Service) Complete(ctx context.Context, bookingID uint, userID uint, rol
 		return nil, ErrForbidden
 	}
 
-	if err := s.repo.Complete(ctx, bookingID, "completed"); err != nil {
+	if err := s.repo.CompleteWithJobTransaction(
+		ctx,
+		bookingID,
+		booking.JobID,
+		booking.CleanerID,
+	); err != nil {
 		return nil, err
 	}
 
-	if err := s.repo.MarkJobCompleted(ctx, booking.JobID); err != nil {
-		return nil, err
+	if s.reputationRefresher != nil {
+		if err := s.reputationRefresher(ctx, booking.CleanerID); err != nil {
+			log.Printf(
+				"Reputation refresh failed for cleaner %d after booking %d completion: %v",
+				booking.CleanerID,
+				bookingID,
+				err,
+			)
+		}
 	}
 
 	if s.bookingTimeLineService != nil {
@@ -505,6 +591,17 @@ func (s *Service) Cancel(ctx context.Context, bookingID uint, userID uint, role 
 
 	if err := s.repo.Cancel(ctx, bookingID, userID, req.Reason); err != nil {
 		return nil, err
+	}
+
+	if userID == booking.CleanerID && s.reputationRefresher != nil {
+		if err := s.reputationRefresher(ctx, booking.CleanerID); err != nil {
+			log.Printf(
+				"Reputation refresh failed for cleaner %d after booking %d cancellation: %v",
+				booking.CleanerID,
+				bookingID,
+				err,
+			)
+		}
 	}
 
 	if s.bookingTimeLineService != nil {
@@ -607,6 +704,17 @@ func (s *Service) Close(ctx context.Context, bookingID uint, userID uint, role s
 
 	if err := s.repo.CloseWithTransaction(ctx, transcation); err != nil {
 		return nil, err
+	}
+
+	if s.reputationRefresher != nil {
+		if err := s.reputationRefresher(ctx, booking.CleanerID); err != nil {
+			log.Printf(
+				"Reputation refresh failed for cleaner %d after booking %d closure: %v",
+				booking.CleanerID,
+				bookingID,
+				err,
+			)
+		}
 	}
 
 	s.awardBookingMilestones(ctx, booking.CleanerID, req.ClientRating)
@@ -796,6 +904,17 @@ func (s *Service) ReviewNoShow(ctx context.Context, bookingID uint, userID uint,
 		req.Note,
 	); err != nil {
 		return nil, err
+	}
+
+	if req.Decision == "confirmed" && s.reputationRefresher != nil {
+		if err := s.reputationRefresher(ctx, booking.CleanerID); err != nil {
+			log.Printf(
+				"Reputation refresh failed for cleaner %d after booking %d confirmed no-show: %v",
+				booking.CleanerID,
+				bookingID,
+				err,
+			)
+		}
 	}
 
 	if s.bookingTimeLineService != nil {

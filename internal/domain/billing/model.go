@@ -19,16 +19,26 @@ type BillingCustomer struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
+type BillingCustomerCreationAttempt struct {
+	ID               uint
+	UserID           uint
+	IdempotencyKey   string
+	Status           string
+	StripeCustomerID *string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
 type CheckoutSessionRecord struct {
-	ID                   uint      `json:"id"`
-	UserID               uint      `json:"user_id"`
-	PlanID               uint      `json:"plan_id"`
-	StripeSessionID      string    `json:"stripe_session_id"`
-	StripeCustomerID     string    `json:"stripe_customer_id"`
-	StripeSubscriptionID string    `json:"stripe_subscription_id"`
-	Status               string    `json:"status"`
-	CreatedAt            time.Time `json:"created_at"`
-	UpdatedAt            time.Time `json:"updated_at"`
+	PurchaseStripePriceID string
+	ID                    uint      `json:"id"`
+	UserID                uint      `json:"user_id"`
+	PlanID                uint      `json:"plan_id"`
+	StripeSessionID       string    `json:"stripe_session_id"`
+	StripeCustomerID      string    `json:"stripe_customer_id"`
+	StripeSubscriptionID  string    `json:"stripe_subscription_id"`
+	Status                string    `json:"status"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
 }
 
 type PromoCode struct {

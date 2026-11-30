@@ -3,10 +3,12 @@ package verifications
 import "time"
 
 const (
-	VerificationTypeID          = "id_check"
-	VerificationTypeDBS         = "dbs_check"
-	VerificationTypeInsurance   = "insurance"
-	VerificationTypeRightToWork = "right_to_work"
+	VerificationTypeID                   = "id_check"
+	VerificationTypeDBS                  = "dbs_check"
+	VerificationTypeInsurance            = "insurance"
+	VerificationTypeRightToWork          = "right_to_work"
+	VerificationTypeUTR                  = "utr_check"
+	VerificationTypeBusinessRegistration = "business_registration"
 
 	StatusPending  = "pending"
 	StatusApproved = "approved"
@@ -25,6 +27,8 @@ type VerificationRequest struct {
 	ExpiredAt          *time.Time `json:"expired_at,omitempty"`
 	VerificationMethod string     `json:"verification_method,omitempty"`
 	EvidenceReference  string     `json:"evidence_reference,omitempty"`
+	CompanyID          *uint      `json:"company_id,omitempty"`
+	SubmittedBy        *uint      `json:"submitted_by,omitempty"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 }

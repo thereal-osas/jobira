@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"sort"
+	"time"
 )
 
 var jobMilestones = []struct {
@@ -22,11 +23,70 @@ var jobMilestones = []struct {
 }
 
 type Service struct {
-	repo Repository
+	repo        Repository
+	credentials CredentialRepository
 }
 
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
+}
+
+func (s *Service) WithCredentialRepository(repo CredentialRepository) *Service {
+	s.credentials = repo
+	return s
+}
+
+func (s *Service) enrichCleanerCredentials(ctx context.Context, r *CleanerReputation) error {
+	if r == nil {
+		return nil
+	}
+
+	r.CredentialScoreMax = MaxCredentialScore
+
+	if s.credentials == nil {
+		return nil
+	}
+
+	records, err := s.credentials.GetCleanerCredentials(ctx, r.CleanerID)
+	if err != nil {
+		return err
+	}
+
+	r.CredentialScore = calculateCleanerCredentialScore(records, time.Now())
+	return nil
+}
+
+func (s *Service) enrichLeaderboardCredentials(ctx context.Context, entries []LeaderboardEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+
+	ids := make([]uint, 0, len(entries))
+
+	for i := range entries {
+		entries[i].CredentialScoreMax = MaxCredentialScore
+		ids = append(ids, entries[i].CleanerID)
+	}
+
+	if s.credentials == nil {
+		return nil
+	}
+
+	records, err := s.credentials.GetCleanerCredentialsBatch(ctx, ids)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now()
+
+	for i := range entries {
+		entries[i].CredentialScore = calculateCleanerCredentialScore(
+			records[entries[i].CleanerID],
+			now,
+		)
+	}
+
+	return nil
 }
 
 func (s *Service) GetByCleanerID(ctx context.Context, cleanerID uint) (*CleanerReputation, error) {
@@ -55,6 +115,10 @@ func (s *Service) GetByCleanerID(ctx context.Context, cleanerID uint) (*CleanerR
 
 	enrichReputation(reputation)
 
+	if err := s.enrichCleanerCredentials(ctx, reputation); err != nil {
+		return nil, err
+	}
+
 	if err := s.repo.UpdateBadge(ctx, cleanerID, reputation.Badge); err != nil {
 		return nil, err
 	}
@@ -82,6 +146,10 @@ func (s *Service) Refresh(ctx context.Context, cleanerID uint) (*CleanerReputati
 
 	enrichReputation(reputation)
 
+	if err := s.enrichCleanerCredentials(ctx, reputation); err != nil {
+		return nil, err
+	}
+
 	if err := s.repo.UpdateBadge(ctx, cleanerID, reputation.Badge); err != nil {
 		return nil, err
 	}
@@ -104,6 +172,10 @@ func (s *Service) ListLeaderboard(
 
 	for i := range entries {
 		enrichLeaderboardEntry(&entries[i])
+	}
+
+	if err := s.enrichLeaderboardCredentials(ctx, entries); err != nil {
+		return nil, err
 	}
 
 	sortLeaderboardEntries(
@@ -152,14 +224,15 @@ func normaliseLeaderboardFilters(
 	}
 
 	switch filters.SortBy {
-	case "reliability",
+	case "reputation",
+		"reliability",
 		"rating",
 		"completed_jobs",
 		"repeat_clients",
 		"response_rate",
 		"recommendation":
 	default:
-		filters.SortBy = "reliability"
+		filters.SortBy = "reputation"
 	}
 
 	switch filters.SortOrder {
@@ -200,6 +273,7 @@ func enrichLeaderboardEntry(
 
 		TotalBookings:        entry.TotalBookings,
 		CleanerCancellations: entry.CleanerCancellations,
+		ConfirmedNoShows:     entry.ConfirmedNoShows,
 
 		EligibleResponseMessages: entry.EligibleResponseMessages,
 		RespondedMessages:        entry.RespondedMessages,
@@ -255,6 +329,12 @@ func compareLeaderboardEntries(
 	sortBy string,
 ) int {
 	switch sortBy {
+	case "reputation":
+		return compareInt(
+			left.ReputationScore,
+			right.ReputationScore,
+		)
+
 	case "rating":
 		return compareFloat64(
 			left.AverageRating,
@@ -285,10 +365,16 @@ func compareLeaderboardEntries(
 			right.RecommendationPercentage,
 		)
 
-	default:
+	case "reliability":
 		return compareInt(
 			left.ReliabilityScore,
 			right.ReliabilityScore,
+		)
+
+	default:
+		return compareInt(
+			left.ReputationScore,
+			right.ReputationScore,
 		)
 	}
 }
@@ -410,7 +496,8 @@ func calculateCompletionRate(
 
 	reliabilityBookings :=
 		reputation.CompletedJobs +
-			reputation.CleanerCancellations
+			reputation.CleanerCancellations +
+			reputation.ConfirmedNoShows
 
 	if reliabilityBookings <= 0 {
 		return 0
@@ -433,7 +520,8 @@ func calculateCancellationRate(
 
 	reliabilityBookings :=
 		reputation.CompletedJobs +
-			reputation.CleanerCancellations
+			reputation.CleanerCancellations +
+			reputation.ConfirmedNoShows
 
 	if reliabilityBookings <= 0 {
 		return 0
@@ -477,7 +565,8 @@ func calculateReliabilityScore(
 	// for a reliability score.
 	reliabilityBookings :=
 		reputation.CompletedJobs +
-			reputation.CleanerCancellations
+			reputation.CleanerCancellations +
+			reputation.ConfirmedNoShows
 
 	if reliabilityBookings <= 0 {
 		return 0
@@ -497,8 +586,7 @@ func calculateReliabilityScore(
 		reputation.RecommendationPercentage,
 	) * 0.20
 
-	cancellationReliability := 100 -
-		reputation.CancellationRate
+	cancellationReliability := reputation.CompletionRate
 
 	cancellationScore := float64(
 		clampPercentage(

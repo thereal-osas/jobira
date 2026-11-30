@@ -4,8 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/rodrigueghenda/jobira/internal/adminaudit"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
+	"github.com/rodrigueghenda/jobira/internal/bookingsecurity"
 )
 
 type SQLRepository struct {
@@ -19,9 +23,62 @@ func (r *SQLRepository) Create(
 	ctx context.Context,
 	booking *Booking,
 ) error {
+	if booking == nil ||
+		booking.JobID == 0 ||
+		booking.ClientID == 0 ||
+		booking.CleanerID == 0 {
+		return ErrInvalidInput
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if err := bookingsecurity.LockBookingUsers(
+		ctx,
+		tx,
+		booking.ClientID,
+		booking.CleanerID,
+	); err != nil {
+		if errors.Is(err, bookingsecurity.ErrForbidden) {
+			return ErrForbidden
+		}
+		return err
+	}
+
+	if err := bookingsecurity.LockPermissions(
+		ctx,
+		tx,
+		booking.ClientID,
+		booking.HiringCompanyID,
+		booking.PropertyID,
+	); err != nil {
+		if errors.Is(err, bookingsecurity.ErrForbidden) {
+			return ErrForbidden
+		}
+		return err
+	}
+
+	if err := bookingsecurity.LockJobAttribution(
+		ctx,
+		tx,
+		booking.JobID,
+		booking.ClientID,
+		booking.HiringCompanyID,
+		booking.PropertyID,
+	); err != nil {
+		if errors.Is(err, bookingsecurity.ErrForbidden) {
+			return ErrForbidden
+		}
+		return err
+	}
+
 	query := `
 		INSERT INTO bookings (
 			job_id,
+			property_id,
 			application_id,
 			client_id,
 			cleaner_id,
@@ -33,16 +90,21 @@ func (r *SQLRepository) Create(
 			created_at,
 			updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
 		RETURNING id, created_at, updated_at
 	`
 
 	now := time.Now()
 
-	err := r.db.QueryRowContext(
+	var persistedID uint
+	var persistedCreatedAt time.Time
+	var persistedUpdatedAt time.Time
+
+	err = tx.QueryRowContext(
 		ctx,
 		query,
 		booking.JobID,
+		booking.PropertyID,
 		booking.ApplicationID,
 		booking.ClientID,
 		booking.CleanerID,
@@ -53,9 +115,9 @@ func (r *SQLRepository) Create(
 		booking.ScheduledEndAt,
 		now,
 	).Scan(
-		&booking.ID,
-		&booking.CreatedAt,
-		&booking.UpdatedAt,
+		&persistedID,
+		&persistedCreatedAt,
+		&persistedUpdatedAt,
 	)
 
 	if err != nil {
@@ -69,6 +131,14 @@ func (r *SQLRepository) Create(
 		return err
 	}
 
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	booking.ID = persistedID
+	booking.CreatedAt = persistedCreatedAt
+	booking.UpdatedAt = persistedUpdatedAt
+
 	return nil
 }
 
@@ -77,6 +147,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Booking, error) 
 		SELECT
 			id,
 			job_id,
+			property_id,
 			application_id,
 			client_id,
 			cleaner_id,
@@ -140,6 +211,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Booking, error) 
 	err := r.db.QueryRowContext(ctx, query, id).Scan(
 		&booking.ID,
 		&booking.JobID,
+		&booking.PropertyID,
 		&applicationID,
 		&booking.ClientID,
 		&booking.CleanerID,
@@ -262,6 +334,7 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Bookin
 		SELECT
 			id,
 			job_id,
+			property_id,
 			application_id,
 			client_id,
 			cleaner_id,
@@ -334,6 +407,7 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Bookin
 		err := rows.Scan(
 			&booking.ID,
 			&booking.JobID,
+			&booking.PropertyID,
 			&applicationID,
 			&booking.ClientID,
 			&booking.CleanerID,
@@ -454,12 +528,25 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Bookin
 }
 
 func (r *SQLRepository) UpdateStatus(ctx context.Context, bookingID uint, status string) error {
+	if bookingID == 0 {
+		return ErrInvalidInput
+	}
+
+	if status == "confirmed" {
+		return ErrBookingConflict
+	}
+
+	if status != "in_progress" {
+		return ErrInvalidInput
+	}
+
 	query := `
-		UPDATE bookings
-		SET status = $1,
-			updated_at = $2
-		WHERE id = $3
-	`
+        UPDATE bookings
+        SET status = $1,
+            updated_at = $2
+        WHERE id = $3
+          AND status = 'confirmed'
+    `
 
 	result, err := r.db.ExecContext(ctx, query, status, time.Now(), bookingID)
 	if err != nil {
@@ -471,11 +558,42 @@ func (r *SQLRepository) UpdateStatus(ctx context.Context, bookingID uint, status
 		return err
 	}
 
-	if rowsAffected == 0 {
+	if rowsAffected > 0 {
+		return nil
+	}
+
+	var currentStatus string
+
+	err = r.db.QueryRowContext(ctx, `
+        SELECT status
+        FROM bookings
+        WHERE id = $1
+    `, bookingID).Scan(&currentStatus)
+
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrBookingNotFound
 	}
 
-	return nil
+	if err != nil {
+		return err
+	}
+
+	return ErrBookingConflict
+}
+func mapBookingConfirmationError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	var pqErr *pq.Error
+
+	if errors.As(err, &pqErr) &&
+		pqErr.Code == "23P01" &&
+		pqErr.Constraint == "bookings_cleaner_no_overlap" {
+		return ErrBookingConflict
+	}
+
+	return err
 }
 
 func (r *SQLRepository) ConfirmWithProvider(
@@ -487,46 +605,110 @@ func (r *SQLRepository) ConfirmWithProvider(
 		return ErrInvalidInput
 	}
 
-	query := `
-		UPDATE bookings
-		SET
-			status = 'confirmed',
-			provider_company_id = $2,
-			updated_at = NOW()
-		WHERE id = $1
-		  AND status = 'pending'
-	`
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 
-	result, err := r.db.ExecContext(
-		ctx,
-		query,
-		bookingID,
-		providerCompanyID,
+	var status string
+	var cleanerID uint
+	var scheduledAt, scheduledEndAt sql.NullTime
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT status, cleaner_id, scheduled_at, scheduled_end_at
+        FROM bookings
+        WHERE id = $1
+        FOR UPDATE
+    `, bookingID).Scan(
+		&status,
+		&cleanerID,
+		&scheduledAt,
+		&scheduledEndAt,
 	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBookingNotFound
+	}
 	if err != nil {
 		return err
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-
-	if rowsAffected == 0 {
+	if status != "pending" {
 		return ErrBookingConflict
 	}
 
-	return nil
-}
+	var clientApprovedAt, cleanerApprovedAt sql.NullTime
 
+	err = tx.QueryRowContext(ctx, `
+        SELECT client_approved_at, cleaner_approved_at
+        FROM booking_rate_agreements
+        WHERE booking_id = $1
+        FOR UPDATE
+    `, bookingID).Scan(
+		&clientApprovedAt,
+		&cleanerApprovedAt,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrAgreementNotApproved
+	}
+	if err != nil {
+		return err
+	}
+
+	if !clientApprovedAt.Valid || !cleanerApprovedAt.Valid {
+		return ErrAgreementNotApproved
+	}
+
+	if err := checkConfirmationSchedule(
+		ctx,
+		tx,
+		bookingID,
+		cleanerID,
+		scheduledAt,
+		scheduledEndAt,
+	); err != nil {
+		return err
+	}
+
+	result, err := tx.ExecContext(ctx, `
+        UPDATE bookings
+        SET status = 'confirmed',
+            provider_company_id = $2,
+            updated_at = NOW()
+        WHERE id = $1
+          AND status = 'pending'
+    `, bookingID, providerCompanyID)
+
+	if err != nil {
+		return mapBookingConfirmationError(err)
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if affected != 1 {
+		return ErrBookingConflict
+	}
+
+	return mapBookingConfirmationError(tx.Commit())
+}
 func (r *SQLRepository) Complete(ctx context.Context, bookingID uint, status string) error {
+	if bookingID == 0 || status != "completed" {
+		return ErrInvalidInput
+	}
+
 	query := `
-		UPDATE bookings
-		SET status = $1,
-			completed_at = $2,
-			updated_at = $2
-		WHERE id = $3
-	`
+        UPDATE bookings
+        SET status = $1,
+            completed_at = $2,
+            updated_at = $2
+        WHERE id = $3
+          AND status IN ('confirmed', 'in_progress')
+    `
 
 	now := time.Now()
 
@@ -540,11 +722,27 @@ func (r *SQLRepository) Complete(ctx context.Context, bookingID uint, status str
 		return err
 	}
 
-	if rowsAffected == 0 {
+	if rowsAffected > 0 {
+		return nil
+	}
+
+	var currentStatus string
+
+	err = r.db.QueryRowContext(ctx, `
+        SELECT status
+        FROM bookings
+        WHERE id = $1
+    `, bookingID).Scan(&currentStatus)
+
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrBookingNotFound
 	}
 
-	return nil
+	if err != nil {
+		return err
+	}
+
+	return ErrBookingConflict
 }
 func (r *SQLRepository) Cancel(
 	ctx context.Context,
@@ -557,15 +755,16 @@ func (r *SQLRepository) Cancel(
 	}
 
 	query := `
-		UPDATE bookings
-		SET
-			status = 'cancelled',
-			cancelled_at = $1,
-			cancellation_reason = $2,
-			cancelled_by = $3,
-			updated_at = $1
-		WHERE id = $4
-	`
+        UPDATE bookings
+        SET
+            status = 'cancelled',
+            cancelled_at = $1,
+            cancellation_reason = $2,
+            cancelled_by = $3,
+            updated_at = $1
+        WHERE id = $4
+          AND status IN ('pending', 'confirmed', 'in_progress')
+    `
 
 	now := time.Now()
 
@@ -586,13 +785,28 @@ func (r *SQLRepository) Cancel(
 		return err
 	}
 
-	if rowsAffected == 0 {
+	if rowsAffected > 0 {
+		return nil
+	}
+
+	var currentStatus string
+
+	err = r.db.QueryRowContext(ctx, `
+        SELECT status
+        FROM bookings
+        WHERE id = $1
+    `, bookingID).Scan(&currentStatus)
+
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrBookingNotFound
 	}
 
-	return nil
-}
+	if err != nil {
+		return err
+	}
 
+	return ErrBookingConflict
+}
 func (r *SQLRepository) GetUserEmail(ctx context.Context, userID uint) (string, error) {
 	query := `
 		SELECT email
@@ -623,6 +837,7 @@ func (r *SQLRepository) Close(ctx context.Context, bookingID uint, rating int, w
 			closed_at = $4,
 			updated_at = $4
 		WHERE id = $5
+          AND status = 'completed'
 	`
 
 	now := time.Now()
@@ -646,7 +861,23 @@ func (r *SQLRepository) Close(ctx context.Context, bookingID uint, rating int, w
 	}
 
 	if rowsAffected == 0 {
-		return ErrBookingNotFound
+		var currentStatus string
+
+		err = r.db.QueryRowContext(ctx, `
+        SELECT status
+        FROM bookings
+        WHERE id = $1
+    `, bookingID).Scan(&currentStatus)
+
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrBookingNotFound
+		}
+
+		if err != nil {
+			return err
+		}
+
+		return ErrBookingConflict
 	}
 
 	return nil
@@ -727,7 +958,22 @@ func (r *SQLRepository) CloseWithTransaction(ctx context.Context, input CloseBoo
 	}
 
 	if rowsAffected == 0 {
-		return ErrInvalidInput
+		var currentStatus string
+
+		err = tx.QueryRowContext(ctx, `
+        SELECT status
+        FROM bookings
+        WHERE id = $1
+    `, input.BookingID).Scan(&currentStatus)
+
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrBookingNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		return ErrBookingConflict
 	}
 
 	createReviewQuery := `
@@ -1016,6 +1262,35 @@ func (r *SQLRepository) ReviewNoShow(ctx context.Context, bookingID uint, review
 		return ErrInvalidNoShowDecision
 	}
 
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var previousStatus string
+	var previousNoShowStatus string
+	var previousNote string
+
+	err = tx.QueryRowContext(ctx, `
+    SELECT status,
+           COALESCE(no_show_status, 'none'),
+           COALESCE(no_show_review_note, '')
+    FROM bookings
+    WHERE id = $1
+    FOR UPDATE
+`, bookingID).Scan(
+		&previousStatus,
+		&previousNoShowStatus,
+		&previousNote,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNoShowAlreadyReviewed
+	}
+	if err != nil {
+		return err
+	}
 	now := time.Now()
 
 	query := `
@@ -1054,7 +1329,7 @@ func (r *SQLRepository) ReviewNoShow(ctx context.Context, bookingID uint, review
 	  )
 `
 
-	result, err := r.db.ExecContext(
+	result, err := tx.ExecContext(
 		ctx,
 		query,
 		decision,   // $1 varchar no_show_status
@@ -1079,7 +1354,35 @@ func (r *SQLRepository) ReviewNoShow(ctx context.Context, bookingID uint, review
 		return ErrNoShowAlreadyReviewed
 	}
 
-	return nil
+	action := "booking.no_show.reject"
+	nextStatus := previousStatus
+
+	if decision == "confirmed" {
+		action = "booking.no_show.confirm"
+		nextStatus = "cancelled"
+	}
+
+	err = adminaudit.Record(ctx, tx, adminaudit.Entry{
+		AdminUserID: reviewedBy,
+		Action:      action,
+		TargetType:  "booking",
+		TargetID:    bookingID,
+		PreviousState: map[string]string{
+			"status":              previousStatus,
+			"no_show_status":      previousNoShowStatus,
+			"no_show_review_note": previousNote,
+		},
+		NewState: map[string]string{
+			"status":              nextStatus,
+			"no_show_status":      decision,
+			"no_show_review_note": note,
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *SQLRepository) CountConfirmedNoShows(ctx context.Context, cleanerID uint, since time.Time) (int, error) {
@@ -1121,6 +1424,7 @@ func (r *SQLRepository) ListUpcomingForReminders(ctx context.Context, now time.T
 		SELECT
 			id,
 			job_id,
+			property_id,
 			application_id,
 			client_id,
 			cleaner_id,
@@ -1165,6 +1469,7 @@ func (r *SQLRepository) ListUpcomingForReminders(ctx context.Context, now time.T
 		if err := rows.Scan(
 			&booking.ID,
 			&booking.JobID,
+			&booking.PropertyID,
 			&applicationID,
 			&booking.ClientID,
 			&booking.CleanerID,

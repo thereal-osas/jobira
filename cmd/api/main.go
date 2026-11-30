@@ -48,6 +48,8 @@ func main() {
 		database,
 	)
 
+	jobRadarDone := startJobRadarWorker(workerCtx, database)
+
 	application, err := app.New(
 		cfg,
 		database,
@@ -145,6 +147,14 @@ func main() {
 		log.Println(
 			"recruitment XP worker shutdown timed out",
 		)
+	}
+
+	select {
+	case <-jobRadarDone:
+		log.Println("job radar worker shutdown complete")
+
+	case <-time.After(10 * time.Second):
+		log.Println("job radar worker shutdown timed out")
 	}
 
 	log.Println(

@@ -20,7 +20,7 @@ type ReputationService interface {
 type UserService interface {
 	ListForAdmin(ctx context.Context, filters usersdomain.AdminUserFilters) (*usersdomain.AdminUserListResponse, error)
 	Suspend(ctx context.Context, userID uint, adminID uint, reason string) (*usersdomain.User, error)
-	Reactivate(ctx context.Context, userID uint) (*usersdomain.User, error)
+	Reactivate(ctx context.Context, userID uint, adminID uint) (*usersdomain.User, error)
 }
 
 type JobService interface {
@@ -95,11 +95,12 @@ func (s *Service) SuspendUser(ctx context.Context, userID uint, adminID uint, re
 	)
 }
 
-func (s *Service) ReactivateUser(ctx context.Context, userID uint) (*usersdomain.User, error) {
-	return s.userService.Reactivate(
-		ctx,
-		userID,
-	)
+func (s *Service) ReactivateUser(ctx context.Context, userID uint, adminID uint) (*usersdomain.User, error) {
+	if userID == 0 || adminID == 0 {
+		return nil, usersdomain.ErrInvalidInput
+	}
+
+	return s.userService.Reactivate(ctx, userID, adminID)
 }
 
 func (s *Service) ListJobs(ctx context.Context, filters jobsdomain.AdminJobFilters) (*jobsdomain.AdminJobListResponse, error) {
@@ -109,7 +110,7 @@ func (s *Service) ListJobs(ctx context.Context, filters jobsdomain.AdminJobFilte
 	)
 }
 
-func (s *Service) ModerateMedia(ctx context.Context, mediaID uint, adminID uint, status profilemediadomain.ModerationStatus, reason string,) error {
+func (s *Service) ModerateMedia(ctx context.Context, mediaID uint, adminID uint, status profilemediadomain.ModerationStatus, reason string) error {
 	if mediaID == 0 || adminID == 0 {
 		return profilemediadomain.ErrInvalidInput
 	}

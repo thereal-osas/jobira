@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/rodrigueghenda/jobira/internal/domain/subscriptionaccess"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/response"
 )
@@ -48,12 +47,8 @@ func (h *Handler) Apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if errors.Is(err, subscriptionaccess.ErrDailyApplicationLimit) {
-		response.Error(
-			w,
-			http.StatusForbidden,
-			"You have reached today's free application limit. Upgrade to Premium for unlimited applications.",
-		)
+	if message, ok := applicationAllowanceMessage(err); ok {
+		response.Error(w, http.StatusForbidden, message)
 		return
 	}
 

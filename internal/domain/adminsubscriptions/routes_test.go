@@ -103,6 +103,21 @@ func TestRegisterRoutes_CreatePlan(t *testing.T) {
 }
 
 func TestRegisterRoutes_UpdatePlan(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("PUT", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.UpdatePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	router := chi.NewRouter()
 
 	RegisterRoutes(
@@ -139,6 +154,21 @@ func TestRegisterRoutes_UpdatePlan(t *testing.T) {
 }
 
 func TestRegisterRoutes_DisablePlan(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("DELETE", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.DisablePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	router := chi.NewRouter()
 
 	RegisterRoutes(

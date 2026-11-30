@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/rodrigueghenda/jobira/internal/adminaudit"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -72,55 +74,58 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*User, error) {
 }
 
 func (r *SQLRepository) Suspend(ctx context.Context, userID uint, adminID uint, reason string) error {
-	query := `
-		UPDATE users
-		SET
-			account_status = 'suspended',
-			suspension_reason = $1,
-			suspended_by = $2,
-			suspended_at = $3,
-			updated_at = $3
-		WHERE id = $4
-	`
+	if userID == 0 || adminID == 0 {
+		return ErrInvalidInput
+	}
 
-	now := time.Now()
+	if userID == adminID {
+		return ErrCannotSuspendSelf
+	}
 
-	result, err := r.db.ExecContext(
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return ErrSuspensionReasonRequired
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var previousStatus string
+
+	err = tx.QueryRowContext(
 		ctx,
-		query,
-		reason,
-		adminID,
-		now,
+		`SELECT account_status
+         FROM users
+         WHERE id = $1
+         FOR UPDATE`,
 		userID,
-	)
-	if err != nil {
-		return err
-	}
+	).Scan(&previousStatus)
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-
-	if rowsAffected == 0 {
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	}
+	if err != nil {
+		return err
+	}
 
-	return nil
-}
+	if previousStatus == "suspended" {
+		return ErrUserAlreadySuspended
+	}
 
-func (r *SQLRepository) Reactivate(ctx context.Context, userID uint) error {
-	query := `
-		UPDATE users
-		SET
-			account_status = 'active',
-			updated_at = $1
-		WHERE id = $2
-	`
-
-	result, err := r.db.ExecContext(
+	result, err := tx.ExecContext(
 		ctx,
-		query,
+		`UPDATE users
+         SET account_status = 'suspended',
+             suspension_reason = $1,
+             suspended_by = $2,
+             suspended_at = $3,
+             updated_at = $3
+         WHERE id = $4`,
+		reason,
+		adminID,
 		time.Now(),
 		userID,
 	)
@@ -128,16 +133,105 @@ func (r *SQLRepository) Reactivate(ctx context.Context, userID uint) error {
 		return err
 	}
 
-	rowsAffected, err := result.RowsAffected()
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrUserNotFound
+	}
+
+	err = adminaudit.Record(ctx, tx, adminaudit.Entry{
+		AdminUserID: adminID,
+		Action:      "user.suspend",
+		TargetType:  "user",
+		TargetID:    userID,
+		Reason:      reason,
+		PreviousState: map[string]string{
+			"account_status": previousStatus,
+		},
+		NewState: map[string]string{
+			"account_status": "suspended",
+		},
+	})
 	if err != nil {
 		return err
 	}
 
-	if rowsAffected == 0 {
+	return tx.Commit()
+}
+
+func (r *SQLRepository) Reactivate(ctx context.Context, userID uint, adminID uint) error {
+	if userID == 0 || adminID == 0 {
+		return ErrInvalidInput
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var previousStatus string
+
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT account_status
+         FROM users
+         WHERE id = $1
+         FOR UPDATE`,
+		userID,
+	).Scan(&previousStatus)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	if previousStatus == "active" {
+		return ErrUserAlreadyActive
+	}
+
+	result, err := tx.ExecContext(
+		ctx,
+		`UPDATE users
+         SET account_status = 'active',
+             updated_at = $1
+         WHERE id = $2`,
+		time.Now(),
+		userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
 		return ErrUserNotFound
 	}
 
-	return nil
+	err = adminaudit.Record(ctx, tx, adminaudit.Entry{
+		AdminUserID: adminID,
+		Action:      "user.reactivate",
+		TargetType:  "user",
+		TargetID:    userID,
+		PreviousState: map[string]string{
+			"account_status": previousStatus,
+		},
+		NewState: map[string]string{
+			"account_status": "active",
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminUserFilters) ([]User, int, error) {

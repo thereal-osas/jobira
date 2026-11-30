@@ -8,7 +8,7 @@ import (
 )
 
 type SQLRepository struct {
-	db *sql.DB
+	db transactionExecutor
 }
 
 func NewSQLRepository(db *sql.DB) *SQLRepository {
@@ -36,7 +36,7 @@ func (r *SQLRepository) CreateIfNotExists(ctx context.Context, userID uint) erro
 			ON CONFLICT (user_id) DO NOTHING 
 	 `
 
-	now := time.Now()
+	now := time.Now().UTC()
 
 	_, err := r.db.ExecContext(ctx, query, userID, now)
 	return err
@@ -113,7 +113,7 @@ func (r *SQLRepository) IncrementApplicationCount(ctx context.Context, userID ui
 		WHERE user_id = $2 	
 	`
 
-	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
+	_, err := r.db.ExecContext(ctx, query, time.Now().UTC(), userID)
 	return err
 }
 
@@ -133,7 +133,7 @@ func (r *SQLRepository) IncrementJobPostCount(ctx context.Context, userID uint) 
 		WHERE user_id = $2 	
 	`
 
-	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
+	_, err := r.db.ExecContext(ctx, query, time.Now().UTC(), userID)
 	return err
 }
 func (r *SQLRepository) SetMonetisationEnabled(ctx context.Context, userID uint, enabled bool) error {
@@ -152,7 +152,7 @@ func (r *SQLRepository) SetMonetisationEnabled(ctx context.Context, userID uint,
 		WHERE user_id = $3  	
 	`
 
-	_, err := r.db.ExecContext(ctx, query, enabled, time.Now(), userID)
+	_, err := r.db.ExecContext(ctx, query, enabled, time.Now().UTC(), userID)
 	return err
 }
 
@@ -163,9 +163,41 @@ func (r *SQLRepository) GetUserSubscriptionAccess(ctx context.Context, userID ui
 	}
 	query := `
 		SELECT
-			us.status,
-			COALESCE(sp.application_limit, 0),
-			COALESCE(sp.job_post_limit, 0)
+			CASE
+    WHEN NOT COALESCE(
+        (sp.is_active = true OR us.status = 'active')
+        AND (
+            (sp.role_type = 'cleaner'
+                AND sp.plan_type IN ('solo', 'duo', 'small_team'))
+            OR (sp.role_type = 'company'
+                AND sp.plan_type = 'company')
+            OR (sp.role_type = 'recruiter'
+                AND sp.plan_type = 'recruiter')
+            OR (sp.role_type = 'client'
+                AND sp.plan_type = 'household')
+        ), false
+    ) THEN 'ineligible'
+    WHEN us.cancel_at IS NOT NULL
+        AND us.cancel_at <= (NOW() AT TIME ZONE 'UTC')
+        THEN 'expired'
+    WHEN us.status = 'active'
+        AND (
+            us.current_period_end IS NULL
+            OR us.current_period_end <= (NOW() AT TIME ZONE 'UTC')
+        ) THEN 'expired'
+    WHEN us.status = 'trial'
+        AND (
+            us.trial_ends_at IS NULL
+            OR us.trial_ends_at <= (NOW() AT TIME ZONE 'UTC')
+        ) THEN 'expired'
+    ELSE us.status
+END,
+CASE
+    WHEN sp.role_type IN ('cleaner', 'company')
+        THEN COALESCE(sp.application_limit, 0)
+    ELSE 0
+END,
+COALESCE(sp.job_post_limit, 0)
 		FROM user_subscriptions us
 		LEFT JOIN subscription_plans sp
 			ON sp.id = us.plan_id 

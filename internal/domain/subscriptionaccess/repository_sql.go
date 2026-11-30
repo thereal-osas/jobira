@@ -7,7 +7,7 @@ import (
 )
 
 type SQLRepository struct {
-	db *sql.DB
+	db transactionExecutor
 }
 
 func NewSQLRepository(db *sql.DB) *SQLRepository {
@@ -29,16 +29,19 @@ func (r *SQLRepository) EnsureDailyAccess(ctx context.Context, userID uint) erro
 		DO NOTHING
 	`
 
-	_, err := r.db.ExecContext(ctx, query, userID, time.Now())
+	_, err := r.db.ExecContext(ctx, query, userID, time.Now().UTC())
 	return err
 }
 
 func (r *SQLRepository) IsLaunchGraceActive(ctx context.Context) (bool, error) {
 	query := `
 		SELECT
-			launch_grace_enabled
-			AND launch_grace_started_at IS NOT NULL
-			AND NOW() < launch_grace_started_at + (launch_grace_days || ' days')::interval
+			COALESCE(launch_grace_enabled, false)
+    AND launch_grace_started_at IS NOT NULL
+    AND COALESCE(launch_grace_days, 0) > 0
+    AND launch_grace_started_at <= (NOW() AT TIME ZONE 'UTC')
+    AND (NOW() AT TIME ZONE 'UTC') <
+        launch_grace_started_at + (launch_grace_days || ' days')::interval
 		FROM platform_access_settings
 		ORDER BY id DESC
 		LIMIT 1
@@ -66,10 +69,19 @@ func (r *SQLRepository) GetCleanerAccessStatus(ctx context.Context, userID uint)
 	query := `
 		SELECT
 		uu.user_id,
-		COALESCE(us.status, 'none'),
+		` + effectiveSubscriptionStatusSQL + `,
+                COALESCE((` + cleanerPaidAccessSQL + `), false),
+COALESCE(sp.application_limit, 0),
 		CASE
 			WHEN uu.trial_started_at IS NOT NULL
-			AND NOW() < uu.trial_started_at + (uu.trial_days || ' days')::interval
+    AND uu.trial_days > 0
+    AND uu.trial_started_at <= (NOW() AT TIME ZONE 'UTC')
+    AND (NOW() AT TIME ZONE 'UTC') <
+        uu.trial_started_at + (uu.trial_days || ' days')::interval
+    AND (
+        uu.trial_ends_at IS NULL
+        OR (NOW() AT TIME ZONE 'UTC') < uu.trial_ends_at
+    )
 			THEN true
 			ELSE false
 		END,	
@@ -80,6 +92,7 @@ func (r *SQLRepository) GetCleanerAccessStatus(ctx context.Context, userID uint)
 		uu.free_job_visibility_delay_minutes
 	FROM user_usage uu
 	LEFT JOIN user_subscriptions us ON us.user_id = uu.user_id
+        LEFT JOIN subscription_plans sp ON sp.id = us.plan_id
 	LEFT JOIN user_daily_access uda 
 		ON uda.user_id = uu.user_id 
 		AND uda.access_date = CURRENT_DATE
@@ -88,10 +101,13 @@ func (r *SQLRepository) GetCleanerAccessStatus(ctx context.Context, userID uint)
 	`
 
 	var status CleanerAccessStatus
+	var paidAccessEligible bool
 
 	err := r.db.QueryRowContext(ctx, query, userID).Scan(
 		&status.UserID,
 		&status.SubscriptionStatus,
+		&paidAccessEligible,
+		&status.PaidApplicationLimit,
 		&status.TrialActive,
 		&status.ApplicationCount,
 		&status.FreeApplicationLimit,
@@ -110,13 +126,12 @@ func (r *SQLRepository) GetCleanerAccessStatus(ctx context.Context, userID uint)
 	}
 
 	status.LaunchGraceActive = launchGraceActive
-	status.Premium = status.SubscriptionStatus == "active"
+	status.Premium = status.SubscriptionStatus == "active" && paidAccessEligible
 
 	status.CanViewJobs = true
-	status.CanApply = status.ApplicationsToday < status.DailyApplicationLimit
+	status.CanApply = cleanerApplicationAllowed(&status)
 
 	if status.Premium {
-		status.CanApply = true
 		status.CanViewClientDetails = true
 		status.HasInstantAlerts = true
 		status.HasPriorityPlacement = true
@@ -157,13 +172,16 @@ func (r *SQLRepository) GetClientAccessStatus(ctx context.Context, userID uint) 
 	query := `
 		SELECT 
 			uu.user_id, 
-			COALESCE(us.status, 'none'),
+			` + effectiveSubscriptionStatusSQL + `,
+                COALESCE((` + postingPaidAccessSQL + `), false),
+COALESCE(sp.job_post_limit, 0),
 			uu.job_post_count,
 			uu.free_job_post_limit,
 			uda.jobs_posted_today, 
 			uu.daily_job_post_limit 
 		FROM user_usage uu 
 		LEFT JOIN user_subscriptions us ON us.user_id = uu.user_id
+        LEFT JOIN subscription_plans sp ON sp.id = us.plan_id
 		LEFT JOIN user_daily_access uda 
 			ON uda.user_id = uu.user_id 
 			AND uda.access_date = CURRENT_DATE
@@ -172,10 +190,13 @@ func (r *SQLRepository) GetClientAccessStatus(ctx context.Context, userID uint) 
 	`
 
 	var status ClientAccessStatus
+	var paidAccessEligible bool
 
 	err := r.db.QueryRowContext(ctx, query, userID).Scan(
 		&status.UserID,
 		&status.SubscriptionStatus,
+		&paidAccessEligible,
+		&status.PaidJobPostLimit,
 		&status.JobPostCount,
 		&status.FreeJobPostLimit,
 		&status.JobsPostedToday,
@@ -191,7 +212,7 @@ func (r *SQLRepository) GetClientAccessStatus(ctx context.Context, userID uint) 
 	}
 
 	status.LaunchGraceActive = launchGraceActive
-	status.Premium = status.SubscriptionStatus == "active"
+	status.Premium = status.SubscriptionStatus == "active" && paidAccessEligible
 
 	status.CanPostJob = status.JobsPostedToday < status.DailyJobPostLimit
 	status.CanViewApplicants = true
@@ -199,7 +220,7 @@ func (r *SQLRepository) GetClientAccessStatus(ctx context.Context, userID uint) 
 	status.CanUseRepeatBooking = true
 
 	if status.Premium {
-		status.CanPostJob = true
+		status.CanPostJob = paidPostingAllowed(&status)
 		status.UpgradeMessage = ""
 		return &status, nil
 	}
@@ -234,7 +255,7 @@ func (r *SQLRepository) IncrementApplicationsToday(ctx context.Context, userID u
 		AND access_date = CURRENT_DATE	
 	`
 
-	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
+	_, err := r.db.ExecContext(ctx, query, time.Now().UTC(), userID)
 	return err
 }
 
@@ -252,7 +273,7 @@ func (r *SQLRepository) IncrementJobsPostToday(ctx context.Context, userID uint)
 		AND access_date = CURRENT_DATE	
 	`
 
-	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
+	_, err := r.db.ExecContext(ctx, query, time.Now().UTC(), userID)
 	return err
 }
 
@@ -277,6 +298,6 @@ func (r *SQLRepository) EnsureUserUsage(ctx context.Context, userID uint) error 
 		ON CONFLICT (user_id) DO NOTHING
 	`
 
-	_, err := r.db.ExecContext(ctx, query, userID, time.Now())
+	_, err := r.db.ExecContext(ctx, query, userID, time.Now().UTC())
 	return err
 }

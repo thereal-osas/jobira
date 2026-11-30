@@ -21,6 +21,7 @@ func (r *SQLRepository) Create(ctx context.Context, job *Job) error {
 	INSERT INTO jobs (
 		client_id,
 		company_id,
+                property_id,
 		title,
 		description,
 		location,
@@ -32,10 +33,11 @@ func (r *SQLRepository) Create(ctx context.Context, job *Job) error {
 		status,
 		created_at,
 		updated_at,
-		reposted_from_job_id
-		idempotency_key
+		reposted_from_job_id,
+		idempotency_key,
+		idempotency_request_hash
 	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 	RETURNING id
 	`
 
@@ -53,6 +55,7 @@ func (r *SQLRepository) Create(ctx context.Context, job *Job) error {
 		query,
 		job.ClientID,
 		job.CompanyID,
+		job.PropertyID,
 		job.Title,
 		job.Description,
 		job.Location,
@@ -66,6 +69,7 @@ func (r *SQLRepository) Create(ctx context.Context, job *Job) error {
 		job.UpdatedAt,
 		job.RepostedFromJobID,
 		job.IdempotencyKey,
+		job.IdempotencyRequestHash,
 	).Scan(&job.ID)
 }
 
@@ -75,6 +79,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Job, error) {
 		id,
 		client_id,
 		company_id,
+		property_id,
 		title,
 		description,
 		location,
@@ -97,6 +102,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Job, error) {
 		&job.ID,
 		&job.ClientID,
 		&job.CompanyID,
+		&job.PropertyID,
 		&job.Title,
 		&job.Description,
 		&job.Location,
@@ -127,6 +133,7 @@ func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
 			id,
 			client_id,
 			company_id,
+			property_id,
 			title,
 			description,
 			location,
@@ -159,6 +166,7 @@ func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
 			&job.ID,
 			&job.ClientID,
 			&job.CompanyID,
+			&job.PropertyID,
 			&job.Title,
 			&job.Description,
 			&job.Location,
@@ -192,6 +200,7 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Jo
 			id,
 			client_id,
 			company_id,
+			property_id,
 			title,
 			description,
 			location,
@@ -224,6 +233,7 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Jo
 			&job.ID,
 			&job.ClientID,
 			&job.CompanyID,
+			&job.PropertyID,
 			&job.Title,
 			&job.Description,
 			&job.Location,
@@ -264,7 +274,11 @@ func (r *SQLRepository) Update(ctx context.Context, job *Job) error {
 			listing_type = $7,
 			budget = $8,
 			status = $9,
-			updated_at = $10
+            updated_at = $10,
+            property_id = CASE
+                WHEN $12::boolean THEN $13::bigint
+                ELSE property_id
+            END
 		WHERE id = $11
 	`
 
@@ -284,6 +298,8 @@ func (r *SQLRepository) Update(ctx context.Context, job *Job) error {
 		job.Status,
 		job.UpdatedAt,
 		job.ID,
+		job.propertyIDChanged,
+		job.PropertyID,
 	)
 
 	if err != nil {
@@ -299,6 +315,7 @@ func (r *SQLRepository) Update(ctx context.Context, job *Job) error {
 		return ErrJobNotFound
 	}
 
+	job.propertyIDChanged = false
 	return nil
 }
 
@@ -310,7 +327,7 @@ func (r *SQLRepository) Delete(ctx context.Context, id uint) error {
 
 	results, err := r.db.ExecContext(ctx, query, id)
 	if err != nil {
-		return err
+		return classifyJobDeletionError(err)
 	}
 
 	rowsAffected, err := results.RowsAffected()
@@ -331,6 +348,7 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchJobRequest) ([]Job
 			id,
 			client_id,
 			company_id,
+			property_id,
 			title,
 			description,
 			location,
@@ -391,6 +409,7 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchJobRequest) ([]Job
 			&job.ID,
 			&job.ClientID,
 			&job.CompanyID,
+			&job.PropertyID,
 			&job.Title,
 			&job.Description,
 			&job.Location,
@@ -491,6 +510,7 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminJobFilter
 			id,
 			client_id,
 			company_id,
+			property_id,
 			title,
 			description,
 			location,
@@ -532,6 +552,7 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminJobFilter
 			&job.ID,
 			&job.ClientID,
 			&job.CompanyID,
+			&job.PropertyID,
 			&job.Title,
 			&job.Description,
 			&job.Location,
@@ -598,7 +619,7 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 
 	query := `
 		INSERT INTO jobs (
-			client_id, company_id, title, description,
+			client_id, company_id, property_id, title, description,
 			location, latitude, longitude, job_type,
 			listing_type, budget, status, created_at,
 			updated_at, reposted_from_job_id,
@@ -606,12 +627,12 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 		)
 		VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8,
-			$9, $10, $11, $12, $13, $14, $15, $16
+			$9, $10, $11, $12, $13, $14, $15, $16, $17
 		)
 		RETURNING id
 	`
 
-	now := time.Now()
+	now := time.Now().UTC()
 	if job.Status == "" {
 		job.Status = StatusOpen
 	}
@@ -620,7 +641,7 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 
 	err = tx.QueryRowContext(
 		ctx, query,
-		job.ClientID, job.CompanyID, job.Title,
+		job.ClientID, job.CompanyID, job.PropertyID, job.Title,
 		job.Description, job.Location, job.Latitude,
 		job.Longitude, job.JobType, job.ListingType,
 		job.Budget, job.Status, job.CreatedAt,
@@ -629,31 +650,6 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 	).Scan(&job.ID)
 	if err != nil {
 		return err
-	}
-
-	if countDaily {
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO user_daily_access (
-				user_id, access_date, applications_today,
-				jobs_posted_today, created_at, updated_at
-			)
-				VALUES ($1, CURRENT_DATE, 0, 0, $2, $2)
-				ON CONFLICT (user_id, access_date) DO NOTHING
-		`, job.ClientID, now)
-		if err != nil {
-			return err
-		}
-
-		_, err = tx.ExecContext(ctx, `
-			UPDATE user_daily_access
-			SET jobs_posted_today = jobs_posted_today + 1,
-				updated_at = $2
-			WHERE user_id = $1
-				AND access_date = CURRENT_DATE
-		`, job.ClientID, now)
-		if err != nil {
-			return err
-		}
 	}
 
 	if countUsage {
@@ -682,13 +678,38 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 		}
 	}
 
+	if countDaily {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO user_daily_access (
+				user_id, access_date, applications_today,
+				jobs_posted_today, created_at, updated_at
+			)
+				VALUES ($1, CURRENT_DATE, 0, 0, $2, $2)
+				ON CONFLICT (user_id, access_date) DO NOTHING
+		`, job.ClientID, now)
+		if err != nil {
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx, `
+			UPDATE user_daily_access
+			SET jobs_posted_today = jobs_posted_today + 1,
+				updated_at = $2
+			WHERE user_id = $1
+				AND access_date = CURRENT_DATE
+		`, job.ClientID, now)
+		if err != nil {
+			return err
+		}
+	}
+
 	return tx.Commit()
 }
 
 func (r *SQLRepository) GetByIdempotencyKey(ctx context.Context, clientID uint, key string) (*Job, error) {
 	query := `
 		SELECT
-			id, client_id, company_id, title, description,
+			id, client_id, company_id, property_id, title, description,
 			location, latitude, longitude, job_type,
 			listing_type, budget, status, created_at,
 			updated_at, reposted_from_job_id, idempotency_request_hash
@@ -706,6 +727,7 @@ func (r *SQLRepository) GetByIdempotencyKey(ctx context.Context, clientID uint, 
 		&job.ID,
 		&job.ClientID,
 		&job.CompanyID,
+		&job.PropertyID,
 		&job.Title,
 		&job.Description,
 		&job.Location,

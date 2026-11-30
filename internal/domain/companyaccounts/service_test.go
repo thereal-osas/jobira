@@ -72,6 +72,41 @@ type mockRepository struct {
 		string,
 		string,
 	) (int, error)
+
+	getCompanySubscriptionAccessFn func(
+		context.Context,
+		uint,
+	) (*CompanySubscriptionAccess, error)
+
+	countActiveDuoSeatsFn func(
+		context.Context,
+		uint,
+	) (int, error)
+}
+
+func (m *mockRepository) GetCompanySubscriptionAccess(
+	ctx context.Context,
+	companyID uint,
+) (*CompanySubscriptionAccess, error) {
+	if m.getCompanySubscriptionAccessFn != nil {
+		return m.getCompanySubscriptionAccessFn(ctx, companyID)
+	}
+
+	return &CompanySubscriptionAccess{
+		PlanType:         "company",
+		CleanerSeatLimit: 3,
+	}, nil
+}
+
+func (m *mockRepository) CountActiveDuoSeats(
+	ctx context.Context,
+	companyID uint,
+) (int, error) {
+	if m.countActiveDuoSeatsFn != nil {
+		return m.countActiveDuoSeatsFn(ctx, companyID)
+	}
+
+	return 0, nil
 }
 
 func (m *mockRepository) CreateCompany(
@@ -88,6 +123,21 @@ func (m *mockRepository) CreateCompany(
 	return nil
 }
 
+func (m *mockRepository) CreateCompanyWithOwner(
+	ctx context.Context,
+	company *Company,
+) error {
+	if err := m.CreateCompany(ctx, company); err != nil {
+		return err
+	}
+
+	return m.AddMember(
+		ctx,
+		company.ID,
+		company.OwnerID,
+		"owner",
+	)
+}
 func (m *mockRepository) AddMember(
 	ctx context.Context,
 	companyID uint,
@@ -310,9 +360,9 @@ func TestService_CreateCompany_Success(
 			context.Background(),
 			5,
 			CreateCompanyRequest{
-				Name: " Wembi Cleaning Ltd ",
-
+				Name:        " Wembi Cleaning Ltd ",
 				Description: " East London cleaning company ",
+				AccountType: "company",
 			},
 		)
 
@@ -1584,5 +1634,554 @@ func TestService_UpdateMemberRole_DemoteAdminChecksCleanerSeatLimit(t *testing.T
 			"expected ErrSeatLimitReached, got %v",
 			err,
 		)
+	}
+}
+
+func TestService_EnsureCleanerSeatAvailable(t *testing.T) {
+	tests := []struct {
+		name       string
+		planType   string
+		seatLimit  int
+		duoSeats   int
+		cleanSeats int
+		wantErr    error
+	}{
+		{
+			name:      "Duo full with owner and cleaner",
+			planType:  "duo",
+			seatLimit: 2,
+			duoSeats:  2,
+			wantErr:   ErrSeatLimitReached,
+		},
+		{
+			name:      "Duo owner only",
+			planType:  "duo",
+			seatLimit: 2,
+			duoSeats:  1,
+		},
+		{
+			name:       "Company has available seat",
+			planType:   "company",
+			seatLimit:  3,
+			cleanSeats: 2,
+		},
+		{
+			name:       "Company full",
+			planType:   "company",
+			seatLimit:  3,
+			cleanSeats: 3,
+			wantErr:    ErrSeatLimitReached,
+		},
+		{
+			name:      "Zero seat limit rejected",
+			planType:  "duo",
+			seatLimit: 0,
+			wantErr:   ErrSeatLimitReached,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &mockRepository{
+				getCompanySubscriptionAccessFn: func(
+					ctx context.Context,
+					companyID uint,
+				) (*CompanySubscriptionAccess, error) {
+					return &CompanySubscriptionAccess{
+						PlanType:         tt.planType,
+						CleanerSeatLimit: tt.seatLimit,
+					}, nil
+				},
+				countActiveDuoSeatsFn: func(
+					ctx context.Context,
+					companyID uint,
+				) (int, error) {
+					return tt.duoSeats, nil
+				},
+				countActiveCleanerSeatsFn: func(
+					ctx context.Context,
+					companyID uint,
+				) (int, error) {
+					return tt.cleanSeats, nil
+				},
+			}
+
+			service := NewService(repo)
+
+			err := service.ensureCleanerSeatAvailable(
+				context.Background(),
+				10,
+			)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf(
+					"expected error %v, got %v",
+					tt.wantErr,
+					err,
+				)
+			}
+		})
+	}
+}
+
+func TestService_AddMember_DuoRejectsThirdCleaner(t *testing.T) {
+	addMemberCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			return &CompanyMember{
+				Role:   "owner",
+				Status: "active",
+			}, nil
+		},
+		getCompanySubscriptionAccessFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*CompanySubscriptionAccess, error) {
+			return &CompanySubscriptionAccess{
+				PlanType:         "duo",
+				CleanerSeatLimit: 2,
+			}, nil
+		},
+		countActiveDuoSeatsFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 2, nil
+		},
+		addMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			role string,
+		) error {
+			addMemberCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.AddMember(
+		context.Background(),
+		10,
+		1,
+		AddMemberRequest{
+			UserID: 3,
+			Role:   "cleaner",
+		},
+	)
+
+	if !errors.Is(err, ErrSeatLimitReached) {
+		t.Fatalf(
+			"expected ErrSeatLimitReached, got %v",
+			err,
+		)
+	}
+
+	if addMemberCalled {
+		t.Fatal("third cleaner must not be added to a full Duo")
+	}
+}
+
+func TestService_UpdateMemberStatus_DuoRejectsReactivation(t *testing.T) {
+	updateCalled := false
+
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 1,
+			}, nil
+		},
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 1 {
+				return &CompanyMember{
+					Role:   "owner",
+					Status: "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				Role:   "cleaner",
+				Status: "inactive",
+			}, nil
+		},
+		getCompanySubscriptionAccessFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*CompanySubscriptionAccess, error) {
+			return &CompanySubscriptionAccess{
+				PlanType:         "duo",
+				CleanerSeatLimit: 2,
+			}, nil
+		},
+		countActiveDuoSeatsFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 2, nil
+		},
+		updateMemberStatusFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			status string,
+		) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.UpdateMemberStatus(
+		context.Background(),
+		10,
+		1,
+		3,
+		UpdateMemberStatusRequest{
+			Status: "active",
+		},
+	)
+
+	if !errors.Is(err, ErrSeatLimitReached) {
+		t.Fatalf(
+			"expected ErrSeatLimitReached, got %v",
+			err,
+		)
+	}
+
+	if updateCalled {
+		t.Fatal("inactive cleaner must not be reactivated when Duo is full")
+	}
+}
+
+func TestService_UpdateMemberRole_DuoRejectsThirdCleaner(t *testing.T) {
+	updateCalled := false
+
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 1,
+			}, nil
+		},
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 1 {
+				return &CompanyMember{
+					Role:   "owner",
+					Status: "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				Role:   "admin",
+				Status: "active",
+			}, nil
+		},
+		getCompanySubscriptionAccessFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*CompanySubscriptionAccess, error) {
+			return &CompanySubscriptionAccess{
+				PlanType:         "duo",
+				CleanerSeatLimit: 2,
+			}, nil
+		},
+		countActiveDuoSeatsFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 2, nil
+		},
+		updateMemberRoleFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			role string,
+		) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.UpdateMemberRole(
+		context.Background(),
+		10,
+		1,
+		3,
+		UpdateMemberRolesRequest{
+			Role: "cleaner",
+		},
+	)
+
+	if !errors.Is(err, ErrSeatLimitReached) {
+		t.Fatalf(
+			"expected ErrSeatLimitReached, got %v",
+			err,
+		)
+	}
+
+	if updateCalled {
+		t.Fatal("third cleaner must not be promoted when Duo is full")
+	}
+}
+
+func TestService_AddMember_DuoRejectsAdmin(t *testing.T) {
+	addMemberCalled := false
+
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "owner",
+				Status:    "active",
+			}, nil
+		},
+		getCompanySubscriptionAccessFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*CompanySubscriptionAccess, error) {
+			return &CompanySubscriptionAccess{
+				PlanType:         "duo",
+				CleanerSeatLimit: 2,
+			}, nil
+		},
+		addMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			role string,
+		) error {
+			addMemberCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.AddMember(
+		context.Background(),
+		10,
+		1,
+		AddMemberRequest{
+			UserID: 3,
+			Role:   "admin",
+		},
+	)
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf(
+			"expected ErrForbidden, got %v",
+			err,
+		)
+	}
+
+	if addMemberCalled {
+		t.Fatal("Duo must not allow administrator membership")
+	}
+}
+
+func TestService_UpdateMemberRole_DuoRejectsAdminPromotion(t *testing.T) {
+	updateCalled := false
+
+	repo := &mockRepository{
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:      companyID,
+				OwnerID: 1,
+			}, nil
+		},
+
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			if userID == 1 {
+				return &CompanyMember{
+					Role:   "owner",
+					Status: "active",
+				}, nil
+			}
+
+			return &CompanyMember{
+				Role:   "cleaner",
+				Status: "active",
+			}, nil
+		},
+		getCompanySubscriptionAccessFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*CompanySubscriptionAccess, error) {
+			return &CompanySubscriptionAccess{
+				PlanType:         "duo",
+				CleanerSeatLimit: 2,
+			}, nil
+		},
+		updateMemberRoleFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+			role string,
+		) error {
+			updateCalled = true
+			return nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.UpdateMemberRole(
+		context.Background(),
+		10,
+		1,
+		3,
+		UpdateMemberRolesRequest{
+			Role: "admin",
+		},
+	)
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf(
+			"expected ErrForbidden, got %v",
+			err,
+		)
+	}
+
+	if updateCalled {
+		t.Fatal("Duo cleaner must not be promoted to administrator")
+	}
+}
+
+func TestService_CreateCompany_AccountTypes(t *testing.T) {
+	tests := []struct {
+		name        string
+		accountType string
+		wantType    string
+		wantErr     bool
+	}{
+		{
+			name:        "duo account",
+			accountType: "duo",
+			wantType:    "duo",
+		},
+		{
+			name:        "small team account",
+			accountType: "small_team",
+			wantType:    "small_team",
+		},
+		{
+			name:        "cleaning company account",
+			accountType: "company",
+			wantType:    "company",
+		},
+		{
+			name:        "normalizes uppercase and spaces",
+			accountType: " COMPANY ",
+			wantType:    "company",
+		},
+		{
+			name:        "rejects invalid account type",
+			accountType: "recruiter",
+			wantErr:     true,
+		},
+		{
+			name:    "rejects missing account type",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			createCalled := false
+
+			repo := &mockRepository{
+				createCompanyFn: func(
+					ctx context.Context,
+					company *Company,
+				) error {
+					createCalled = true
+
+					if company.AccountType != tt.wantType {
+						t.Fatalf(
+							"expected account type %q, got %q",
+							tt.wantType,
+							company.AccountType,
+						)
+					}
+
+					company.ID = 10
+					return nil
+				},
+			}
+
+			service := NewService(repo)
+
+			result, err := service.CreateCompany(
+				context.Background(),
+				5,
+				CreateCompanyRequest{
+					Name:        "Jobira Test Account",
+					AccountType: tt.accountType,
+				},
+			)
+
+			if tt.wantErr {
+				if !errors.Is(err, ErrInvalidInput) {
+					t.Fatalf(
+						"expected ErrInvalidInput, got %v",
+						err,
+					)
+				}
+
+				if createCalled {
+					t.Fatal("repository called for invalid account type")
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if !createCalled {
+				t.Fatal("expected repository to be called")
+			}
+
+			if result == nil || result.AccountType != tt.wantType {
+				t.Fatalf("unexpected company result: %+v", result)
+			}
+		})
 	}
 }

@@ -8,3 +8,5 @@ var (
 	ErrSubscriptionNotFound = errors.New("subscription not found")
 	ErrInvalidStatus        = errors.New("invalid subscription status")
 )
+
+var ErrBillingManagedSubscription = errors.New("subscription changes must be managed through billing")

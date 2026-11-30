@@ -113,20 +113,13 @@ func (s *Service) CreatePayment(ctx context.Context, jobID uint, userID uint, jo
 		return nil, ErrInvalidInput
 	}
 
-	if s.jobService == nil {
+	if s.repo == nil {
 		return nil, ErrInvalidInput
 	}
 
-	job, err := s.jobService.GetByID(ctx, jobID)
-	if err != nil {
-		return nil, err
-	}
-
-	if job.ClientID != userID {
-		return nil, ErrInvalidPayment
-	}
-
-	fee, err := s.GetPostingFee(ctx, jobType)
+	fee, err := s.authoritativePostingFee(
+		ctx, jobID, userID, jobType,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +150,13 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, paymentID uint, job
 		return nil, ErrCheckoutSessionError
 	}
 
-	fee, err := s.GetPostingFee(ctx, jobType)
+	if jobID == 0 || s.repo == nil {
+		return nil, ErrInvalidInput
+	}
+
+	fee, err := s.authoritativePostingFee(
+		ctx, jobID, userID, jobType,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -167,14 +166,14 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, paymentID uint, job
 		return nil, err
 	}
 
-	if payment.JobID != jobID ||
-		payment.UserID != userID {
-		return nil, ErrInvalidPayment
+	if err := validateCheckoutEligibility(
+		payment, paymentID, jobID, userID, fee,
+	); err != nil {
+		return nil, err
 	}
 
-	if payment.AmountPence != fee.AmountPence ||
-		payment.JobType != fee.JobType {
-		return nil, ErrInvalidPayment
+	if strings.TrimSpace(payment.StripeCheckoutSessionID) != "" {
+		return nil, ErrDuplicatePayment
 	}
 
 	stripe.Key = s.cfg.SecretKey
@@ -208,6 +207,12 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, paymentID uint, job
 		},
 	}
 
+	params.SetIdempotencyKey(
+		"jobira-payg-checkout-" +
+			strconv.FormatUint(uint64(paymentID), 10) +
+			"-v1",
+	)
+
 	if s.checkoutCreate == nil {
 		return nil, ErrCheckoutSessionError
 	}
@@ -217,7 +222,7 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, paymentID uint, job
 		return nil, err
 	}
 
-	if strings.TrimSpace(session.ID) == "" ||
+	if session == nil || strings.TrimSpace(session.ID) == "" ||
 		strings.TrimSpace(session.URL) == "" {
 		return nil, ErrCheckoutSessionError
 	}
@@ -236,48 +241,43 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, paymentID uint, job
 	}, nil
 }
 
-func (s *Service) CompletePayment(ctx context.Context, paymentID uint, sessionID string, paymentIntentID string) (*PostingPayment, error) {
-	if ctx == nil || paymentID == 0 ||
+func (s *Service) CompletePayment(
+	ctx context.Context,
+	paymentID uint,
+	sessionID string,
+	paymentIntentID string,
+) (*PostingPayment, error) {
+	if ctx == nil ||
+		s.repo == nil ||
+		paymentID == 0 ||
 		strings.TrimSpace(sessionID) == "" ||
 		strings.TrimSpace(paymentIntentID) == "" {
 		return nil, ErrInvalidInput
 	}
 
-	payment, err := s.repo.GetByCheckoutSessionID(ctx, sessionID)
+	if sessionID != strings.TrimSpace(sessionID) ||
+		paymentIntentID != strings.TrimSpace(paymentIntentID) {
+		return nil, ErrInvalidInput
+	}
+
+	payment, err := s.repo.CompletePaymentAtomic(
+		ctx,
+		paymentID,
+		sessionID,
+		paymentIntentID,
+	)
+
 	if err != nil {
 		return nil, err
 	}
 
-	if payment.ID != paymentID {
+	if payment == nil ||
+		payment.ID != paymentID ||
+		payment.StripeCheckoutSessionID != sessionID ||
+		payment.StripePaymentIntentID != paymentIntentID ||
+		payment.Status != PaymentStatusPaid {
 		return nil, ErrInvalidPayment
 	}
-
-	if payment.Status == PaymentStatusPaid {
-		return payment, nil
-	}
-
-	if payment.Status != PaymentStatusPending {
-		return nil, ErrInvalidStatus
-	}
-
-	if err := s.repo.SetStripePaymentIntent(
-		ctx,
-		paymentID,
-		paymentIntentID,
-	); err != nil {
-		return nil, err
-	}
-
-	if err := s.repo.UpdateStatus(
-		ctx,
-		paymentID,
-		PaymentStatusPaid,
-	); err != nil {
-		return nil, err
-	}
-
-	payment.StripePaymentIntentID = paymentIntentID
-	payment.Status = PaymentStatusPaid
 
 	return payment, nil
 }

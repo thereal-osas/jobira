@@ -47,7 +47,7 @@ type mockUserService struct {
 
 	reactivateFn func(
 		ctx context.Context,
-		userID uint,
+		userID uint, adminID uint,
 	) (*usersdomain.User, error)
 }
 
@@ -93,12 +93,12 @@ func (m *mockUserService) Suspend(
 
 func (m *mockUserService) Reactivate(
 	ctx context.Context,
-	userID uint,
+	userID uint, adminID uint,
 ) (*usersdomain.User, error) {
 	if m.reactivateFn != nil {
 		return m.reactivateFn(
 			ctx,
-			userID,
+			userID, adminID,
 		)
 	}
 
@@ -427,7 +427,7 @@ func TestService_ReactivateUser_Success(t *testing.T) {
 	userService := &mockUserService{
 		reactivateFn: func(
 			ctx context.Context,
-			userID uint,
+			userID uint, adminID uint,
 		) (*usersdomain.User, error) {
 			if userID != 16 {
 				t.Fatalf(
@@ -451,7 +451,7 @@ func TestService_ReactivateUser_Success(t *testing.T) {
 
 	result, err := service.ReactivateUser(
 		context.Background(),
-		16,
+		16, uint(99),
 	)
 	if err != nil {
 		t.Fatalf(
@@ -481,7 +481,7 @@ func TestService_ReactivateUser_Error(t *testing.T) {
 	userService := &mockUserService{
 		reactivateFn: func(
 			ctx context.Context,
-			userID uint,
+			userID uint, adminID uint,
 		) (*usersdomain.User, error) {
 			return nil, expectedErr
 		},
@@ -495,7 +495,7 @@ func TestService_ReactivateUser_Error(t *testing.T) {
 
 	result, err := service.ReactivateUser(
 		context.Background(),
-		16,
+		16, uint(99),
 	)
 
 	if !errors.Is(err, expectedErr) {

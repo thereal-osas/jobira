@@ -3,6 +3,7 @@ package companyaccounts
 type CreateCompanyRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	AccountType string `json:"account_type"`
 }
 
 type AddMemberRequest struct {

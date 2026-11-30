@@ -13,6 +13,7 @@ func sameJobRequest(job *Job, req CreateJobRequest) bool {
 	}
 
 	return sameOptionalUint(job.CompanyID, req.CompanyID) &&
+		sameOptionalUint(job.PropertyID, req.PropertyID) &&
 		sameOptionalUint(job.RepostedFromJobID, req.RepostedFromJobID) &&
 		job.Title == req.Title &&
 		job.Description == req.Description &&

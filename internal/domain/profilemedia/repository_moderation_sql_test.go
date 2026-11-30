@@ -221,6 +221,18 @@ func TestApplyModerationDecision_AdminOverride(t *testing.T) {
 		reviewerID,
 	)
 
+	mock.ExpectExec("INSERT INTO admin_audit_logs").
+		WithArgs(
+			uint(99),
+			"media.approve",
+			"profile_media",
+			uint(30),
+			"manual review passed",
+			`{"moderation_status":"rejected"}`,
+			`{"moderation_status":"approved"}`,
+		).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
 	mock.ExpectCommit()
 
 	err := repo.ApplyModerationDecision(

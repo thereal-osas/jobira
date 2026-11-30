@@ -946,7 +946,7 @@ func TestHandler_ReactivateUser_Success(t *testing.T) {
 	userService := &mockUserService{
 		reactivateFn: func(
 			ctx context.Context,
-			userID uint,
+			userID uint, adminID uint,
 		) (*usersdomain.User, error) {
 			if userID != 16 {
 				t.Fatalf(
@@ -975,6 +975,8 @@ func TestHandler_ReactivateUser_Success(t *testing.T) {
 		"16",
 		bytes.NewBuffer(nil),
 	)
+
+	req = requestWithAdminIdentity(req, 14)
 
 	rec := httptest.NewRecorder()
 
@@ -1046,7 +1048,7 @@ func TestHandler_ReactivateUser_NotFound(t *testing.T) {
 	userService := &mockUserService{
 		reactivateFn: func(
 			ctx context.Context,
-			userID uint,
+			userID uint, adminID uint,
 		) (*usersdomain.User, error) {
 			return nil, usersdomain.ErrUserNotFound
 		},
@@ -1065,6 +1067,8 @@ func TestHandler_ReactivateUser_NotFound(t *testing.T) {
 		bytes.NewBuffer(nil),
 	)
 
+	req = requestWithAdminIdentity(req, 14)
+
 	rec := httptest.NewRecorder()
 
 	handler.ReactivateUser(rec, req)
@@ -1082,7 +1086,7 @@ func TestHandler_ReactivateUser_AlreadyActive(t *testing.T) {
 	userService := &mockUserService{
 		reactivateFn: func(
 			ctx context.Context,
-			userID uint,
+			userID uint, adminID uint,
 		) (*usersdomain.User, error) {
 			return nil, usersdomain.ErrUserAlreadyActive
 		},
@@ -1100,6 +1104,8 @@ func TestHandler_ReactivateUser_AlreadyActive(t *testing.T) {
 		"16",
 		bytes.NewBuffer(nil),
 	)
+
+	req = requestWithAdminIdentity(req, 14)
 
 	rec := httptest.NewRecorder()
 
@@ -1120,7 +1126,7 @@ func TestHandler_ReactivateUser_ServiceError(t *testing.T) {
 	userService := &mockUserService{
 		reactivateFn: func(
 			ctx context.Context,
-			userID uint,
+			userID uint, adminID uint,
 		) (*usersdomain.User, error) {
 			return nil, expectedErr
 		},
@@ -1138,6 +1144,8 @@ func TestHandler_ReactivateUser_ServiceError(t *testing.T) {
 		"16",
 		bytes.NewBuffer(nil),
 	)
+
+	req = requestWithAdminIdentity(req, 14)
 
 	rec := httptest.NewRecorder()
 

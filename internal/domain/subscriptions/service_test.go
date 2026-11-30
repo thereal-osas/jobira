@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type MockRepository struct {
@@ -329,19 +330,12 @@ func TestCreateOrUpdate_PlanLookupError(
 	}
 }
 
-func TestCreateOrUpdate_Success(t *testing.T) {
-	expected := &UserSubscription{
-		ID:     5,
-		UserID: 10,
-		Status: "trial",
-	}
-
+func TestCreateOrUpdate_BlocksSelfAssignedSubscription(t *testing.T) {
 	repo := &MockRepository{
 		plan: &SubscriptionPlan{
 			ID:   2,
 			Name: "Standard",
 		},
-		subscription: expected,
 	}
 
 	service := NewService(repo)
@@ -349,70 +343,50 @@ func TestCreateOrUpdate_Success(t *testing.T) {
 	result, err := service.CreateOrUpdate(
 		context.Background(),
 		10,
-		CreateSubscriptionRequest{
-			PlanID: 2,
-		},
+		CreateSubscriptionRequest{PlanID: 2},
 	)
 
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if result != nil {
+		t.Fatal("unexpected subscription")
 	}
 
-	if result != expected {
-		t.Fatal(
-			"expected created subscription",
-		)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
 	}
 
-	if repo.lastCreateUserID != 10 {
-		t.Fatalf(
-			"expected user 10 got %d",
-			repo.lastCreateUserID,
-		)
-	}
-
-	if repo.lastCreatePlanID != 2 {
-		t.Fatalf(
-			"expected plan 2 got %d",
-			repo.lastCreatePlanID,
-		)
-	}
-
-	if repo.lastCreateStatus != "trial" {
-		t.Fatalf(
-			"expected trial got %q",
-			repo.lastCreateStatus,
-		)
+	if repo.lastCreateUserID != 0 ||
+		repo.lastCreatePlanID != 0 ||
+		repo.lastCreateStatus != "" {
+		t.Fatal("unauthorised repository mutation")
 	}
 }
 
-func TestCreateOrUpdate_RepositoryError(
-	t *testing.T,
-) {
-	createErr := errors.New("create failed")
+func TestCreateOrUpdate_BlocksRepositoryMutation(t *testing.T) {
+	repo := &MockRepository{
+		plan:              &SubscriptionPlan{ID: 1},
+		createOrUpdateErr: errors.New("create failed"),
+	}
 
-	service := NewService(
-		&MockRepository{
-			plan: &SubscriptionPlan{
-				ID: 1,
-			},
-			createOrUpdateErr: createErr,
-		},
-	)
+	service := NewService(repo)
 
-	_, err := service.CreateOrUpdate(
+	result, err := service.CreateOrUpdate(
 		context.Background(),
 		1,
-		CreateSubscriptionRequest{
-			PlanID: 1,
-		},
+		CreateSubscriptionRequest{PlanID: 1},
 	)
 
-	if !errors.Is(err, createErr) {
-		t.Fatalf(
-			"expected create error got %v",
-			err,
-		)
+	if result != nil {
+		t.Fatal("unexpected subscription")
+	}
+
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
+	}
+
+	if repo.lastCreateUserID != 0 ||
+		repo.lastCreatePlanID != 0 ||
+		repo.lastCreateStatus != "" {
+		t.Fatal("repository mutation must not be called")
 	}
 }
 
@@ -499,35 +473,22 @@ func TestUpdateStatus_Success(t *testing.T) {
 		},
 	)
 
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
 	}
 
-	if repo.lastUpdateUserID != 10 {
-		t.Fatalf(
-			"expected user 10 got %d",
-			repo.lastUpdateUserID,
-		)
-	}
-
-	if repo.lastUpdateStatus != "active" {
-		t.Fatalf(
-			"expected active got %q",
-			repo.lastUpdateStatus,
-		)
+	if repo.lastUpdateUserID != 0 ||
+		repo.lastUpdateStatus != "" {
+		t.Fatal("unauthorised repository mutation")
 	}
 }
 
-func TestUpdateStatus_RepositoryError(
-	t *testing.T,
-) {
-	updateErr := errors.New("update failed")
+func TestUpdateStatus_RepositoryError(t *testing.T) {
+	repo := &MockRepository{
+		updateStatusErr: errors.New("update failed"),
+	}
 
-	service := NewService(
-		&MockRepository{
-			updateStatusErr: updateErr,
-		},
-	)
+	service := NewService(repo)
 
 	err := service.UpdateStatus(
 		context.Background(),
@@ -537,11 +498,13 @@ func TestUpdateStatus_RepositoryError(
 		},
 	)
 
-	if !errors.Is(err, updateErr) {
-		t.Fatalf(
-			"expected update error got %v",
-			err,
-		)
+	if !errors.Is(err, ErrBillingManagedSubscription) {
+		t.Fatalf("expected billing protection, got %v", err)
+	}
+
+	if repo.lastUpdateUserID != 0 ||
+		repo.lastUpdateStatus != "" {
+		t.Fatal("repository must not be called")
 	}
 }
 
@@ -700,12 +663,14 @@ func TestGetEntitlements_ActiveCleaningCompany(
 	service := NewService(
 		&MockRepository{
 			subscription: &UserSubscription{
-				ID:     1,
-				UserID: 10,
-				PlanID: &planID,
-				Status: "active",
+				ID:               1,
+				UserID:           10,
+				PlanID:           &planID,
+				Status:           "active",
+				CurrentPeriodEnd: entitlementTestTimePointer(time.Now().UTC().Add(24 * time.Hour)),
 			},
 			plan: &SubscriptionPlan{
+				IsActive:        true,
 				ID:              3,
 				Name:            "Cleaning Company Monthly",
 				RoleType:        "company",
@@ -834,12 +799,14 @@ func TestGetEntitlements_TrialSolo(
 	service := NewService(
 		&MockRepository{
 			subscription: &UserSubscription{
-				ID:     2,
-				UserID: 20,
-				PlanID: &planID,
-				Status: "trial",
+				ID:          2,
+				UserID:      20,
+				PlanID:      &planID,
+				Status:      "trial",
+				TrialEndsAt: entitlementTestTimePointer(time.Now().UTC().Add(24 * time.Hour)),
 			},
 			plan: &SubscriptionPlan{
+				IsActive:         true,
 				ID:               11,
 				Name:             "Solo Monthly",
 				RoleType:         "cleaner",
@@ -920,12 +887,14 @@ func TestGetEntitlements_Household(
 	service := NewService(
 		&MockRepository{
 			subscription: &UserSubscription{
-				ID:     3,
-				UserID: 30,
-				PlanID: &planID,
-				Status: "active",
+				ID:               3,
+				UserID:           30,
+				PlanID:           &planID,
+				Status:           "active",
+				CurrentPeriodEnd: entitlementTestTimePointer(time.Now().UTC().Add(24 * time.Hour)),
 			},
 			plan: &SubscriptionPlan{
+				IsActive:         true,
 				ID:               9,
 				Name:             "Household Monthly",
 				RoleType:         "client",
@@ -1009,12 +978,14 @@ func TestGetEntitlements_Recruiter(
 	service := NewService(
 		&MockRepository{
 			subscription: &UserSubscription{
-				ID:     4,
-				UserID: 40,
-				PlanID: &planID,
-				Status: "active",
+				ID:               4,
+				UserID:           40,
+				PlanID:           &planID,
+				Status:           "active",
+				CurrentPeriodEnd: entitlementTestTimePointer(time.Now().UTC().Add(24 * time.Hour)),
 			},
 			plan: &SubscriptionPlan{
+				IsActive:         true,
 				ID:               18,
 				Name:             "Recruiter / Agency Monthly",
 				RoleType:         "recruiter",
@@ -1108,6 +1079,7 @@ func TestGetEntitlements_NoAccessStatuses(
 						Status: status,
 					},
 					plan: &SubscriptionPlan{
+						IsActive:         true,
 						ID:               3,
 						Name:             "Cleaning Company Monthly",
 						RoleType:         "company",
