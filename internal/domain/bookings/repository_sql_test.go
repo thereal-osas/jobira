@@ -220,6 +220,7 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		).
 		WillReturnRows(rows)
 
+	expectNoDealFlowAgreement(mock, booking)
 	mock.ExpectCommit()
 	err := repo.Create(ctx, booking)
 	if err != nil {

@@ -3,12 +3,13 @@ package subscriptions
 import "time"
 
 const (
-	PlanTyepHousehold = "household"
-	PlanTypeSolo      = "solo"
-	PlanTypeDuo       = "duo"
-	PlanTypeSmallTeam = "small_team"
-	PlanTypeCompany   = "company"
-	PlanTyepRecruiter = "recruiter"
+	PlanTyepHousehold      = "household"
+	PlanTypeBusinessClient = "business_client"
+	PlanTypeSolo           = "solo"
+	PlanTypeDuo            = "duo"
+	PlanTypeSmallTeam      = "small_team"
+	PlanTypeCompany        = "company"
+	PlanTyepRecruiter      = "recruiter"
 )
 
 const (
@@ -21,6 +22,7 @@ type SubscriptionPlan struct {
 	Name             string `json:"name"`
 	RoleType         string `json:"role_type"`
 	PlanType         string `json:"plan_type"`
+	SubscriptionTier string `json:"subscription_tier"`
 	PricePence       int    `json:"price_pence"`
 	BillingInterval  string `json:"billing_interval"`
 	ApplicationLimit int    `json:"application_limit"`
@@ -66,12 +68,14 @@ type UserSubscription struct {
 // Entitlements is the frontend-safe description of what the current
 // subscriptions unlocks
 type Entitlements struct {
-	PlanID          uint   `json:"plan_id"`
-	PlanName        string `json:"plan_name"`
-	PlanType        string `json:"plan_type"`
-	RoleType        string `json:"role_type"`
-	BillingInterval string `json:"billing_interval"`
-	Status          string `json:"status"`
+	IsPromotional    bool   `json:"is_promotional"`
+	PlanID           uint   `json:"plan_id"`
+	PlanName         string `json:"plan_name"`
+	PlanType         string `json:"plan_type"`
+	SubscriptionTier string `json:"subscription_tier"`
+	RoleType         string `json:"role_type"`
+	BillingInterval  string `json:"billing_interval"`
+	Status           string `json:"status"`
 
 	ApplicationLimit int `json:"application_limit"`
 	JobPostLimit     int `json:"job_posting_limit"`
@@ -91,8 +95,12 @@ type Entitlements struct {
 	IncludePermanentSeats        int `json:"include_permanent_seats"`
 	ExtraPermanentSeatPricePence int `json:"extra_permanent_seat_price_pence"`
 
-	CanApply   bool `json:"json:can_apply"`
-	CanPostJob bool `json:"can_postjob"`
+	UnlimitedApplications bool `json:"unlimited_applications"`
+	UnlimitedJobPosting   bool `json:"unlimited_job_posting"`
+	LeaderboardEnabled    bool `json:"leaderboard_enabled"`
+	JobRadarEnabled       bool `json:"job_radar_enabled"`
+	CanApply              bool `json:"json:can_apply"`
+	CanPostJob            bool `json:"can_postjob"`
 
 	IsTrial  bool `json:"is_trial"`
 	IsActive bool `json:"is_active"`

@@ -17,6 +17,7 @@ type Property struct {
 	CompanyID            *uint     `json:"company_id,omitempty"`
 	Name                 string    `json:"name"`
 	PropertyType         string    `json:"property_type"`
+	PropertyPurpose      string    `json:"property_purpose,omitempty"`
 	AddressLine1         string    `json:"address_line_1"`
 	AddressLine2         *string   `json:"address_line_2,omitempty"`
 	City                 string    `json:"city"`

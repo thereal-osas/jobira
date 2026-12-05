@@ -2,7 +2,9 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"time"
 )
 
@@ -10,8 +12,46 @@ var ErrConcurrentJobUpdate = errors.New(
 	"job changed during update; reload and retry",
 )
 
+type protectedMutationExecutor interface {
+	ExecContext(
+		context.Context,
+		string,
+		...any,
+	) (sql.Result, error)
+}
+
 func (r *SQLRepository) UpdateProtected(
 	ctx context.Context,
+	job *Job,
+	expectedStatus string,
+	expectedUpdatedAt time.Time,
+) error {
+	if ctx == nil || job == nil || job.ID == 0 {
+		return ErrInvalidInput
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	actor, err := identity.FromContext(ctx)
+	if err != nil || actor.UserID == 0 {
+		return ErrForbidden
+	}
+
+	return r.UpdateProtectedAs(
+		ctx,
+		actor.UserID,
+		job,
+		expectedStatus,
+		expectedUpdatedAt,
+		true,
+	)
+}
+
+func executeProtectedUpdate(
+	ctx context.Context,
+	executor protectedMutationExecutor,
 	job *Job,
 	expectedStatus string,
 	expectedUpdatedAt time.Time,
@@ -44,7 +84,7 @@ func (r *SQLRepository) UpdateProtected(
 		now = minimumVersion
 	}
 
-	result, err := r.db.ExecContext(ctx, `
+	result, err := executor.ExecContext(ctx, `
         UPDATE jobs
         SET
             title = $1,
@@ -63,7 +103,8 @@ func (r *SQLRepository) UpdateProtected(
             property_id = CASE
                 WHEN $12::boolean THEN $13::bigint
                 ELSE property_id
-            END
+            END,
+            job_purpose = COALESCE(NULLIF($16, ''), job_purpose)
         WHERE id = $11
           AND status = $14
           AND updated_at = $15
@@ -95,6 +136,7 @@ func (r *SQLRepository) UpdateProtected(
 		job.PropertyID,
 		expectedStatus,
 		expectedUpdatedAt,
+		job.JobPurpose,
 	)
 
 	if err != nil {

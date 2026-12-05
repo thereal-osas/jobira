@@ -78,6 +78,32 @@ func (s *Service) CreateCheckoutSession(
 ) (*CheckoutSessionResponse, error) {
 	req.PromoCode = strings.TrimSpace(req.PromoCode)
 
+	if err := validateCommercialCheckoutPromoCode(req.PromoCode); err != nil {
+		return nil, err
+	}
+
+	if reader, ok := s.repo.(launchCheckoutPricingReader); ok {
+		pricing, err := reader.GetLaunchCheckoutPricing(
+			ctx,
+			userID,
+			req.PlanID,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		if pricing.DiscountAmountPence > 0 {
+			if err := validateLaunchCheckoutExecutionGate(
+				pricing.DiscountAmountPence,
+			); err != nil {
+				return nil, err
+			}
+		} else if err := validateLaunchCheckoutRelease(pricing); err != nil {
+			return nil, err
+		}
+	}
+
 	if userID == 0 || req.PlanID == 0 {
 		return nil, ErrInvalidInput
 	}
@@ -97,12 +123,45 @@ func (s *Service) CreateCheckoutSession(
 		return nil, ErrStripePriceMissing
 	}
 
+	if err := authorizeCheckoutAccount(ctx, s.repo, userID, req.PlanID); err != nil {
+		return nil, err
+	}
+
 	email, err := s.repo.GetUserEmail(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 
 	stripe.Key = s.cfg.SecretKey
+
+	if reader, ok := s.repo.(launchCheckoutPricingReader); ok {
+		pricing, err := reader.GetLaunchCheckoutPricing(
+			ctx,
+			userID,
+			req.PlanID,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if pricing.DiscountAmountPence > 0 {
+			if err := validateLaunchCheckoutExecutionGate(
+				pricing.DiscountAmountPence,
+			); err != nil {
+				return nil, err
+			}
+		} else if err := validateLaunchCheckoutRelease(pricing); err != nil {
+			return nil, err
+		}
+
+		if _, err := retrieveCommercialStripePrice(
+			plan.StripePriceID,
+			pricing.BasePricePence,
+			pricing.BillingInterval,
+		); err != nil {
+			return nil, err
+		}
+	}
 
 	expectedUserID := strconv.FormatUint(uint64(userID), 10)
 
@@ -275,7 +334,7 @@ func (s *Service) CreateCheckoutSession(
 		ClientReferenceID:   stripe.String(expectedUserID),
 		SuccessURL:          stripe.String(s.cfg.SuccessURL),
 		CancelURL:           stripe.String(s.cfg.CancelURL),
-		AllowPromotionCodes: stripe.Bool(true),
+		AllowPromotionCodes: stripe.Bool(false),
 		LineItems: []*stripe.CheckoutSessionLineItemParams{
 			{
 				Price:    stripe.String(plan.StripePriceID),
@@ -288,7 +347,51 @@ func (s *Service) CreateCheckoutSession(
 		},
 	}
 
-	session, err := checkoutsession.New(params)
+	if reader, ok := s.repo.(launchCheckoutPricingReader); ok {
+		pricing, err := reader.GetLaunchCheckoutPricing(
+			ctx,
+			userID,
+			req.PlanID,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if pricing.DiscountAmountPence > 0 {
+			return s.executeLaunchDiscountCheckout(
+				ctx,
+				userID,
+				plan,
+				stripeCustomerID,
+				params,
+			)
+		}
+
+		if err := validateLaunchCheckoutRelease(pricing); err != nil {
+			return nil, err
+		}
+
+		if pricing.BasePricePence != int64(plan.PricePence) {
+			return nil, ErrCheckoutSessionError
+		}
+	}
+
+	session, commercialSelected, err := s.tryCommercialReferralCheckout(
+		ctx,
+		userID,
+		req.PlanID,
+		stripeCustomerID,
+		plan.StripePriceID,
+		int64(plan.PricePence),
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if !commercialSelected {
+		session, err = checkoutsession.New(params)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +483,7 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 	)
 }
 
-func (s *Service) handleVerifiedWebhookEvent(
+func (s *Service) handleVerifiedBillingEvent(
 	ctx context.Context,
 	event stripe.Event,
 ) error {
@@ -474,6 +577,14 @@ func (s *Service) handleVerifiedWebhookEvent(
 				payment.JobID,
 			)
 
+			return err
+		}
+
+		if session.Metadata["launch_request_id"] != "" {
+			return s.activateLaunchPaidCheckout(ctx, &session)
+		}
+
+		if err := s.guardLaunchCheckoutWebhook(ctx, &session); err != nil {
 			return err
 		}
 
@@ -698,34 +809,54 @@ func (s *Service) handleVerifiedWebhookEvent(
 
 		// Reconcile the Jobira plan with Stripe's current subscription price.
 		if currentSubscription.Items == nil ||
-			len(currentSubscription.Items.Data) != 1 {
+			currentSubscription.Items.HasMore ||
+			len(currentSubscription.Items.Data) == 0 {
 			return ErrWebhookInvalid
 		}
 
-		item := currentSubscription.Items.Data[0]
+		var plan *BillingPlan
 
-		if item == nil || item.Price == nil ||
-			strings.TrimSpace(item.Price.ID) == "" {
-			return ErrWebhookInvalid
-		}
+		if len(currentSubscription.Items.Data) == 1 {
+			item := currentSubscription.Items.Data[0]
 
-		plan, err := s.repo.GetPlanByStripePriceID(
-			ctx,
-			item.Price.ID,
-		)
-		if err != nil {
-			return err
-		}
+			if item == nil ||
+				item.Price == nil ||
+				strings.TrimSpace(item.Price.ID) == "" {
+				return ErrWebhookInvalid
+			}
 
-		if plan == nil {
-			return ErrWebhookInvalid
-		}
+			plan, err = s.repo.GetPlanByStripePriceID(
+				ctx,
+				item.Price.ID,
+			)
+			if err != nil {
+				return err
+			}
 
-		if err := validateSubscriptionPrice(
-			currentSubscription,
-			plan.StripePriceID,
-		); err != nil {
-			return err
+			if plan == nil {
+				return ErrWebhookInvalid
+			}
+
+			if err := validateSubscriptionPrice(
+				currentSubscription,
+				plan.StripePriceID,
+			); err != nil {
+				return err
+			}
+		} else {
+			plan, err = s.resolveRenewalPlan(
+				ctx,
+				currentSubscription,
+			)
+			if err != nil {
+				return err
+			}
+
+			if _, _, err := subscriptionPeriod(
+				currentSubscription,
+			); err != nil {
+				return err
+			}
 		}
 
 		return s.repo.ReconcileUserSubscriptionByStripeIDs(
@@ -735,6 +866,42 @@ func (s *Service) handleVerifiedWebhookEvent(
 			status,
 			cancelAt,
 			plan.ID,
+		)
+
+	case "charge.refunded", "charge.dispute.closed":
+		return s.handleCommercialReferralReversalEvent(ctx, event)
+
+	case "invoice.voided":
+		var voidedInvoice stripe.Invoice
+
+		if err := json.Unmarshal(
+			event.Data.Raw, &voidedInvoice,
+		); err != nil {
+			return ErrWebhookInvalid
+		}
+
+		return s.recoverVoidedCommercialRenewal(
+			ctx, &voidedInvoice,
+		)
+
+	case "invoice.created":
+		var renewalInvoice stripe.Invoice
+
+		if err := json.Unmarshal(
+			event.Data.Raw,
+			&renewalInvoice,
+		); err != nil {
+			return err
+		}
+
+		if err := s.handleLaunchRenewalInvoiceCreated(
+			ctx, &renewalInvoice,
+		); err != nil {
+			return err
+		}
+
+		return s.handleCommercialRenewalInvoiceCreated(
+			ctx, &renewalInvoice,
 		)
 
 	case "invoice.paid":
@@ -769,6 +936,17 @@ func (s *Service) handleVerifiedWebhookEvent(
 			return err
 		}
 
+		if handled, err := s.handleLaunchPaidRenewal(ctx, &invoice); handled || err != nil {
+			return err
+		}
+		if err := s.guardLaunchInvoiceWebhook(
+			ctx,
+			&invoice,
+			stripeSubscriptionID,
+		); err != nil {
+			return err
+		}
+
 		// Verify that Stripe returned the subscription referenced
 		// by this invoice and that it belongs to the same customer.
 		if stripeSubscription == nil ||
@@ -800,6 +978,62 @@ func (s *Service) handleVerifiedWebhookEvent(
 		)
 
 		if err != nil {
+			return err
+		}
+
+		if len(stripeSubscription.Items.Data) > 1 {
+			if stripeSubscription.Status != stripe.SubscriptionStatusActive {
+				return ErrInvalidCompanySeatPayment
+			}
+
+			lookup, err := companySeatCatalogueLookup(s.repo)
+			if err != nil {
+				return err
+			}
+
+			items, err := resolveCompanySeatSubscription(
+				ctx,
+				stripeSubscription,
+				lookup,
+			)
+			if err != nil {
+				return err
+			}
+
+			if items.PlanID != renewalPlan.ID ||
+				items.BasePriceID != renewalPlan.StripePriceID ||
+				items.Quantity <= 0 {
+				return ErrInvalidCompanySeatPayment
+			}
+
+			evidence, err := companySeatEvidenceFromInvoice(
+				&invoice,
+			)
+			if err != nil {
+				return err
+			}
+
+			writer, ok := s.repo.(companySeatRenewalWriter)
+			if !ok {
+				return ErrInvalidCompanySeatPayment
+			}
+
+			err = writer.RenewUserSubscriptionWithSeats(
+				ctx,
+				invoice.Customer.ID,
+				stripeSubscriptionID,
+				periodStart,
+				periodEnd,
+				renewalPlan.ID,
+				renewalPlan.StripePriceID,
+				evidence,
+				*items,
+			)
+
+			if errors.Is(err, ErrStaleSubscriptionPeriod) {
+				return nil
+			}
+
 			return err
 		}
 
@@ -924,7 +1158,14 @@ func (s *Service) handleVerifiedWebhookEvent(
 			return nil
 		}
 
-		return s.repo.MarkCheckoutSessionExpired(
+		if err := s.repo.MarkCheckoutSessionExpired(
+			ctx,
+			session.ID,
+		); err != nil {
+			return err
+		}
+
+		return s.recoverExpiredCommercialCheckout(
 			ctx,
 			session.ID,
 		)
@@ -939,30 +1180,31 @@ func subscriptionPeriod(
 ) (time.Time, time.Time, error) {
 	if subscription == nil ||
 		subscription.Items == nil ||
+		subscription.Items.HasMore ||
 		len(subscription.Items.Data) == 0 ||
 		subscription.Items.Data[0] == nil {
 		return time.Time{}, time.Time{}, ErrWebhookInvalid
 	}
 
-	item := subscription.Items.Data[0]
+	first := subscription.Items.Data[0]
 
-	if item.CurrentPeriodStart <= 0 ||
-		item.CurrentPeriodEnd <= 0 ||
-		item.CurrentPeriodEnd <= item.CurrentPeriodStart {
+	if first.CurrentPeriodStart <= 0 ||
+		first.CurrentPeriodEnd <= first.CurrentPeriodStart {
 		return time.Time{}, time.Time{}, ErrWebhookInvalid
 	}
 
-	return time.Unix(
-			item.CurrentPeriodStart,
-			0,
-		).UTC(),
-		time.Unix(
-			item.CurrentPeriodEnd,
-			0,
-		).UTC(),
+	for _, item := range subscription.Items.Data {
+		if item == nil ||
+			item.CurrentPeriodStart != first.CurrentPeriodStart ||
+			item.CurrentPeriodEnd != first.CurrentPeriodEnd {
+			return time.Time{}, time.Time{}, ErrWebhookInvalid
+		}
+	}
+
+	return time.Unix(first.CurrentPeriodStart, 0).UTC(),
+		time.Unix(first.CurrentPeriodEnd, 0).UTC(),
 		nil
 }
-
 func metadataUint(metadata map[string]string, key string) (uint, error) {
 	rawValue := metadata[key]
 

@@ -67,7 +67,8 @@ func (r *SQLRepository) GetConversationByID(ctx context.Context, conversationID 
 	query := `
 		SELECT 
 			id, 
-			booking_id, 
+			COALESCE(booking_id, 0),
+			application_id,
 			client_id,
 			cleaner_id,
 			status, 
@@ -87,6 +88,7 @@ func (r *SQLRepository) GetConversationByID(ctx context.Context, conversationID 
 	).Scan(
 		&conversation.ID,
 		&conversation.BookingID,
+		&conversation.ApplicationID,
 		&conversation.ClientID,
 		&conversation.CleanerID,
 		&conversation.Status,
@@ -110,7 +112,8 @@ func (r *SQLRepository) GetConversationByBookingID(ctx context.Context, bookingI
 	query := `
 		SELECT
 			id, 
-			booking_id,
+			COALESCE(booking_id, 0),
+			application_id,
 			client_id,
 			cleaner_id, 
 			status, 
@@ -130,6 +133,7 @@ func (r *SQLRepository) GetConversationByBookingID(ctx context.Context, bookingI
 	).Scan(
 		&conversation.ID,
 		&conversation.BookingID,
+		&conversation.ApplicationID,
 		&conversation.ClientID,
 		&conversation.CleanerID,
 		&conversation.Status,
@@ -155,7 +159,8 @@ func (r *SQLRepository) ListConversationByUserID(
 	query := `
 		SELECT
 			c.id,
-			c.booking_id,
+			COALESCE(c.booking_id, 0),
+			c.application_id,
 			c.client_id,
 			c.cleaner_id,
 			c.status,
@@ -204,7 +209,8 @@ func (r *SQLRepository) ListConversationByUserID(
 
 		GROUP BY
 			c.id,
-			c.booking_id,
+			COALESCE(c.booking_id, 0),
+			c.application_id,
 			c.client_id,
 			c.cleaner_id,
 			c.status,
@@ -235,6 +241,7 @@ func (r *SQLRepository) ListConversationByUserID(
 		err := rows.Scan(
 			&conversation.ID,
 			&conversation.BookingID,
+			&conversation.ApplicationID,
 			&conversation.ClientID,
 			&conversation.CleanerID,
 			&conversation.Status,
@@ -274,6 +281,37 @@ func (r *SQLRepository) CreateMessage(ctx context.Context, message *Message) err
 			_ = tx.Rollback()
 		}
 	}()
+
+	var applicationConversationAllowed bool
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT CASE
+            WHEN c.application_id IS NULL THEN TRUE
+            ELSE (
+                c.status = 'active'
+                AND $2 IN (c.client_id, c.cleaner_id)
+                AND client.account_status = 'active'
+                AND cleaner.account_status = 'active'
+            )
+        END
+        FROM conversations c
+        JOIN users client ON client.id = c.client_id
+        JOIN users cleaner ON cleaner.id = c.cleaner_id
+        WHERE c.id = $1
+        FOR UPDATE OF c
+        FOR SHARE OF client, cleaner
+    `,
+		message.ConversationID,
+		message.SenderID,
+	).Scan(&applicationConversationAllowed)
+
+	if err != nil {
+		return err
+	}
+
+	if !applicationConversationAllowed {
+		return ErrForbidden
+	}
 
 	now := time.Now()
 

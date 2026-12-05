@@ -75,7 +75,9 @@ type LeaderboardFilters struct {
 }
 
 type LeaderboardEntry struct {
-	Rank int `json:"rank"`
+	LifetimeXP     int64 `json:"lifetime_xp"`
+	ReferralPoints int64 `json:"referral_points"`
+	Rank           int   `json:"rank"`
 
 	CleanerID uint   `json:"cleaner_id"`
 	FullName  string `json:"full_name"`

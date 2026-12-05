@@ -10,10 +10,14 @@ const (
 )
 
 type Job struct {
-	ID                     uint  `json:"id"`
-	ClientID               uint  `json:"client_id"`
-	CompanyID              *uint `json:"company_id,omitempty"`
-	PropertyID             *uint `json:"property_id,omitempty"`
+	VacancyCount           int    `json:"vacancy_count"`
+	FilledVacancies        int    `json:"filled_vacancies"`
+	RemainingVacancies     int    `json:"remaining_vacancies"`
+	JobPurpose             string `json:"job_purpose,omitempty"`
+	ID                     uint   `json:"id"`
+	ClientID               uint   `json:"client_id"`
+	CompanyID              *uint  `json:"company_id,omitempty"`
+	PropertyID             *uint  `json:"property_id,omitempty"`
 	propertyIDChanged      bool
 	Title                  string    `json:"title"`
 	Description            string    `json:"description"`

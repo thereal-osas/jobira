@@ -50,10 +50,13 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		Description: "Clean a flat",
 		Location:    "London",
 		JobType:     "domestic",
+		JobPurpose:  "personal_cleaning",
 		ListingType: "shift",
 		Budget:      80,
 	}
 
+	mock.ExpectBegin()
+	expectCreationIdentity(mock, job.ClientID, "household")
 	mock.ExpectQuery(regexp.QuoteMeta(`
 	INSERT INTO jobs (
 		client_id,
@@ -72,9 +75,12 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		updated_at,
 		reposted_from_job_id,
 		idempotency_key,
-		idempotency_request_hash
+		idempotency_request_hash, job_purpose, vacancy_count
 	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+	VALUES (
+		$1, $2, $3, $4, $5, $6, $7, $8,
+		$9, $10, $11, $12, $13, $14, $15, $16, $17, NULLIF($18, ''), $19
+	)
 	RETURNING id
 	`)).
 		WithArgs(
@@ -95,10 +101,13 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			job.RepostedFromJobID,
 			job.IdempotencyKey,
 			job.IdempotencyRequestHash,
+			job.JobPurpose, 1,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(12),
 		)
+
+	mock.ExpectCommit()
 
 	err := repo.Create(context.Background(), job)
 	if err != nil {
@@ -138,10 +147,13 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 		Description: "Clean a flat",
 		Location:    "London",
 		JobType:     "domestic",
+		JobPurpose:  "personal_cleaning",
 		ListingType: "shift",
 		Budget:      80,
 	}
 
+	mock.ExpectBegin()
+	expectCreationIdentity(mock, job.ClientID, "household")
 	mock.ExpectQuery("INSERT INTO jobs").
 		WithArgs(
 			job.ClientID,
@@ -161,8 +173,11 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 			job.RepostedFromJobID,
 			job.IdempotencyKey,
 			job.IdempotencyRequestHash,
+			job.JobPurpose, 1,
 		).
 		WillReturnError(expected)
+
+	mock.ExpectRollback()
 
 	err := repo.Create(context.Background(), job)
 
@@ -192,7 +207,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -209,13 +224,14 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		80,
 		"open",
 		now,
 		now,
 	)
 
-	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnRows(rows)
 
@@ -245,7 +261,7 @@ func TestSQLRepository_GetByID_NotFound(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
-	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(99)).
 		WillReturnError(sql.ErrNoRows)
 
@@ -266,7 +282,7 @@ func TestSQLRepository_GetByID_DatabaseError(t *testing.T) {
 
 	expected := errors.New("query failed")
 
-	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnError(expected)
 
@@ -296,7 +312,7 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -313,13 +329,14 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		80,
 		"open",
 		time.Now(),
 		time.Now(),
 	)
 
-	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnRows(rows)
 
@@ -351,7 +368,7 @@ func TestSQLRepository_List_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -369,6 +386,7 @@ func TestSQLRepository_List_Success(t *testing.T) {
 			nil,
 			"domestic",
 			"shift",
+			"", 1, 0,
 			50,
 			"open",
 			now,
@@ -386,6 +404,7 @@ func TestSQLRepository_List_Success(t *testing.T) {
 			nil,
 			"commercial",
 			"job",
+			"", 1, 0,
 			100,
 			"open",
 			now,
@@ -434,7 +453,7 @@ func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -451,6 +470,7 @@ func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		80,
 		"open",
 		now,
@@ -517,7 +537,7 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -534,6 +554,7 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		50,
 		"open",
 		time.Now(),
@@ -570,7 +591,7 @@ func TestSQLRepository_List_RowsError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -587,6 +608,7 @@ func TestSQLRepository_List_RowsError(t *testing.T) {
 			nil,
 			"domestic",
 			"shift",
+			"", 1, 0,
 			50,
 			"open",
 			now,
@@ -625,7 +647,7 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -642,6 +664,7 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		50,
 		"open",
 		now,
@@ -705,7 +728,7 @@ func TestSQLRepository_ListByClientID_ScanError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -722,6 +745,7 @@ func TestSQLRepository_ListByClientID_ScanError(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		50,
 		"open",
 		time.Now(),
@@ -760,7 +784,7 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -778,6 +802,7 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 			nil,
 			"domestic",
 			"shift",
+			"", 1, 0,
 			50,
 			"open",
 			now,
@@ -804,204 +829,203 @@ func TestSQLRepository_Update_Success(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
-	job := &Job{
-		ID:          12,
-		Title:       "Updated title",
-		Description: "Updated description",
-		Location:    "London",
-		JobType:     "domestic",
-		ListingType: "shift",
-		Budget:      100,
-		Status:      "open",
-	}
+	job := legacyMutationJob(12)
+	original := job.UpdatedAt
 
-	mock.ExpectExec("UPDATE jobs").
-		WithArgs(
-			job.Title,
-			job.Description,
-			job.Location,
-			job.Latitude,
-			job.Longitude,
-			job.JobType,
-			job.ListingType,
-			job.Budget,
-			job.Status,
-			sqlmock.AnyArg(),
-			job.ID,
-			false,
-			nil,
-		).
+	expectLegacyUpdateTransaction(mock, job, job)
+
+	expectProtectedUpdate(mock, job, StatusOpen).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := repo.Update(context.Background(), job)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+	mock.ExpectCommit()
+
+	if err := repo.Update(legacyMutationContext(), job); err != nil {
+		t.Fatalf("expected successful update, got %v", err)
 	}
 
-	if job.UpdatedAt.IsZero() {
-		t.Fatal("expected updated_at to be populated")
+	if !job.UpdatedAt.After(original) {
+		t.Fatal("successful update must advance version")
 	}
+
+	assertLegacyMutationExpectations(t, mock)
 }
 
 func TestSQLRepository_Update_ExecError(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
+	job := legacyMutationJob(12)
+	original := job.UpdatedAt
 	expected := errors.New("update failed")
 
-	job := &Job{
-		ID:          12,
-		Title:       "Updated",
-		Description: "Description",
-		Location:    "London",
-		JobType:     "domestic",
-		ListingType: "shift",
-		Budget:      80,
-		Status:      "open",
-	}
+	expectLegacyUpdateTransaction(mock, job, job)
 
-	mock.ExpectExec("UPDATE jobs").
-		WithArgs(
-			job.Title,
-			job.Description,
-			job.Location,
-			job.Latitude,
-			job.Longitude,
-			job.JobType,
-			job.ListingType,
-			job.Budget,
-			job.Status,
-			sqlmock.AnyArg(),
-			job.ID,
-			false,
-			nil,
-		).
+	expectProtectedUpdate(mock, job, StatusOpen).
 		WillReturnError(expected)
 
-	err := repo.Update(context.Background(), job)
+	mock.ExpectRollback()
+
+	err := repo.Update(legacyMutationContext(), job)
 
 	if !errors.Is(err, expected) {
 		t.Fatalf("expected %v, got %v", expected, err)
 	}
 
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+	if !job.UpdatedAt.Equal(original) {
+		t.Fatal("failed update changed version")
 	}
+
+	assertLegacyMutationExpectations(t, mock)
 }
 
 func TestSQLRepository_Update_RowsAffectedError(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
+	job := legacyMutationJob(12)
+	original := job.UpdatedAt
 	expected := errors.New("rows affected failed")
 
-	job := &Job{
-		ID:          12,
-		Title:       "Updated",
-		Description: "Description",
-		Location:    "London",
-		JobType:     "domestic",
-		ListingType: "shift",
-		Budget:      80,
-		Status:      "open",
-	}
+	expectLegacyUpdateTransaction(mock, job, job)
 
-	mock.ExpectExec("UPDATE jobs").
+	expectProtectedUpdate(mock, job, StatusOpen).
 		WillReturnResult(sqlmock.NewErrorResult(expected))
 
-	err := repo.Update(context.Background(), job)
+	mock.ExpectRollback()
+
+	err := repo.Update(legacyMutationContext(), job)
 
 	if !errors.Is(err, expected) {
 		t.Fatalf("expected %v, got %v", expected, err)
 	}
+
+	if !job.UpdatedAt.Equal(original) {
+		t.Fatal("failed update changed version")
+	}
+
+	assertLegacyMutationExpectations(t, mock)
 }
 
 func TestSQLRepository_Update_NotFound(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
-	job := &Job{
-		ID:          99,
-		Title:       "Updated",
-		Description: "Description",
-		Location:    "London",
-		JobType:     "domestic",
-		ListingType: "shift",
-		Budget:      80,
-		Status:      "open",
-	}
+	job := legacyMutationJob(99)
 
-	mock.ExpectExec("UPDATE jobs").
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	expectLegacyJobLookup(mock, job).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
-	err := repo.Update(context.Background(), job)
+	err := repo.Update(legacyMutationContext(), job)
 
 	if !errors.Is(err, ErrJobNotFound) {
 		t.Fatalf("expected ErrJobNotFound, got %v", err)
 	}
+
+	assertLegacyMutationExpectations(t, mock)
 }
 
 func TestSQLRepository_Delete_Success(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
+	job := legacyMutationJob(12)
+
+	mock.ExpectBegin()
+
+	expectLegacyMutationLock(mock, job.ID).
+		WillReturnRows(legacyMutationLockRows(job))
+
+	expectLegacyActor(mock)
+
 	mock.ExpectExec("DELETE FROM jobs").
-		WithArgs(uint(12)).
+		WithArgs(job.ID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := repo.Delete(context.Background(), 12)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+	mock.ExpectCommit()
+
+	if err := repo.Delete(legacyMutationContext(), job.ID); err != nil {
+		t.Fatalf("expected successful deletion, got %v", err)
 	}
+
+	assertLegacyMutationExpectations(t, mock)
 }
 
 func TestSQLRepository_Delete_ExecError(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
+	job := legacyMutationJob(12)
 	expected := errors.New("delete failed")
 
+	mock.ExpectBegin()
+
+	expectLegacyMutationLock(mock, job.ID).
+		WillReturnRows(legacyMutationLockRows(job))
+
+	expectLegacyActor(mock)
+
 	mock.ExpectExec("DELETE FROM jobs").
-		WithArgs(uint(12)).
+		WithArgs(job.ID).
 		WillReturnError(expected)
 
-	err := repo.Delete(context.Background(), 12)
+	mock.ExpectRollback()
+
+	err := repo.Delete(legacyMutationContext(), job.ID)
 
 	if !errors.Is(err, expected) {
 		t.Fatalf("expected %v, got %v", expected, err)
 	}
+
+	assertLegacyMutationExpectations(t, mock)
 }
 
 func TestSQLRepository_Delete_RowsAffectedError(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
+	job := legacyMutationJob(12)
 	expected := errors.New("rows affected failed")
 
+	mock.ExpectBegin()
+
+	expectLegacyMutationLock(mock, job.ID).
+		WillReturnRows(legacyMutationLockRows(job))
+
+	expectLegacyActor(mock)
+
 	mock.ExpectExec("DELETE FROM jobs").
-		WithArgs(uint(12)).
+		WithArgs(job.ID).
 		WillReturnResult(sqlmock.NewErrorResult(expected))
 
-	err := repo.Delete(context.Background(), 12)
+	mock.ExpectRollback()
+
+	err := repo.Delete(legacyMutationContext(), job.ID)
 
 	if !errors.Is(err, expected) {
 		t.Fatalf("expected %v, got %v", expected, err)
 	}
+
+	assertLegacyMutationExpectations(t, mock)
 }
 
 func TestSQLRepository_Delete_NotFound(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
-	mock.ExpectExec("DELETE FROM jobs").
-		WithArgs(uint(99)).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectBegin()
 
-	err := repo.Delete(context.Background(), 99)
+	expectLegacyMutationLock(mock, 99).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	mock.ExpectRollback()
+
+	err := repo.Delete(legacyMutationContext(), 99)
 
 	if !errors.Is(err, ErrJobNotFound) {
 		t.Fatalf("expected ErrJobNotFound, got %v", err)
 	}
+
+	assertLegacyMutationExpectations(t, mock)
 }
 
 func TestSQLRepository_Search_Success(t *testing.T) {
@@ -1021,7 +1045,7 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1038,6 +1062,7 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		100,
 		"open",
 		now,
@@ -1092,7 +1117,7 @@ func TestSQLRepository_Search_OnlyOpenJobs(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1109,6 +1134,7 @@ func TestSQLRepository_Search_OnlyOpenJobs(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		100,
 		"open",
 		now,
@@ -1163,7 +1189,7 @@ func TestSQLRepository_Search_NoFilters(t *testing.T) {
 			"latitude",
 			"longitude",
 			"job_type",
-			"listing_type",
+			"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 			"budget",
 			"status",
 			"created_at",
@@ -1215,7 +1241,7 @@ func TestSQLRepository_Search_ScanError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1232,6 +1258,7 @@ func TestSQLRepository_Search_ScanError(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		100,
 		"open",
 		time.Now(),
@@ -1269,7 +1296,7 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1287,6 +1314,7 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 			nil,
 			"domestic",
 			"shift",
+			"", 1, 0,
 			100,
 			"open",
 			now,
@@ -1349,7 +1377,7 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1366,6 +1394,7 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
+		"", 1, 0,
 		150,
 		"paused",
 		now,
@@ -1454,7 +1483,7 @@ func TestSQLRepository_ListForAdmin_JobTypeWithoutStatus(t *testing.T) {
 				"latitude",
 				"longitude",
 				"job_type",
-				"listing_type",
+				"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 				"budget",
 				"status",
 				"created_at",
@@ -1517,7 +1546,7 @@ func TestSQLRepository_ListForAdmin_NoFilters(t *testing.T) {
 				"latitude",
 				"longitude",
 				"job_type",
-				"listing_type",
+				"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 				"budget",
 				"status",
 				"created_at",
@@ -1642,11 +1671,14 @@ func TestSQLRepository_Create_RepostedJob(t *testing.T) {
 		Description:       "Clean a flat",
 		Location:          "London",
 		JobType:           "domestic",
+		JobPurpose:        "personal_cleaning",
 		ListingType:       "shift",
 		Budget:            80,
 		RepostedFromJobID: &originalJobID,
 	}
 
+	mock.ExpectBegin()
+	expectCreationIdentity(mock, job.ClientID, "household")
 	mock.ExpectQuery("INSERT INTO jobs").
 		WithArgs(
 			job.ClientID,
@@ -1666,10 +1698,13 @@ func TestSQLRepository_Create_RepostedJob(t *testing.T) {
 			originalJobID,
 			job.IdempotencyKey,
 			job.IdempotencyRequestHash,
+			job.JobPurpose, 1,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(99),
 		)
+
+	mock.ExpectCommit()
 
 	err := repo.Create(context.Background(), job)
 	if err != nil {

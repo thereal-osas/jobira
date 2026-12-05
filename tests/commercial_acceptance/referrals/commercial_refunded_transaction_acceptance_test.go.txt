@@ -1,0 +1,252 @@
+package referrals
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestCommercialRefundedTransactionAcceptance(t *testing.T) {
+	ctx := context.Background()
+	dsn := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+
+	if !strings.Contains(dsn, "@localhost:5433/jobira_test?") {
+		t.Fatal("Unsafe database")
+	}
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var database string
+
+	if err := db.QueryRowContext(
+		ctx, "SELECT current_database()",
+	).Scan(&database); err != nil || database != "jobira_test" {
+		t.Fatal("Unexpected database", database, err)
+	}
+
+	t.Log("GREEN: Isolated database verified")
+
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{
+		Isolation: sql.LevelSerializable,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	var payment CommercialSubscriptionPayment
+	var refunded bool
+	var authorizationStatus string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT p.stripe_invoice_id,
+               p.user_id,
+               p.plan_id,
+               p.stripe_customer_id,
+               p.stripe_subscription_id,
+               p.stripe_price_id,
+               p.account_family,
+               p.billing_interval,
+               p.currency,
+               p.amount_paid_pence,
+               p.paid_at,
+               p.fully_refunded,
+               a.status
+        FROM commercial_subscription_payments p
+        JOIN commercial_referral_payment_authorizations a
+          ON a.stripe_invoice_id = p.stripe_invoice_id
+        WHERE p.stripe_invoice_id =
+            'in_1Uik5FPfTDy9rsFrb7W5eQ6C'
+    `).Scan(
+		&payment.InvoiceID,
+		&payment.UserID,
+		&payment.PlanID,
+		&payment.CustomerID,
+		&payment.SubscriptionID,
+		&payment.PriceID,
+		&payment.AccountFamily,
+		&payment.BillingInterval,
+		&payment.Currency,
+		&payment.AmountPaidPence,
+		&payment.PaidAt,
+		&refunded,
+		&authorizationStatus,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !refunded || authorizationStatus != "paid" {
+		t.Fatal("Unexpected historical payment state")
+	}
+
+	t.Log("GREEN: Historical refunded payment verified")
+
+	var requestID string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT request_id
+        FROM commercial_referral_payment_authorizations
+        WHERE stripe_invoice_id = $1
+          AND status = 'paid'
+    `, payment.InvoiceID).Scan(&requestID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authorization, err := readCommercialAuthorizationTx(
+		ctx, tx, requestID,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request, err := buildCommercialBillingTransactionRequest(
+		CommercialBillingPayment{
+			Payment:                payment,
+			FirstPaidInvoiceID:     payment.InvoiceID,
+			PaymentHistoryVerified: true,
+			LaunchStart:            payment.PaidAt.AddDate(0, -6, 0),
+			LaunchEnabled:          false,
+			PaidAuthorization: &CommercialPaidAuthorizationEvidence{
+				RequestID:           authorization.RequestID,
+				RewardID:            authorization.RewardID,
+				CouponID:            authorization.CouponID,
+				SessionID:           authorization.SessionID,
+				ProductID:           authorization.ProductID,
+				BaseAmountPence:     authorization.BaseAmountPence,
+				DiscountAmountPence: authorization.DiscountAmountPence,
+				Payment:             payment,
+				Verified:            true,
+			},
+		},
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Complete historical payment request reconstructed")
+
+	var originalRevokedAt time.Time
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT revoked_at
+        FROM commercial_referral_qualifications
+        WHERE qualifying_invoice_id = $1
+          AND revoked_at IS NOT NULL
+    `, payment.InvoiceID).Scan(&originalRevokedAt)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		result, err := processCommercialVerifiedPaymentTx(
+			ctx, tx, request,
+		)
+
+		if err != nil {
+			t.Fatalf("Transaction replay %d: %v", attempt, err)
+		}
+
+		if !result.DiscountConsumed {
+			t.Fatal("Historical discount completion not recognized")
+		}
+
+		if result.Qualification.PointsAwarded != 0 ||
+			result.Qualification.DiscountMonthsAwarded != 0 {
+			t.Fatal("Refunded payment generated new benefits")
+		}
+
+		t.Log("GREEN: Complete transaction replay", attempt)
+	}
+
+	var fullyRefunded bool
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT fully_refunded
+        FROM commercial_subscription_payments
+        WHERE stripe_invoice_id = $1
+    `, payment.InvoiceID).Scan(&fullyRefunded)
+
+	if err != nil || !fullyRefunded {
+		t.Fatal("Refund flag lost", err)
+	}
+
+	t.Log("GREEN: Refund flag preserved")
+
+	var authStatus, rewardStatus string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT a.status, r.status
+        FROM commercial_referral_payment_authorizations a
+        JOIN commercial_referral_discount_rewards r
+          ON r.id = a.reward_id
+        WHERE a.request_id = $1
+    `, requestID).Scan(&authStatus, &rewardStatus)
+
+	if err != nil ||
+		authStatus != "paid" ||
+		rewardStatus != "consumed" {
+		t.Fatal("Historical financial state changed", err)
+	}
+
+	t.Log("GREEN: Paid authorization and consumed reward preserved")
+
+	var revokedAt time.Time
+	var activePoints int
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT revoked_at,
+               CASE WHEN revoked_at IS NULL
+                    THEN points_awarded ELSE 0 END
+        FROM commercial_referral_qualifications
+        WHERE qualifying_invoice_id = $1
+    `, payment.InvoiceID).Scan(&revokedAt, &activePoints)
+
+	if err != nil ||
+		!revokedAt.Equal(originalRevokedAt) ||
+		activePoints != 0 {
+		t.Fatal("Revoked qualification changed", err)
+	}
+
+	t.Log("GREEN: Revocation timestamp and zero active points preserved")
+
+	var availableRewards int
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_referral_discount_rewards r
+        JOIN commercial_referral_qualifications q
+          ON q.redemption_id = r.redemption_id
+        WHERE q.qualifying_invoice_id = $1
+          AND r.reward_kind = 'earned'
+          AND r.status = 'available'
+    `, payment.InvoiceID).Scan(&availableRewards)
+
+	if err != nil || availableRewards != 0 {
+		t.Fatal("Refunded payment restored an earned reward", err)
+	}
+
+	t.Log("GREEN: No earned discount restored")
+
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Acceptance transaction rolled back")
+	t.Log("214J.7S.3 COMPLETE TRANSACTION ACCEPTANCE GREEN")
+}

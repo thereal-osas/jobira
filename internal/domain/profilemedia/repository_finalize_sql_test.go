@@ -37,7 +37,7 @@ func expectFinalizeLock(mock sqlmock.Sqlmock) {
 
 func expectNoExistingUpload(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT id FROM profile_media WHERE source_upload_key = $1",
+		"SELECT id FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(finalizeTestKey).
 		WillReturnError(sql.ErrNoRows)
@@ -60,7 +60,7 @@ func TestRegisterFinalizedMedia_Success(t *testing.T) {
 	expectNoExistingUpload(mock)
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT COUNT(*) FROM profile_media WHERE owner_user_id = $1 AND media_type = $2",
+		"SELECT COUNT(*) FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND owner_user_id = $1 AND media_type = $2",
 	)).
 		WithArgs(uint(42), MediaTypePortfolio).
 		WillReturnRows(
@@ -122,7 +122,7 @@ func TestRegisterFinalizedMedia_LimitReached(t *testing.T) {
 	expectNoExistingUpload(mock)
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT COUNT(*) FROM profile_media WHERE owner_user_id = $1 AND media_type = $2",
+		"SELECT COUNT(*) FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND owner_user_id = $1 AND media_type = $2",
 	)).
 		WithArgs(uint(42), MediaTypePortfolio).
 		WillReturnRows(
@@ -163,7 +163,7 @@ func TestRegisterFinalizedMedia_DatabaseFailure(t *testing.T) {
 	expectNoExistingUpload(mock)
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT COUNT(*) FROM profile_media WHERE owner_user_id = $1 AND media_type = $2",
+		"SELECT COUNT(*) FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND owner_user_id = $1 AND media_type = $2",
 	)).
 		WithArgs(uint(42), MediaTypePortfolio).
 		WillReturnRows(
@@ -241,7 +241,7 @@ func TestRegisterFinalizedMedia_DuplicateReturnsExisting(t *testing.T) {
 	expectFinalizeLock(mock)
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT id FROM profile_media WHERE source_upload_key = $1",
+		"SELECT id FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(finalizeTestKey).
 		WillReturnRows(
@@ -251,7 +251,7 @@ func TestRegisterFinalizedMedia_DuplicateReturnsExisting(t *testing.T) {
 	mock.ExpectCommit()
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT id, owner_user_id, company_id, media_type, url, storage_key, source_upload_key, caption, sort_order, created_at, updated_at FROM profile_media WHERE source_upload_key = $1",
+		"SELECT id, owner_user_id, company_id, media_type, url, storage_key, source_upload_key, caption, sort_order, created_at, updated_at FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(finalizeTestKey).
 		WillReturnRows(
@@ -319,7 +319,7 @@ func TestRegisterFinalizedMedia_DuplicateDifferentUserForbidden(t *testing.T) {
 	expectFinalizeLock(mock)
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT id FROM profile_media WHERE source_upload_key = $1",
+		"SELECT id FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(finalizeTestKey).
 		WillReturnRows(
@@ -329,7 +329,7 @@ func TestRegisterFinalizedMedia_DuplicateDifferentUserForbidden(t *testing.T) {
 	mock.ExpectCommit()
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT id, owner_user_id, company_id, media_type, url, storage_key, source_upload_key, caption, sort_order, created_at, updated_at FROM profile_media WHERE source_upload_key = $1",
+		"SELECT id, owner_user_id, company_id, media_type, url, storage_key, source_upload_key, caption, sort_order, created_at, updated_at FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(finalizeTestKey).
 		WillReturnRows(
@@ -388,7 +388,7 @@ func TestRegisterFinalizedMedia_DuplicateDifferentCompanyForbidden(t *testing.T)
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT id FROM profile_media WHERE source_upload_key = $1",
+		"SELECT id FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(media.SourceUploadKey).
 		WillReturnRows(
@@ -398,7 +398,7 @@ func TestRegisterFinalizedMedia_DuplicateDifferentCompanyForbidden(t *testing.T)
 	mock.ExpectCommit()
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT id, owner_user_id, company_id, media_type, url, storage_key, source_upload_key, caption, sort_order, created_at, updated_at FROM profile_media WHERE source_upload_key = $1",
+		"SELECT id, owner_user_id, company_id, media_type, url, storage_key, source_upload_key, caption, sort_order, created_at, updated_at FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(media.SourceUploadKey).
 		WillReturnRows(

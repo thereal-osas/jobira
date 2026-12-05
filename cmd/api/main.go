@@ -61,6 +61,9 @@ func main() {
 		)
 	}
 
+	commercialRecoveryDone :=
+		application.StartCommercialRecoveryWorker(workerCtx)
+
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           application.Router(),
@@ -155,6 +158,14 @@ func main() {
 
 	case <-time.After(10 * time.Second):
 		log.Println("job radar worker shutdown timed out")
+	}
+
+	select {
+	case <-commercialRecoveryDone:
+		log.Println("commercial recovery worker shutdown complete")
+
+	case <-time.After(10 * time.Second):
+		log.Println("commercial recovery worker shutdown timed out")
 	}
 
 	log.Println(

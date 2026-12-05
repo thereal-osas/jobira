@@ -8,6 +8,7 @@ const (
 	JobTypeEndOfTenancy = "end_of_tenancy"
 	JobTypeAirbnb       = "airbnb"
 	JobTypeCommercial   = "commercial"
+	JobTypeRecruitment  = "recruitment"
 )
 
 const (

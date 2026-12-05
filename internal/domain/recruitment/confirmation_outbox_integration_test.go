@@ -22,11 +22,11 @@ func TestIntegrationConfirmAcceptedHireWithOutbox(t *testing.T) {
 		err := db.QueryRow(`
 			INSERT INTO jobs (
 				client_id, company_id, title, description,
-				location, job_type, listing_type
+				location, job_type, listing_type, job_purpose
 			)
 			VALUES (
 				$1, $2, 'Recruitment Confirmation Test',
-				'Integration test', 'London', 'domestic', 'recruitment'
+				'Integration test', 'London', 'domestic', 'job', 'recruitment'
 			)
 			RETURNING id
 		`, f.ownerID, f.companyID).Scan(&jobID)

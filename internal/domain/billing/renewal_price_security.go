@@ -11,6 +11,42 @@ func (s *Service) resolveRenewalPlan(
 	ctx context.Context,
 	subscription *stripe.Subscription,
 ) (*BillingPlan, error) {
+	if subscription != nil &&
+		subscription.Items != nil &&
+		len(subscription.Items.Data) > 1 {
+
+		lookup, err := companySeatCatalogueLookup(s.repo)
+		if err != nil {
+			return nil, err
+		}
+
+		resolved, err := resolveCompanySeatSubscription(
+			ctx, subscription, lookup,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if resolved == nil || resolved.Quantity <= 0 {
+			return nil, ErrInvalidCompanySeatItems
+		}
+
+		plan, err := s.repo.GetPlanByStripePriceID(
+			ctx, resolved.BasePriceID,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if plan == nil ||
+			plan.ID != resolved.PlanID ||
+			plan.StripePriceID != resolved.BasePriceID {
+			return nil, ErrSubscriptionPriceMismatch
+		}
+
+		return plan, nil
+	}
+
 	if subscription == nil ||
 		subscription.Items == nil ||
 		len(subscription.Items.Data) != 1 {

@@ -88,7 +88,7 @@ func TestHandler_CreateCode_Success(t *testing.T) {
 		strings.NewReader(`{
 			"code":"WELCOME",
 			"reward_type":"credit",
-			"reward_value_pence":1500,
+			"reward_value_pence":0,
 			"max_uses":10
 		}`),
 	)

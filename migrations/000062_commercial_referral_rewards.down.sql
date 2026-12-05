@@ -1,0 +1,16 @@
+DROP TABLE commercial_referral_discount_rewards;
+
+DROP FUNCTION protect_commercial_referral_reward();
+
+DROP TABLE commercial_referral_qualifications;
+
+DROP TABLE commercial_subscription_payments;
+
+ALTER TABLE referral_redemptions
+DROP CONSTRAINT referral_redemptions_identity_unique;
+
+ALTER TABLE referral_redemptions
+DROP CONSTRAINT referral_redemptions_no_self_referral;
+
+ALTER TABLE referral_redemptions
+DROP CONSTRAINT referral_redemptions_referred_user_unique;

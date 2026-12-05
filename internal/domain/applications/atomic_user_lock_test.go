@@ -29,10 +29,10 @@ func TestAtomicUserLockSecurity_ExistingCleaner(t *testing.T) {
 				AddRow(30, "open"),
 		)
 
-	mock.ExpectQuery(`SELECT id FROM users WHERE id = \$1 FOR KEY SHARE`).
+	mock.ExpectQuery(`SELECT role, COALESCE\(account_family, ''\), account_status FROM users WHERE id = \$1 FOR SHARE`).
 		WithArgs(20).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"id"}).AddRow(20),
+			sqlmock.NewRows([]string{"role", "account_family", "account_status"}).AddRow("cleaner", "solo", "active"),
 		)
 
 	mock.ExpectExec(`INSERT INTO user_usage`).
@@ -75,9 +75,9 @@ func TestAtomicUserLockSecurity_MissingCleaner(t *testing.T) {
 				AddRow(30, "open"),
 		)
 
-	mock.ExpectQuery(`SELECT id FROM users WHERE id = \$1 FOR KEY SHARE`).
+	mock.ExpectQuery(`SELECT role, COALESCE\(account_family, ''\), account_status FROM users WHERE id = \$1 FOR SHARE`).
 		WithArgs(20).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		WillReturnRows(sqlmock.NewRows([]string{"role", "account_family", "account_status"}))
 
 	mock.ExpectRollback()
 
@@ -118,7 +118,7 @@ func TestAtomicUserLockSecurity_DatabaseFailure(t *testing.T) {
 				AddRow(30, "open"),
 		)
 
-	mock.ExpectQuery(`SELECT id FROM users WHERE id = \$1 FOR KEY SHARE`).
+	mock.ExpectQuery(`SELECT role, COALESCE\(account_family, ''\), account_status FROM users WHERE id = \$1 FOR SHARE`).
 		WithArgs(20).
 		WillReturnError(expected)
 

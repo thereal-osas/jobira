@@ -28,7 +28,7 @@ func TestSQLRepository_GetByIdempotencyKey_WithProperty(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -38,7 +38,7 @@ func TestSQLRepository_GetByIdempotencyKey_WithProperty(t *testing.T) {
 	}).AddRow(
 		42, 5, nil, 10,
 		"Cleaner needed", "Clean a flat", "London",
-		nil, nil, "domestic", "shift", 100,
+		nil, nil, "domestic", "shift", "", 1, 0, 100,
 		"open", now, now, nil, "request-hash",
 	)
 
@@ -80,13 +80,13 @@ func TestSQLRepository_GetByIdempotencyKey_NullProperty(t *testing.T) {
 		"id", "client_id", "company_id", "property_id",
 		"title", "description", "location",
 		"latitude", "longitude", "job_type",
-		"listing_type", "budget", "status",
+		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies", "budget", "status",
 		"created_at", "updated_at",
 		"reposted_from_job_id", "idempotency_request_hash",
 	}).AddRow(
 		43, 5, nil, nil,
 		"Legacy job", "Clean a flat", "London",
-		nil, nil, "domestic", "shift", 80,
+		nil, nil, "domestic", "shift", "", 1, 0, 80,
 		"open", now, now, nil, "legacy-hash",
 	)
 

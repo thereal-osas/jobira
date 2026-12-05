@@ -180,6 +180,25 @@ func (r *SQLRateAgreementRepository) Upsert(
 				agreement.PaymentMethod == req.PaymentMethod
 
 		if !unchanged {
+			var dealFlowLocked bool
+
+			err = tx.QueryRowContext(ctx, `
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM dealflow_negotiations
+                    WHERE booking_id = $1
+                      AND status = 'accepted'
+                )
+            `, bookingID).Scan(&dealFlowLocked)
+
+			if err != nil {
+				return nil, err
+			}
+
+			if dealFlowLocked {
+				return nil, ErrRateAgreementConflict
+			}
+
 			err = tx.QueryRowContext(ctx, `
                 UPDATE booking_rate_agreements
                 SET amount_pence = $2,

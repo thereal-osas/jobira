@@ -30,6 +30,7 @@ import (
 	clientdashboarddomain "github.com/rodrigueghenda/jobira/internal/domain/clientdashboard"
 	clientnotesdomain "github.com/rodrigueghenda/jobira/internal/domain/clientnotes"
 	companyaccountsdomain "github.com/rodrigueghenda/jobira/internal/domain/companyaccounts"
+	dealflowdomain "github.com/rodrigueghenda/jobira/internal/domain/dealflow"
 	emaildomain "github.com/rodrigueghenda/jobira/internal/domain/email"
 	favoritesdomain "github.com/rodrigueghenda/jobira/internal/domain/favorites"
 	"github.com/rodrigueghenda/jobira/internal/domain/geolocation"
@@ -133,6 +134,33 @@ func (a *App) registerRoutes() {
 	companyAccountService := companyaccountsdomain.NewService(companyAccountRepo)
 
 	propertyProfilesRepo := propertyprofilesdomain.NewSQLRepository(a.DB)
+
+	const propertyReadinessReleased = false
+
+	if propertyReadinessReleased {
+		propertyReadinessHandler :=
+			propertyprofilesdomain.NewPropertyReadinessHandler(propertyProfilesRepo)
+
+		propertyprofilesdomain.RegisterPropertyReadinessRoutes(
+			a.R,
+			propertyReadinessHandler,
+			authMiddleware,
+		)
+	}
+
+	const householdCleaningMemoryReleased = false
+
+	if householdCleaningMemoryReleased {
+		cleaningMemoryHandler :=
+			propertyprofilesdomain.NewCleaningMemoryHandler(propertyProfilesRepo)
+
+		propertyprofilesdomain.RegisterCleaningMemoryRoutes(
+			a.R,
+			cleaningMemoryHandler,
+			authMiddleware,
+		)
+	}
+
 	propertyProfilesService := propertyprofilesdomain.NewService(propertyProfilesRepo)
 	propertyProfilesHandler := propertyprofilesdomain.NewHandler(propertyProfilesService)
 
@@ -226,6 +254,7 @@ func (a *App) registerRoutes() {
 	)
 
 	var uploadTicketIssuer profilemediadomain.UploadTicketIssuer
+	var passportDownloadSigner *mediaupload.S3DownloadSigner
 
 	var mediaVerifier profilemediadomain.MediaVerifier
 	var mediaPromoter profilemediadomain.MediaPromoter
@@ -249,6 +278,7 @@ func (a *App) registerRoutes() {
 				log.Printf("profile media download signer unavailable: %v", err)
 			} else {
 				profileMediaService.SetMediaURLSigner(downloadSigner)
+				passportDownloadSigner = downloadSigner
 			}
 
 			signer, err := mediaupload.NewS3Signer(
@@ -384,7 +414,11 @@ func (a *App) registerRoutes() {
 	messagesRepo := messagesdomain.NewSQLRepository(a.DB)
 	messagesService := messagesdomain.NewService(messagesRepo, notificationsService)
 	messagesHandler := messagesdomain.NewHandler(messagesService)
-	messagesdomain.RegisterRoutes(a.R, messagesHandler, authMiddleware)
+	const legacyJobMessagingReleased = false
+
+	if legacyJobMessagingReleased {
+		messagesdomain.RegisterRoutes(a.R, messagesHandler, authMiddleware)
+	}
 
 	blockedCleanersRepo := blockedcleanersdomain.NewSQLRepository(a.DB)
 	blockedCleanersService := blockedcleanersdomain.NewService(blockedCleanersRepo)
@@ -395,6 +429,16 @@ func (a *App) registerRoutes() {
 	favoritesService := favoritesdomain.NewService(favoritesRepo, notificationsService, blockChecker)
 	favoritesHandler := favoritesdomain.NewHandler(favoritesService)
 	favoritesdomain.RegisterRoutes(a.R, favoritesHandler, authMiddleware)
+
+	const companyTalentPoolReleased = false
+
+	if companyTalentPoolReleased {
+		talentPoolRepo := favoritesdomain.NewTalentPoolRepository(a.DB)
+		talentPoolHandler := favoritesdomain.NewTalentPoolHandler(talentPoolRepo)
+		favoritesdomain.RegisterTalentPoolRoutes(
+			a.R, talentPoolHandler, authMiddleware,
+		)
+	}
 
 	jobInvitationsRepo := jobinvitationsdomain.NewSQLRepository(a.DB)
 	jobInvitationsService := jobinvitationsdomain.NewService(jobInvitationsRepo, notificationsService, blockChecker)
@@ -517,6 +561,73 @@ func (a *App) registerRoutes() {
 
 	bookingsService.SetAvailabilityChecker(availabilityService)
 
+	const recruitmentIntelligenceReleased = false
+
+	if recruitmentIntelligenceReleased {
+		intelligenceRepo :=
+			recruitmentdomain.NewSQLRepository(a.DB)
+
+		intelligenceHandler :=
+			recruitmentdomain.NewIntelligenceHandler(intelligenceRepo)
+
+		recruitmentdomain.RegisterIntelligenceRoutes(
+			a.R,
+			intelligenceHandler,
+			authMiddleware,
+		)
+	}
+
+	const companyWorkforceReleased = false
+
+	if companyWorkforceReleased {
+		workforceHandler :=
+			companyaccountsdomain.NewCompanyWorkforceHandler(
+				companyAccountRepo,
+				availabilityService,
+				bookingsRepo,
+			)
+
+		companyaccountsdomain.RegisterCompanyWorkforceRoutes(
+			a.R,
+			workforceHandler,
+			authMiddleware,
+		)
+	}
+
+	const smallTeamIntelligenceReleased = false
+
+	if smallTeamIntelligenceReleased {
+		smallTeamHandler :=
+			companyaccountsdomain.NewSmallTeamIntelligenceHandler(
+				companyAccountRepo,
+				availabilityService,
+				bookingsRepo,
+			)
+
+		companyaccountsdomain.RegisterSmallTeamIntelligenceRoutes(
+			a.R,
+			smallTeamHandler,
+			authMiddleware,
+		)
+	}
+
+	const duoIntelligenceReleased = false
+
+	if duoIntelligenceReleased {
+		duoIntelligenceHandler :=
+			companyaccountsdomain.NewDuoIntelligenceHandler(
+				companyAccountRepo,
+				availabilityService,
+				bookingsRepo,
+			)
+
+		companyaccountsdomain.RegisterDuoIntelligenceRoutes(
+			a.R,
+			duoIntelligenceHandler,
+			authMiddleware,
+		)
+	}
+
 	// Recurring booking persistence.
 	// The public API remains disabled until validation is complete.
 	recurringBookingsRepo := bookingsdomain.NewSQLRecurringBookingRepository(a.DB)
@@ -544,12 +655,39 @@ func (a *App) registerRoutes() {
 		authMiddleware,
 	)
 
+	const dealFlowReleased = false
+
+	if dealFlowReleased {
+		dealFlowRepo := dealflowdomain.NewSQLRepository(a.DB)
+		dealFlowHandler := dealflowdomain.NewHandler(dealFlowRepo)
+
+		dealflowdomain.RegisterRoutes(
+			a.R,
+			dealFlowHandler,
+			authMiddleware,
+		)
+	}
+
 	chatRepo := chatdomain.NewSQLRepository(a.DB)
 
 	chatService := chatdomain.NewService(
 		chatRepo,
 		bookingsService,
 	)
+
+	const automaticTranslationReleased = false
+
+	if automaticTranslationReleased {
+		translationService := chatdomain.NewTranslationService(a.DB, nil)
+
+		chatService.SetTranslationService(translationService)
+
+		chatdomain.RegisterTranslationRoutes(
+			a.R,
+			chatdomain.NewTranslationHandler(translationService),
+			authMiddleware,
+		)
+	}
 
 	chatHandler := chatdomain.NewHandler(chatService)
 
@@ -591,6 +729,12 @@ func (a *App) registerRoutes() {
 	verificationsHandler := verificationsdomain.NewHandler(verificationsService)
 
 	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, adminOnlyMiddleware)
+
+	const dbsClientAccessReleased = false
+	if dbsClientAccessReleased {
+		dbsAccessHandler := verificationsdomain.NewDBSAccessHandler(verificationsRepo)
+		verificationsdomain.RegisterDBSAccessRoutes(a.R, dbsAccessHandler, authMiddleware)
+	}
 
 	// Private KYC document uploads.
 	// Use a dedicated S3 bucket, separate from public profile media.
@@ -700,6 +844,7 @@ func (a *App) registerRoutes() {
 		paygService,
 		jobService,
 	)
+	a.billingService = billingService
 	billingHandler := billingdomain.NewHandler(billingService)
 	billingdomain.RegisterRoutes(a.R, billingHandler, authMiddleware)
 
@@ -758,14 +903,11 @@ func (a *App) registerRoutes() {
 
 	reputationHandler := reputationdomain.NewHandler(reputationService)
 
-	reputationdomain.RegisterRoutes(a.R, reputationHandler)
+	reputationdomain.RegisterRoutes(a.R, reputationHandler, authMiddleware, reputationdomain.RequireLeaderboard(subscriptionsService))
 
 	// Batch 19: Cleaning Company leaderboard.
 	// Primary ranking: overall reputation score out of 100.
-	reputationdomain.RegisterCompanyLeaderboardRoutes(
-		a.R,
-		a.DB,
-	)
+	reputationdomain.RegisterCompanyLeaderboardRoutes(a.R, a.DB, authMiddleware, reputationdomain.RequireLeaderboard(subscriptionsService))
 
 	adminService := admin.NewService(reputationService, userService, jobService)
 
@@ -773,6 +915,16 @@ func (a *App) registerRoutes() {
 		profilemediadomain.NewSQLRepository(a.DB),
 	)
 	adminHandler := admin.NewHandler(adminService)
+
+	const adminCommandCentreReleased = false
+
+	if adminCommandCentreReleased {
+		commandCentreRepo := admin.NewCommandCentreRepository(a.DB)
+		commandCentreHandler := admin.NewCommandCentreHandler(commandCentreRepo)
+
+		a.R.With(authMiddleware, adminOnlyMiddleware).
+			Get("/admin/command-centre", commandCentreHandler.Overview)
+	}
 
 	admin.RegisterRoutes(
 		a.R,
@@ -821,6 +973,46 @@ func (a *App) registerRoutes() {
 		clientDashboardHandler,
 		authMiddleware,
 	)
+
+	const professionalPassportReleased = false
+	if professionalPassportReleased {
+		passportRepo := profilesdomain.NewPassportRepository(a.DB)
+		passportHandler := profilesdomain.NewPassportHandler(passportRepo)
+		passportIssuer, issuerOK := any(uploadTicketIssuer).(*mediaupload.S3Signer)
+		passportVerifier, verifierOK := any(mediaVerifier).(*mediaupload.S3Verifier)
+		passportPromoter, promoterOK := any(mediaPromoter).(*mediaupload.S3Promoter)
+
+		if issuerOK && verifierOK && promoterOK &&
+			passportIssuer != nil &&
+			passportVerifier != nil &&
+			passportPromoter != nil &&
+			passportDownloadSigner != nil {
+
+			passportFinalizer := profilesdomain.NewPassportPortfolioFinalizer(
+				passportRepo,
+				passportVerifier,
+				passportPromoter,
+				&mediaupload.FFprobePortfolioInspector{
+					Executable: "ffprobe",
+				},
+			)
+
+			passportHandler.SetPortfolioStorage(
+				passportIssuer,
+				passportFinalizer,
+				passportDownloadSigner,
+			)
+		}
+
+		profilesdomain.RegisterPassportRoutes(a.R, passportHandler, authMiddleware)
+
+		profilesdomain.RegisterPassportAdminRoutes(
+			a.R,
+			passportHandler,
+			authMiddleware,
+			adminOnlyMiddleware,
+		)
+	}
 
 	workHistoryRepo := workhistorydomain.NewSQLRepository(a.DB)
 

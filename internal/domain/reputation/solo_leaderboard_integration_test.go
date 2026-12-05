@@ -129,7 +129,80 @@ func TestIntegration_SoloLeaderboard(t *testing.T) {
 			created_at TIMESTAMP
 		);
 
-		CREATE TABLE subscription_plans (
+
+-- Batch 19D: Persistent XP Ledger
+
+CREATE TABLE xp_ledger (
+    id BIGSERIAL PRIMARY KEY,
+
+    actor_type VARCHAR(20) NOT NULL
+        CHECK (actor_type IN ('cleaner', 'company')),
+
+    actor_id BIGINT NOT NULL
+        CHECK (actor_id > 0),
+
+    event_code VARCHAR(100) NOT NULL,
+
+    source_key VARCHAR(200) NOT NULL,
+
+    points INTEGER NOT NULL
+        CHECK (points > 0),
+
+    awarded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT xp_ledger_unique_reward
+        UNIQUE (
+            actor_type,
+            actor_id,
+            event_code,
+            source_key
+        )
+);
+
+CREATE TABLE xp_balances (
+    actor_type VARCHAR(20) NOT NULL
+        CHECK (actor_type IN ('cleaner', 'company')),
+
+    actor_id BIGINT NOT NULL
+        CHECK (actor_id > 0),
+
+    total_xp BIGINT NOT NULL DEFAULT 0
+        CHECK (total_xp >= 0),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    PRIMARY KEY (actor_type, actor_id)
+);
+
+CREATE INDEX idx_xp_ledger_actor
+    ON xp_ledger (
+        actor_type,
+        actor_id,
+        awarded_at DESC
+    );
+
+CREATE TABLE passport_historical_xp (
+    user_id BIGINT PRIMARY KEY,
+    experience_xp INTEGER NOT NULL DEFAULT 0
+        CHECK (experience_xp BETWEEN 0 AND 5),
+    references_xp INTEGER NOT NULL DEFAULT 0
+        CHECK (references_xp BETWEEN 0 AND 5),
+    portfolio_xp INTEGER NOT NULL DEFAULT 0
+        CHECK (portfolio_xp BETWEEN 0 AND 5),
+    total_xp INTEGER GENERATED ALWAYS AS (
+        experience_xp + references_xp + portfolio_xp
+    ) STORED CHECK (total_xp BETWEEN 0 AND 15),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE commercial_referral_qualifications (
+            redemption_id BIGINT PRIMARY KEY,
+            referrer_id BIGINT NOT NULL,
+            points_awarded INTEGER NOT NULL CHECK (points_awarded = 2),
+            revoked_at TIMESTAMPTZ
+        );
+
+        CREATE TABLE subscription_plans (
 			id BIGINT PRIMARY KEY,
 			is_active BOOLEAN NOT NULL,
 			plan_type TEXT NOT NULL
@@ -165,7 +238,15 @@ func TestIntegration_SoloLeaderboard(t *testing.T) {
 			(101), (102), (103), (104),
 			(105), (106), (107), (108);
 
-		INSERT INTO subscription_plans
+        INSERT INTO commercial_referral_qualifications
+            (redemption_id, referrer_id, points_awarded, revoked_at)
+        VALUES
+            (1, 101, 2, NULL),
+            (2, 101, 2, NULL),
+            (3, 101, 2, NOW()),
+            (4, 102, 2, NULL);
+
+        INSERT INTO subscription_plans
 			(id, is_active, plan_type)
 		VALUES
 			(1, TRUE, 'solo'),
@@ -352,6 +433,72 @@ func TestIntegration_SoloLeaderboard(t *testing.T) {
 			len(soloEntries),
 			soloEntries,
 		)
+	}
+
+	for i := 0; i < 2; i++ {
+		awarded, err := repo.AwardXP(
+			ctx, XPActorCleaner, 101,
+			XPCompletedBooking, "lifetime:completed_booking:1",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if awarded != (i == 0) {
+			t.Fatal("incorrect duplicate cleaner reward handling")
+		}
+	}
+
+	awarded, err := repo.AwardXP(
+		ctx, XPActorCleaner, 101,
+		XPPositiveVerifiedReview, "lifetime:positive_verified_review:1",
+	)
+	if err != nil || !awarded {
+		t.Fatalf("positive review reward failed: %v", err)
+	}
+
+	balance, err := repo.GetXPBalance(ctx, XPActorCleaner, 101)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balance.TotalXP != 8 {
+		t.Fatalf("expected 8 persisted XP, got %d", balance.TotalXP)
+	}
+
+	soloEntries, err = repo.ListLeaderboard(
+		ctx, LeaderboardFilters{AccountType: "solo"},
+	)
+	if err != nil || len(soloEntries) != 1 {
+		t.Fatalf("Solo XP query failed: %v", err)
+	}
+	if soloEntries[0].LifetimeXP != 12 {
+		t.Fatalf("expected 12 lifetime XP, got %d", soloEntries[0].LifetimeXP)
+	}
+
+	_, err = db.ExecContext(ctx,
+		"UPDATE commercial_referral_qualifications SET revoked_at=NOW() WHERE redemption_id=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reversed, err := repo.ListLeaderboard(
+		ctx, LeaderboardFilters{AccountType: "solo"},
+	)
+	if err != nil || len(reversed) != 1 {
+		t.Fatalf("Solo reversal query failed: %v", err)
+	}
+	if reversed[0].LifetimeXP != 10 || reversed[0].ReferralPoints != 2 {
+		t.Fatal("incorrect Solo referral reversal")
+	}
+
+	_, err = db.ExecContext(ctx,
+		"UPDATE commercial_referral_qualifications SET revoked_at=NULL WHERE redemption_id=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if soloEntries[0].ReferralPoints != 4 {
+		t.Fatalf("expected 4 active referral points, got %d",
+			soloEntries[0].ReferralPoints)
 	}
 
 	if soloEntries[0].CleanerID != 101 {

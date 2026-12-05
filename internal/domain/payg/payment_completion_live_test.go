@@ -21,7 +21,7 @@ func newLivePAYGAtomicRepository(t *testing.T) *SQLRepository {
 		t.Skip("live PAYG testing not enabled")
 	}
 
-	databaseURL := os.Getenv("DATABASE_URL")
+	databaseURL := os.Getenv("JOBIRA_IDENTITY_TEST_DATABASE_URL")
 
 	parsed, err := url.Parse(databaseURL)
 	if err != nil {
@@ -31,7 +31,7 @@ func newLivePAYGAtomicRepository(t *testing.T) *SQLRepository {
 	if (parsed.Hostname() != "localhost" &&
 		parsed.Hostname() != "127.0.0.1") ||
 		parsed.Port() != "5433" ||
-		parsed.Path != "/jobira" {
+		parsed.Path != "/jobira_identity_test" {
 		t.Fatal("live tests require local Jobira database")
 	}
 
@@ -65,7 +65,7 @@ func newLivePAYGAtomicRepository(t *testing.T) *SQLRepository {
 		t.Fatal(err)
 	}
 
-	if version < 40 || dirty {
+	if version != 53 || dirty {
 		t.Fatal("migration 40 must be applied cleanly")
 	}
 

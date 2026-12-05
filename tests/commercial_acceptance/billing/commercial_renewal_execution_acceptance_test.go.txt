@@ -1,0 +1,242 @@
+package billing
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stripe/stripe-go/v86"
+	stripeinvoice "github.com/stripe/stripe-go/v86/invoice"
+)
+
+func TestCommercialRenewalExecutionAcceptance(t *testing.T) {
+	databaseURL := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+	invoiceID := os.Getenv("JOBIRA_RENEWAL_INVOICE_ID")
+	customerID := os.Getenv("JOBIRA_RENEWAL_CUSTOMER")
+	subscriptionID := os.Getenv("JOBIRA_RENEWAL_SUBSCRIPTION")
+
+	if !strings.Contains(databaseURL, "@localhost:5433/jobira_test?") ||
+		!strings.HasPrefix(key, "sk_test_") ||
+		invoiceID != "in_1UikKHPfTDy9rsFrNWfmwXlM" ||
+		customerID != "cus_VkEkO30Vt6jLFe" ||
+		subscriptionID != "sub_1UikGvPfTDy9rsFriE1K5pDR" ||
+		!commercialReferralBillingReleased ||
+		commercialAcceptanceNow().Unix() != 1799022121 {
+		t.Fatal("Unsafe or incomplete renewal environment")
+	}
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		120*time.Second,
+	)
+	defer cancel()
+
+	stripe.Key = key
+
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	repository := &SQLRepository{db: db}
+
+	service := NewService(
+		repository,
+		StripeConfig{SecretKey: key},
+		nil,
+		nil,
+	)
+
+	params := &stripe.InvoiceParams{}
+	params.Context = ctx
+	params.AddExpand("discounts")
+
+	invoice, err := stripeinvoice.Get(invoiceID, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if invoice.Livemode ||
+		invoice.ID != invoiceID ||
+		invoice.Customer == nil ||
+		invoice.Customer.ID != customerID ||
+		invoice.Parent == nil ||
+		invoice.Parent.SubscriptionDetails == nil ||
+		invoice.Parent.SubscriptionDetails.Subscription == nil ||
+		invoice.Parent.SubscriptionDetails.Subscription.ID != subscriptionID ||
+		string(invoice.Status) != "draft" ||
+		string(invoice.BillingReason) != "subscription_cycle" ||
+		string(invoice.Currency) != "gbp" ||
+		invoice.AmountPaid != 0 ||
+		invoice.Subtotal != 899 {
+		t.Fatal("Renewal invoice identity mismatch")
+	}
+
+	t.Log("GREEN: actual Stripe renewal invoice verified")
+
+	var rewardStatus string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT status
+        FROM commercial_referral_discount_rewards
+        WHERE id = 2
+          AND beneficiary_user_id = 2744
+          AND reward_kind = 'earned'
+          AND discount_percentage = 20
+    `).Scan(&rewardStatus)
+
+	if err != nil ||
+		(rewardStatus != "available" &&
+			rewardStatus != "reserved") {
+		t.Fatalf(
+			"Earned reward unavailable: status=%s error=%v",
+			rewardStatus, err,
+		)
+	}
+
+	t.Log("GREEN: earned referral reward verified")
+
+	raw, err := json.Marshal(invoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	event := stripe.Event{
+		Type: "invoice.created",
+		Data: &stripe.EventData{Raw: raw},
+	}
+
+	if err := json.Unmarshal(event.Data.Raw, invoice); err != nil {
+		t.Fatalf("Stage 01 invoice decoding: %v", err)
+	}
+
+	t.Log("GREEN: Stage 01 invoice decoding")
+
+	if err := service.handleLaunchRenewalInvoiceCreated(
+		ctx, invoice,
+	); err != nil {
+		t.Fatalf("Stage 02 launch renewal handler: %v", err)
+	}
+
+	t.Log("GREEN: Stage 02 launch renewal handler")
+
+	if err := service.handleCommercialRenewalInvoiceCreated(
+		ctx, invoice,
+	); err != nil {
+		t.Fatalf("Stage 03 commercial referral renewal handler: %v", err)
+	}
+
+	t.Log("GREEN: Stage 03 commercial referral renewal handler")
+
+	t.Log("GREEN: renewal invoice handler executed")
+
+	updated, err := stripeinvoice.Get(invoiceID, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if updated.Livemode ||
+		updated.ID != invoiceID ||
+		updated.Customer == nil ||
+		updated.Customer.ID != customerID ||
+		string(updated.Status) != "draft" ||
+		updated.Subtotal != 899 ||
+		updated.Total != 719 ||
+		updated.AmountDue != 719 ||
+		updated.AmountPaid != 0 ||
+		!updated.AutoAdvance ||
+		len(updated.Discounts) != 1 ||
+		len(updated.TotalDiscountAmounts) != 1 ||
+		updated.TotalDiscountAmounts[0].Amount != 180 {
+		t.Fatalf(
+			"Discounted invoice mismatch: status=%s subtotal=%d total=%d autoAdvance=%v",
+			updated.Status,
+			updated.Subtotal,
+			updated.Total,
+			updated.AutoAdvance,
+		)
+	}
+
+	t.Log("GREEN: actual Stripe renewal discounted to 719 pence")
+	t.Log("GREEN: exact 180 pence discount applied")
+	t.Log("GREEN: verified renewal released for collection")
+
+	var authorizationStatus string
+	var rewardID int
+	var base, discount, payable int64
+	var couponID string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT status,
+               reward_id,
+               base_amount_pence,
+               discount_amount_pence,
+               payable_amount_pence,
+               COALESCE(stripe_coupon_id, '')
+        FROM commercial_referral_payment_authorizations
+        WHERE user_id = 2744
+          AND authorization_kind = 'renewal'
+          AND stripe_invoice_id = $1
+    `, invoiceID).Scan(
+		&authorizationStatus,
+		&rewardID,
+		&base,
+		&discount,
+		&payable,
+		&couponID,
+	)
+
+	if err != nil ||
+		authorizationStatus != "submitted" ||
+		rewardID != 2 ||
+		base != 899 ||
+		discount != 180 ||
+		payable != 719 ||
+		couponID == "" {
+		t.Fatalf(
+			"Renewal authorization mismatch: status=%s reward=%d error=%v",
+			authorizationStatus, rewardID, err,
+		)
+	}
+
+	if updated.Discounts[0] == nil ||
+		updated.Discounts[0].Source == nil ||
+		updated.Discounts[0].Source.Coupon == nil ||
+		updated.Discounts[0].Source.Coupon.ID != couponID {
+		t.Fatal("Stripe coupon authorization binding mismatch")
+	}
+
+	t.Log("GREEN: renewal authorization submitted")
+	t.Log("GREEN: Stripe coupon bound to authorization")
+
+	var reservationKey string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT status, COALESCE(reservation_key, '')
+        FROM commercial_referral_discount_rewards
+        WHERE id = 2
+    `).Scan(&rewardStatus, &reservationKey)
+
+	if err != nil ||
+		rewardStatus != "reserved" ||
+		reservationKey != "ref-renewal-"+invoiceID {
+		t.Fatalf(
+			"Reward reservation mismatch: status=%s error=%v",
+			rewardStatus, err,
+		)
+	}
+
+	t.Log("GREEN: earned reward reserved against exact renewal")
+	t.Log("GREEN: reward not consumed before payment")
+}

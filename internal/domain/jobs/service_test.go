@@ -134,8 +134,9 @@ func TestService_Create_Success(t *testing.T) {
 		Title:       "Domestic cleaner",
 		Description: "Clean a two-bedroom flat",
 		Location:    "East London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
-		ListingType: "job",
+		ListingType: "shift",
 		Budget:      80,
 	})
 	if err != nil {
@@ -158,8 +159,8 @@ func TestService_Create_Success(t *testing.T) {
 		t.Fatalf("expected open status, got %q", job.Status)
 	}
 
-	if job.ListingType != "job" {
-		t.Fatalf("expected listing type job, got %q", job.ListingType)
+	if job.ListingType != "shift" {
+		t.Fatalf("expected listing type shift, got %q", job.ListingType)
 	}
 }
 
@@ -196,6 +197,7 @@ func TestService_Create_TrimsInput(t *testing.T) {
 		Title:       "  Domestic cleaner  ",
 		Description: "  Clean a flat  ",
 		Location:    "  London  ",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "  domestic  ",
 		ListingType: "  shift  ",
 		Budget:      50,
@@ -212,8 +214,9 @@ func TestService_Duplicate_Success(t *testing.T) {
 		Title:       "Domestic cleaner needed",
 		Description: "Clean a two-bedroom flat",
 		Location:    "East London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
-		ListingType: "job",
+		ListingType: "shift",
 		Budget:      80,
 		Status:      "closed",
 	}
@@ -509,6 +512,7 @@ func TestService_Duplicate_CreateError(t *testing.T) {
 				Title:       "Cleaner needed",
 				Description: "Clean a flat",
 				Location:    "London",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 				ListingType: "shift",
 				Budget:      50,
@@ -560,6 +564,7 @@ func TestService_Create_DefaultListingType(t *testing.T) {
 		Title:       "Cleaner needed",
 		Description: "One-day cleaning shift",
 		Location:    "London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
 		Budget:      60,
 	})
@@ -587,6 +592,7 @@ func TestService_Create_InvalidInput(t *testing.T) {
 				Title:       "Cleaner",
 				Description: "Clean flat",
 				Location:    "London",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 			},
 		},
@@ -596,6 +602,7 @@ func TestService_Create_InvalidInput(t *testing.T) {
 			request: CreateJobRequest{
 				Description: "Clean flat",
 				Location:    "London",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 			},
 		},
@@ -603,9 +610,10 @@ func TestService_Create_InvalidInput(t *testing.T) {
 			name:     "missing description",
 			clientID: 5,
 			request: CreateJobRequest{
-				Title:    "Cleaner",
-				Location: "London",
-				JobType:  "domestic",
+				Title:      "Cleaner",
+				Location:   "London",
+				JobPurpose: "personal_cleaning",
+				JobType:    "domestic",
 			},
 		},
 		{
@@ -614,6 +622,7 @@ func TestService_Create_InvalidInput(t *testing.T) {
 			request: CreateJobRequest{
 				Title:       "Cleaner",
 				Description: "Clean flat",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 			},
 		},
@@ -633,6 +642,7 @@ func TestService_Create_InvalidInput(t *testing.T) {
 				Title:       "Cleaner",
 				Description: "Clean flat",
 				Location:    "London",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 				Budget:      -1,
 			},
@@ -644,6 +654,7 @@ func TestService_Create_InvalidInput(t *testing.T) {
 				Title:       "Cleaner",
 				Description: "Clean flat",
 				Location:    "London",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 				ListingType: "contract",
 				Budget:      50,
@@ -685,6 +696,7 @@ func TestService_Create_RepositoryError(t *testing.T) {
 		Title:       "Cleaner",
 		Description: "Clean flat",
 		Location:    "London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
 		ListingType: "shift",
 		Budget:      50,
@@ -757,6 +769,7 @@ func TestService_Create_CompanyJob_Authorized(t *testing.T) {
 			Title:       "Temporary cleaner needed",
 			Description: "Company cleaning shift",
 			Location:    "London",
+			JobPurpose:  "personal_cleaning",
 			JobType:     "domestic",
 			ListingType: "shift",
 			Budget:      90,
@@ -818,6 +831,7 @@ func TestService_Create_CompanyJob_Forbidden(t *testing.T) {
 			Title:       "Temporary cleaner needed",
 			Description: "Company cleaning shift",
 			Location:    "London",
+			JobPurpose:  "personal_cleaning",
 			JobType:     "domestic",
 			ListingType: "shift",
 			Budget:      90,
@@ -866,6 +880,7 @@ func TestService_Create_CompanyJob_AuthorizerError(t *testing.T) {
 			Title:       "Temporary cleaner needed",
 			Description: "Company cleaning shift",
 			Location:    "London",
+			JobPurpose:  "personal_cleaning",
 			JobType:     "domestic",
 			ListingType: "shift",
 			Budget:      90,
@@ -1086,6 +1101,7 @@ func TestService_Update_OwnerSuccess(t *testing.T) {
 		Title:       "Old title",
 		Description: "Old description",
 		Location:    "London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
 		ListingType: "shift",
 		Budget:      50,
@@ -1132,12 +1148,18 @@ func TestService_Update_OwnerSuccess(t *testing.T) {
 			Description: "  Updated description  ",
 			Location:    "  East London  ",
 			JobType:     "  end_of_tenancy  ",
-			ListingType: "  job  ",
+			ListingType: "  shift  ",
 			Budget:      120,
 			Status:      "  closed  ",
 		},
 	)
 
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if job == nil {
+		t.Fatal("expected updated job")
+	}
 	if job.Status != "open" {
 		t.Fatalf(
 			"expected status to remain open, got %q",
@@ -1167,8 +1189,11 @@ func TestService_Update_OwnerSuccess(t *testing.T) {
 
 func TestService_Update_AdminSuccess(t *testing.T) {
 	existing := &Job{
-		ID:       12,
-		ClientID: 99,
+		ID:          12,
+		ClientID:    99,
+		JobPurpose:  "personal_cleaning",
+		JobType:     "domestic",
+		ListingType: "shift",
 	}
 
 	repo := &MockRepository{
@@ -1390,8 +1415,11 @@ func TestService_Update_RepositoryError(t *testing.T) {
 	repo := &MockRepository{
 		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
 			return &Job{
-				ID:       id,
-				ClientID: 5,
+				ID:          id,
+				ClientID:    5,
+				JobPurpose:  "personal_cleaning",
+				JobType:     "domestic",
+				ListingType: "shift",
 			}, nil
 		},
 		UpdateFunc: func(ctx context.Context, job *Job) error {
@@ -1482,9 +1510,12 @@ func TestService_ChangeStatus_OpenToPaused(t *testing.T) {
 
 func TestService_ChangeStatus_PausedToOpen(t *testing.T) {
 	existing := &Job{
-		ID:       12,
-		ClientID: 5,
-		Status:   "paused",
+		ID:          12,
+		ClientID:    5,
+		JobPurpose:  "personal_cleaning",
+		JobType:     "domestic",
+		ListingType: "shift",
+		Status:      "paused",
 	}
 
 	repo := &MockRepository{
@@ -2389,6 +2420,7 @@ func TestService_Duplicate_CompanyJob_AuthorizedAndPreservesCompanyID(t *testing
 		Title:       "Company cleaner needed",
 		Description: "Temporary company cleaning shift",
 		Location:    "London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
 		ListingType: "shift",
 		Budget:      100,
@@ -2499,6 +2531,7 @@ func TestService_Update_CompanyJob_AuthorizedManager(t *testing.T) {
 		Title:       "Old title",
 		Description: "Old description",
 		Location:    "London",
+		JobPurpose:  "commercial_cleaning",
 		JobType:     "domestic",
 		ListingType: "shift",
 		Budget:      50,
@@ -2595,6 +2628,7 @@ func TestService_Update_CompanyJob_Forbidden(t *testing.T) {
 		Title:       "Company job",
 		Description: "Company cleaning shift",
 		Location:    "London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
 		ListingType: "shift",
 		Budget:      100,
@@ -2675,6 +2709,7 @@ func TestService_Update_CompanyJob_PlatformAdminAllowed(t *testing.T) {
 		Title:       "Company job",
 		Description: "Company cleaning shift",
 		Location:    "London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
 		ListingType: "shift",
 		Budget:      100,
@@ -2749,6 +2784,7 @@ func TestService_ChangeStatus_CompanyJob_AuthorizedManager(t *testing.T) {
 		Title:       "Company job",
 		Description: "Company cleaning shift",
 		Location:    "London",
+		JobPurpose:  "personal_cleaning",
 		JobType:     "domestic",
 		ListingType: "shift",
 		Budget:      100,
@@ -3105,4 +3141,27 @@ func (m *MockRepository) UpdateProtected(
 	expectedUpdatedAt time.Time,
 ) error {
 	return m.Update(ctx, job)
+}
+
+func (m *MockRepository) ResolvePublishingFamily(
+	ctx context.Context,
+	requesterID uint,
+	companyID *uint,
+) (string, error) {
+	if ctx == nil || requesterID == 0 {
+		return "", ErrInvalidInput
+	}
+
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	if companyID != nil {
+		if *companyID == 0 {
+			return "", ErrForbidden
+		}
+		return "company", nil
+	}
+
+	return "business_client", nil
 }

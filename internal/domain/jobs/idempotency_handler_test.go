@@ -25,6 +25,7 @@ func duplicateSourceJob(id uint, clientID uint) *Job {
 		Title:       "Office cleaner",
 		Description: "Weekly office cleaning",
 		Location:    "London",
+		JobPurpose:  "commercial_cleaning",
 		JobType:     "commercial",
 		ListingType: "shift",
 		Budget:      100,

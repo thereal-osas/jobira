@@ -77,6 +77,10 @@ var xpRewards = map[XPEvent]int{
 // RewardForEvent returns the XP value for a recognised event.
 // Unknown events cannot earn XP.
 func RewardForEvent(event XPEvent) (int, bool) {
+	if points, exists := LifetimeRewardForEvent(event); exists {
+		return points, true
+	}
+
 	points, exists := xpRewards[event]
 	return points, exists
 }

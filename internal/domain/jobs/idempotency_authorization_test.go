@@ -29,7 +29,7 @@ func TestAuthorizeIdempotentRetryWithoutProperty(t *testing.T) {
 	err := service.authorizeIdempotentRetry(
 		context.Background(),
 		5,
-		CreateJobRequest{},
+		CreateJobRequest{JobPurpose: "personal_cleaning", JobType: "domestic", ListingType: "shift"},
 	)
 
 	if err != nil {
@@ -44,7 +44,7 @@ func TestAuthorizeIdempotentRetryRejectsMissingPropertyAuthorizer(t *testing.T) 
 	err := service.authorizeIdempotentRetry(
 		context.Background(),
 		5,
-		CreateJobRequest{PropertyID: &propertyID},
+		CreateJobRequest{JobPurpose: "personal_cleaning", JobType: "domestic", ListingType: "shift", PropertyID: &propertyID},
 	)
 
 	if !errors.Is(err, ErrForbidden) {
@@ -68,7 +68,7 @@ func TestAuthorizeIdempotentRetryRejectsArchivedProperty(t *testing.T) {
 	err := service.authorizeIdempotentRetry(
 		context.Background(),
 		5,
-		CreateJobRequest{PropertyID: &propertyID},
+		CreateJobRequest{JobPurpose: "personal_cleaning", JobType: "domestic", ListingType: "shift", PropertyID: &propertyID},
 	)
 
 	if !errors.Is(err, ErrForbidden) {
@@ -89,7 +89,7 @@ func TestAuthorizeIdempotentRetryRejectsRevokedPropertyAccess(t *testing.T) {
 	err := service.authorizeIdempotentRetry(
 		context.Background(),
 		5,
-		CreateJobRequest{PropertyID: &propertyID},
+		CreateJobRequest{JobPurpose: "personal_cleaning", JobType: "domestic", ListingType: "shift", PropertyID: &propertyID},
 	)
 
 	if !errors.Is(err, ErrForbidden) {
@@ -129,7 +129,7 @@ func TestAuthorizeIdempotentRetryRejectsCompanyPropertyMismatch(t *testing.T) {
 	err := service.authorizeIdempotentRetry(
 		context.Background(),
 		5,
-		CreateJobRequest{
+		CreateJobRequest{JobPurpose: "personal_cleaning", JobType: "domestic", ListingType: "shift",
 			CompanyID:  &companyID,
 			PropertyID: &propertyID,
 		},
@@ -157,7 +157,7 @@ func TestAuthorizeIdempotentRetryRejectsRevokedCompanyAccess(t *testing.T) {
 	err := service.authorizeIdempotentRetry(
 		context.Background(),
 		5,
-		CreateJobRequest{CompanyID: &companyID},
+		CreateJobRequest{JobPurpose: "personal_cleaning", JobType: "domestic", ListingType: "shift", CompanyID: &companyID},
 	)
 
 	if !errors.Is(err, ErrForbidden) {

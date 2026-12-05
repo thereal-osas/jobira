@@ -81,6 +81,7 @@ func TestScheduledBookingTransactionSecurity(t *testing.T) {
 			}
 
 			if proceed {
+				expectDealFlowJobLock(mock, booking)
 				mock.ExpectExec(
 					`SELECT pg_advisory_xact_lock\(\$1, \$2\)`,
 				).WithArgs(

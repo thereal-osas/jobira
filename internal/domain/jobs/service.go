@@ -179,12 +179,7 @@ func (s *Service) authorizeIdempotentRetry(
 		}
 	}
 
-	return s.validateJobProperty(
-		ctx,
-		requesterID,
-		req.CompanyID,
-		req.PropertyID,
-	)
+	return s.authorizeNewJobPurpose(ctx, requesterID, req)
 }
 func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobRequest) (*Job, error) {
 	req.Title = strings.TrimSpace(req.Title)
@@ -192,6 +187,20 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 	req.Location = strings.TrimSpace(req.Location)
 	req.JobType = strings.TrimSpace(req.JobType)
 	req.ListingType = strings.TrimSpace(req.ListingType)
+	req.JobPurpose = strings.TrimSpace(req.JobPurpose)
+
+	if req.VacancyCount == 0 {
+		req.VacancyCount = 1
+	}
+
+	if req.VacancyCount < 1 {
+		return nil, ErrInvalidInput
+	}
+
+	if req.VacancyCount > 1 &&
+		(req.JobPurpose != "recruitment" || req.ListingType != "job") {
+		return nil, ErrInvalidInput
+	}
 
 	if clientID == 0 {
 		return nil, ErrInvalidInput
@@ -289,14 +298,21 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 		}
 	}
 
-	if err := s.validateJobProperty(
-		ctx,
-		clientID,
-		req.CompanyID,
-		req.PropertyID,
-	); err != nil {
+	_, transactionalRepository := s.repo.(*SQLRepository)
+	if !transactionalRepository || req.CompanyID == nil {
+		if err := s.validateJobProperty(
+			ctx,
+			clientID,
+			req.CompanyID,
+			req.PropertyID,
+		); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.authorizeNewJobPurpose(ctx, clientID, req); err != nil {
 		return nil, err
 	}
+
 	jobStatus := StatusOpen
 	requiresPayment := false
 
@@ -340,6 +356,8 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 
 	job := &Job{
 		ClientID:               clientID,
+		VacancyCount:           req.VacancyCount,
+		RemainingVacancies:     req.VacancyCount,
 		CompanyID:              req.CompanyID,
 		PropertyID:             req.PropertyID,
 		Title:                  req.Title,
@@ -349,6 +367,7 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 		Longitude:              longitude,
 		JobType:                req.JobType,
 		ListingType:            req.ListingType,
+		JobPurpose:             req.JobPurpose,
 		Budget:                 req.Budget,
 		Status:                 jobStatus,
 		RepostedFromJobID:      req.RepostedFromJobID,
@@ -361,11 +380,22 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 			ctx context.Context, job *Job, countDaily bool, countUsage bool,
 		) error
 	}); ok {
+		countDaily := s.subscriptionAccess != nil && !requiresPayment
+		countUsage := s.usageService != nil && !requiresPayment
+
+		if _, ok := s.repo.(interface {
+			EnforcesTransactionalPostingAllowance() bool
+		}); ok {
+			if s.repo.(interface {
+				EnforcesTransactionalPostingAllowance() bool
+			}).EnforcesTransactionalPostingAllowance() {
+				countDaily = s.subscriptionAccess != nil
+				countUsage = s.usageService != nil
+			}
+		}
+
 		err := transactionalRepo.CreateWithPostingUsage(
-			ctx,
-			job,
-			s.subscriptionAccess != nil && !requiresPayment,
-			s.usageService != nil && !requiresPayment,
+			ctx, job, countDaily, countUsage,
 		)
 		if err != nil {
 			if req.IdempotencyKey != nil {
@@ -457,6 +487,7 @@ func (s *Service) Duplicate(ctx context.Context, jobID uint, clientID uint, keys
 		Location:          existingJob.Location,
 		JobType:           existingJob.JobType,
 		ListingType:       existingJob.ListingType,
+		JobPurpose:        existingJob.JobPurpose,
 		Budget:            existingJob.Budget,
 		RepostedFromJobID: &existingJob.ID,
 	}
@@ -517,6 +548,10 @@ func (s *Service) Update(ctx context.Context, id uint, clientID uint, role strin
 		return nil, err
 	}
 
+	if existingJob == nil {
+		return nil, ErrForbidden
+	}
+
 	expectedStatus := existingJob.Status
 	expectedUpdatedAt := existingJob.UpdatedAt
 
@@ -539,14 +574,37 @@ func (s *Service) Update(ctx context.Context, id uint, clientID uint, role strin
 		return nil, ErrInvalidInput
 	}
 
+	effectivePropertyID := existingJob.PropertyID
 	if req.PropertyID.Present {
-		if err := s.validateJobProperty(
-			ctx,
-			clientID,
-			existingJob.CompanyID,
-			req.PropertyID.Value,
-		); err != nil {
-			return nil, err
+		effectivePropertyID = req.PropertyID.Value
+	}
+
+	if err := s.authorizeJobMutationPurposeAs(
+		ctx,
+		clientID,
+		existingJob,
+		req.JobPurpose,
+		req.ListingType,
+		req.JobType,
+		effectivePropertyID,
+		role == "admin",
+	); err != nil {
+		return nil, err
+	}
+
+	if req.PropertyID.Present {
+		_, transactionalRepository := s.repo.(*SQLRepository)
+
+		if !transactionalRepository ||
+			(role != "admin" && existingJob.CompanyID == nil) {
+			if err := s.validateJobProperty(
+				ctx,
+				clientID,
+				existingJob.CompanyID,
+				req.PropertyID.Value,
+			); err != nil {
+				return nil, err
+			}
 		}
 
 		existingJob.PropertyID = req.PropertyID.Value
@@ -564,7 +622,7 @@ func (s *Service) Update(ctx context.Context, id uint, clientID uint, role strin
 	existingJob.ListingType = req.ListingType
 	existingJob.Budget = req.Budget
 
-	if err := s.updateJobProtected(ctx, existingJob, expectedStatus, expectedUpdatedAt); err != nil {
+	if err := s.updateJobProtectedAs(ctx, clientID, existingJob, expectedStatus, expectedUpdatedAt, true); err != nil {
 		return nil, err
 	}
 
@@ -587,6 +645,10 @@ func (s *Service) ChangeStatus(ctx context.Context, id uint, clientID uint, role
 		return nil, err
 	}
 
+	if existingJob == nil {
+		return nil, ErrForbidden
+	}
+
 	expectedStatus := existingJob.Status
 	expectedUpdatedAt := existingJob.UpdatedAt
 
@@ -598,9 +660,24 @@ func (s *Service) ChangeStatus(ctx context.Context, id uint, clientID uint, role
 		return nil, ErrInvalidStatusTransition
 	}
 
+	if status == StatusOpen {
+		if err := s.authorizeJobMutationPurposeAs(
+			ctx,
+			clientID,
+			existingJob,
+			nil,
+			existingJob.ListingType,
+			existingJob.JobType,
+			existingJob.PropertyID,
+			role == "admin",
+		); err != nil {
+			return nil, err
+		}
+	}
+
 	existingJob.Status = status
 
-	if err := s.updateJobProtected(ctx, existingJob, expectedStatus, expectedUpdatedAt); err != nil {
+	if err := s.updateJobProtectedAs(ctx, clientID, existingJob, expectedStatus, expectedUpdatedAt, status == StatusOpen); err != nil {
 		return nil, err
 	}
 
@@ -634,6 +711,12 @@ func (s *Service) Delete(ctx context.Context, id uint, clientID uint, role strin
 
 	if err := s.authorizeJobManagement(ctx, existingJob, clientID, role); err != nil {
 		return err
+	}
+
+	if repository, ok := s.repo.(interface {
+		DeleteAs(context.Context, uint, uint) error
+	}); ok {
+		return repository.DeleteAs(ctx, clientID, id)
 	}
 
 	return s.repo.Delete(ctx, id)
@@ -762,5 +845,39 @@ func (s *Service) updateJobProtected(
 		job,
 		expectedStatus,
 		expectedUpdatedAt,
+	)
+}
+
+func (s *Service) updateJobProtectedAs(
+	ctx context.Context,
+	actorID uint,
+	job *Job,
+	expectedStatus string,
+	expectedUpdatedAt time.Time,
+	requirePublishingEligibility bool,
+) error {
+	if repository, ok := s.repo.(interface {
+		UpdateProtectedAs(
+			context.Context,
+			uint,
+			*Job,
+			string,
+			time.Time,
+			bool,
+		) error
+	}); ok {
+		return repository.UpdateProtectedAs(
+			ctx,
+			actorID,
+			job,
+			expectedStatus,
+			expectedUpdatedAt,
+			requirePublishingEligibility,
+		)
+	}
+
+	return s.updateJobProtected(
+		ctx, job,
+		expectedStatus, expectedUpdatedAt,
 	)
 }

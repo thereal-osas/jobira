@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"strconv"
 	"time"
 )
@@ -17,60 +18,11 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 }
 
 func (r *SQLRepository) Create(ctx context.Context, job *Job) error {
-	query := `
-	INSERT INTO jobs (
-		client_id,
-		company_id,
-                property_id,
-		title,
-		description,
-		location,
-		latitude,
-		longitude,
-		job_type,
-		listing_type,
-		budget,
-		status,
-		created_at,
-		updated_at,
-		reposted_from_job_id,
-		idempotency_key,
-		idempotency_request_hash
-	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-	RETURNING id
-	`
-
-	now := time.Now()
-
-	if job.Status == "" {
-		job.Status = "open"
+	if ctx == nil || job == nil || job.ClientID == 0 {
+		return ErrInvalidInput
 	}
 
-	job.CreatedAt = now
-	job.UpdatedAt = now
-
-	return r.db.QueryRowContext(
-		ctx,
-		query,
-		job.ClientID,
-		job.CompanyID,
-		job.PropertyID,
-		job.Title,
-		job.Description,
-		job.Location,
-		job.Latitude,
-		job.Longitude,
-		job.JobType,
-		job.ListingType,
-		job.Budget,
-		job.Status,
-		job.CreatedAt,
-		job.UpdatedAt,
-		job.RepostedFromJobID,
-		job.IdempotencyKey,
-		job.IdempotencyRequestHash,
-	).Scan(&job.ID)
+	return r.CreateWithPostingUsage(ctx, job, false, false)
 }
 
 func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Job, error) {
@@ -86,7 +38,22 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Job, error) {
 		latitude,
 		longitude,
 		job_type,
-		listing_type,
+		listing_type, COALESCE(job_purpose, ''),
+vacancy_count,
+(
+    SELECT COUNT(DISTINCT a.id)::integer
+    FROM applications a
+    WHERE a.job_id = jobs.id
+    AND (
+        a.status IN ('accepted', 'completed')
+        OR EXISTS (
+            SELECT 1
+            FROM recruitment_hiring_outcomes h
+            WHERE h.application_id = a.id
+            AND h.status = 'confirmed'
+        )
+    )
+),
 		budget,
 		status,
 		created_at,
@@ -110,6 +77,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Job, error) {
 		&job.Longitude,
 		&job.JobType,
 		&job.ListingType,
+		&job.JobPurpose, &job.VacancyCount, &job.FilledVacancies,
 		&job.Budget,
 		&job.Status,
 		&job.CreatedAt,
@@ -124,6 +92,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Job, error) {
 		return nil, err
 	}
 
+	job.RemainingVacancies = remainingVacancyCount(job.VacancyCount, job.FilledVacancies)
 	return &job, nil
 }
 
@@ -140,7 +109,22 @@ func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
 			latitude,
 			longitude,
 			job_type,
-			listing_type,
+			listing_type, COALESCE(job_purpose, ''),
+vacancy_count,
+(
+    SELECT COUNT(DISTINCT a.id)::integer
+    FROM applications a
+    WHERE a.job_id = jobs.id
+    AND (
+        a.status IN ('accepted', 'completed')
+        OR EXISTS (
+            SELECT 1
+            FROM recruitment_hiring_outcomes h
+            WHERE h.application_id = a.id
+            AND h.status = 'confirmed'
+        )
+    )
+),
 			budget,
 			status,
 			created_at,
@@ -174,6 +158,7 @@ func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
 			&job.Longitude,
 			&job.JobType,
 			&job.ListingType,
+			&job.JobPurpose, &job.VacancyCount, &job.FilledVacancies,
 			&job.Budget,
 			&job.Status,
 			&job.CreatedAt,
@@ -184,6 +169,7 @@ func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
 			return nil, err
 		}
 
+		job.RemainingVacancies = remainingVacancyCount(job.VacancyCount, job.FilledVacancies)
 		jobs = append(jobs, job)
 	}
 
@@ -207,7 +193,22 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Jo
 			latitude,
 			longitude,
 			job_type,
-			listing_type,
+			listing_type, COALESCE(job_purpose, ''),
+vacancy_count,
+(
+    SELECT COUNT(DISTINCT a.id)::integer
+    FROM applications a
+    WHERE a.job_id = jobs.id
+    AND (
+        a.status IN ('accepted', 'completed')
+        OR EXISTS (
+            SELECT 1
+            FROM recruitment_hiring_outcomes h
+            WHERE h.application_id = a.id
+            AND h.status = 'confirmed'
+        )
+    )
+),
 			budget,
 			status,
 			created_at,
@@ -241,6 +242,7 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Jo
 			&job.Longitude,
 			&job.JobType,
 			&job.ListingType,
+			&job.JobPurpose, &job.VacancyCount, &job.FilledVacancies,
 			&job.Budget,
 			&job.Status,
 			&job.CreatedAt,
@@ -251,6 +253,7 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Jo
 			return nil, err
 		}
 
+		job.RemainingVacancies = remainingVacancyCount(job.VacancyCount, job.FilledVacancies)
 		jobs = append(jobs, job)
 	}
 
@@ -262,84 +265,53 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Jo
 }
 
 func (r *SQLRepository) Update(ctx context.Context, job *Job) error {
-	query := `
-		UPDATE jobs
-		SET
-			title = $1,
-			description = $2,
-			location = $3,
-			latitude = $4,
-			longitude = $5,
-			job_type = $6,
-			listing_type = $7,
-			budget = $8,
-			status = $9,
-            updated_at = $10,
-            property_id = CASE
-                WHEN $12::boolean THEN $13::bigint
-                ELSE property_id
-            END
-		WHERE id = $11
-	`
+	if ctx == nil || job == nil || job.ID == 0 {
+		return ErrInvalidInput
+	}
 
-	job.UpdatedAt = time.Now()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
-	result, err := r.db.ExecContext(
-		ctx,
-		query,
-		job.Title,
-		job.Description,
-		job.Location,
-		job.Latitude,
-		job.Longitude,
-		job.JobType,
-		job.ListingType,
-		job.Budget,
-		job.Status,
-		job.UpdatedAt,
-		job.ID,
-		job.propertyIDChanged,
-		job.PropertyID,
-	)
+	actor, err := identity.FromContext(ctx)
+	if err != nil || actor.UserID == 0 {
+		return ErrForbidden
+	}
 
+	persisted, err := r.GetByID(ctx, job.ID)
 	if err != nil {
 		return err
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-
-	if rowsAffected == 0 {
+	if persisted == nil {
 		return ErrJobNotFound
 	}
 
-	job.propertyIDChanged = false
-	return nil
+	return r.UpdateProtectedAs(
+		ctx,
+		actor.UserID,
+		job,
+		persisted.Status,
+		job.UpdatedAt,
+		true,
+	)
 }
 
 func (r *SQLRepository) Delete(ctx context.Context, id uint) error {
-	query := `
-		DELETE FROM jobs
-		WHERE id = $1
-	`
-
-	results, err := r.db.ExecContext(ctx, query, id)
-	if err != nil {
-		return classifyJobDeletionError(err)
+	if ctx == nil || id == 0 {
+		return ErrInvalidInput
 	}
 
-	rowsAffected, err := results.RowsAffected()
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	if rowsAffected == 0 {
-		return ErrJobNotFound
+	actor, err := identity.FromContext(ctx)
+	if err != nil || actor.UserID == 0 {
+		return ErrForbidden
 	}
 
-	return nil
+	return r.DeleteAs(ctx, actor.UserID, id)
 }
 
 func (r *SQLRepository) Search(ctx context.Context, req SearchJobRequest) ([]Job, error) {
@@ -355,7 +327,22 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchJobRequest) ([]Job
 			latitude,
 			longitude,
 			job_type,
-			listing_type,
+			listing_type, COALESCE(job_purpose, ''),
+vacancy_count,
+(
+    SELECT COUNT(DISTINCT a.id)::integer
+    FROM applications a
+    WHERE a.job_id = jobs.id
+    AND (
+        a.status IN ('accepted', 'completed')
+        OR EXISTS (
+            SELECT 1
+            FROM recruitment_hiring_outcomes h
+            WHERE h.application_id = a.id
+            AND h.status = 'confirmed'
+        )
+    )
+),
 			budget,
 			status,
 			created_at,
@@ -417,6 +404,7 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchJobRequest) ([]Job
 			&job.Longitude,
 			&job.JobType,
 			&job.ListingType,
+			&job.JobPurpose, &job.VacancyCount, &job.FilledVacancies,
 			&job.Budget,
 			&job.Status,
 			&job.CreatedAt,
@@ -427,6 +415,7 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchJobRequest) ([]Job
 			return nil, err
 		}
 
+		job.RemainingVacancies = remainingVacancyCount(job.VacancyCount, job.FilledVacancies)
 		jobs = append(jobs, job)
 	}
 
@@ -517,7 +506,22 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminJobFilter
 			latitude,
 			longitude,
 			job_type,
-			listing_type,
+			listing_type, COALESCE(job_purpose, ''),
+vacancy_count,
+(
+    SELECT COUNT(DISTINCT a.id)::integer
+    FROM applications a
+    WHERE a.job_id = jobs.id
+    AND (
+        a.status IN ('accepted', 'completed')
+        OR EXISTS (
+            SELECT 1
+            FROM recruitment_hiring_outcomes h
+            WHERE h.application_id = a.id
+            AND h.status = 'confirmed'
+        )
+    )
+),
 			budget,
 			status,
 			created_at,
@@ -560,6 +564,7 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminJobFilter
 			&job.Longitude,
 			&job.JobType,
 			&job.ListingType,
+			&job.JobPurpose, &job.VacancyCount, &job.FilledVacancies,
 			&job.Budget,
 			&job.Status,
 			&job.CreatedAt,
@@ -568,6 +573,7 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminJobFilter
 			return nil, 0, err
 		}
 
+		job.RemainingVacancies = remainingVacancyCount(job.VacancyCount, job.FilledVacancies)
 		jobs = append(jobs, job)
 	}
 
@@ -611,11 +617,48 @@ func (r *SQLRepository) SetRepostedFrom(ctx context.Context, jobID uint, origina
 }
 
 func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, countDaily bool, countUsage bool) error {
+	if ctx == nil || job == nil || job.ClientID == 0 {
+		return ErrInvalidInput
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+
+	if err := authorizeTransactionalJobPurpose(
+		ctx, tx, job, job.JobPurpose,
+	); err != nil {
+		return err
+	}
+
+	allowanceUserID := job.ClientID
+	consumeFree := false
+
+	if countDaily || countUsage {
+		var allowed bool
+
+		allowanceUserID, allowed, consumeFree, err =
+			transactionalPostingAllowance(ctx, tx, job)
+
+		if err != nil {
+			return err
+		}
+
+		if allowed {
+			job.Status = StatusOpen
+			countDaily = true
+			countUsage = true
+		} else {
+			job.Status = StatusPendingPayment
+			countDaily = false
+			countUsage = false
+		}
+	}
 
 	query := `
 		INSERT INTO jobs (
@@ -623,11 +666,11 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 			location, latitude, longitude, job_type,
 			listing_type, budget, status, created_at,
 			updated_at, reposted_from_job_id,
-			idempotency_key, idempotency_request_hash
+			idempotency_key, idempotency_request_hash, job_purpose, vacancy_count
 		)
 		VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8,
-			$9, $10, $11, $12, $13, $14, $15, $16, $17
+			$9, $10, $11, $12, $13, $14, $15, $16, $17, NULLIF($18, ''), $19
 		)
 		RETURNING id
 	`
@@ -646,7 +689,7 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 		job.Longitude, job.JobType, job.ListingType,
 		job.Budget, job.Status, job.CreatedAt,
 		job.UpdatedAt, job.RepostedFromJobID,
-		job.IdempotencyKey, job.IdempotencyRequestHash,
+		job.IdempotencyKey, job.IdempotencyRequestHash, job.JobPurpose, normalizedVacancyCount(job.VacancyCount),
 	).Scan(&job.ID)
 	if err != nil {
 		return err
@@ -660,9 +703,9 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 				monetisation_enabled, trial_started_at,
 				created_at, updated_at
 			)
-			VALUES ($1, 0, 0, 5, 5, false, $2, $2, $2)
+			VALUES ($1, 0, 0, 5, 2, false, $2, $2, $2)
 			ON CONFLICT (user_id) DO NOTHING
-		`, job.ClientID, now)
+		`, allowanceUserID, now)
 		if err != nil {
 			return err
 		}
@@ -670,9 +713,11 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 		_, err = tx.ExecContext(ctx, `
 			UPDATE user_usage
 			SET job_post_count = job_post_count + 1,
-				updated_at = $2
-			WHERE user_id = $1
-		`, job.ClientID, now)
+    free_job_posts_used = free_job_posts_used +
+        CASE WHEN $3::boolean THEN 1 ELSE 0 END,
+    updated_at = $2
+WHERE user_id = $1
+		`, allowanceUserID, now, consumeFree)
 		if err != nil {
 			return err
 		}
@@ -686,7 +731,7 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 			)
 				VALUES ($1, CURRENT_DATE, 0, 0, $2, $2)
 				ON CONFLICT (user_id, access_date) DO NOTHING
-		`, job.ClientID, now)
+		`, allowanceUserID, now)
 		if err != nil {
 			return err
 		}
@@ -697,7 +742,7 @@ func (r *SQLRepository) CreateWithPostingUsage(ctx context.Context, job *Job, co
 				updated_at = $2
 			WHERE user_id = $1
 				AND access_date = CURRENT_DATE
-		`, job.ClientID, now)
+		`, allowanceUserID, now)
 		if err != nil {
 			return err
 		}
@@ -711,7 +756,22 @@ func (r *SQLRepository) GetByIdempotencyKey(ctx context.Context, clientID uint, 
 		SELECT
 			id, client_id, company_id, property_id, title, description,
 			location, latitude, longitude, job_type,
-			listing_type, budget, status, created_at,
+			listing_type, COALESCE(job_purpose, ''),
+vacancy_count,
+(
+    SELECT COUNT(DISTINCT a.id)::integer
+    FROM applications a
+    WHERE a.job_id = jobs.id
+    AND (
+        a.status IN ('accepted', 'completed')
+        OR EXISTS (
+            SELECT 1
+            FROM recruitment_hiring_outcomes h
+            WHERE h.application_id = a.id
+            AND h.status = 'confirmed'
+        )
+    )
+), budget, status, created_at,
 			updated_at, reposted_from_job_id, idempotency_request_hash
 		FROM jobs
 		WHERE client_id = $1
@@ -735,6 +795,7 @@ func (r *SQLRepository) GetByIdempotencyKey(ctx context.Context, clientID uint, 
 		&job.Longitude,
 		&job.JobType,
 		&job.ListingType,
+		&job.JobPurpose, &job.VacancyCount, &job.FilledVacancies,
 		&job.Budget,
 		&job.Status,
 		&job.CreatedAt,
@@ -750,5 +811,6 @@ func (r *SQLRepository) GetByIdempotencyKey(ctx context.Context, clientID uint, 
 		return nil, err
 	}
 	job.IdempotencyKey = &key
+	job.RemainingVacancies = remainingVacancyCount(job.VacancyCount, job.FilledVacancies)
 	return &job, nil
 }

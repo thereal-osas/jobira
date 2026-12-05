@@ -90,6 +90,7 @@ func TestIntegration_ConcurrentOwnershipTransferCreate(t *testing.T) {
             company_id BIGINT,
             name TEXT NOT NULL,
             property_type TEXT NOT NULL,
+            property_purpose TEXT,
             address_line_1 TEXT NOT NULL,
             address_line_2 TEXT,
             city TEXT NOT NULL,

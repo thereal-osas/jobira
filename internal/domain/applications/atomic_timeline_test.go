@@ -21,10 +21,10 @@ func prepareAtomicTimelineTransaction(
 				AddRow(30, "open"),
 		)
 
-	mock.ExpectQuery(`SELECT id FROM users WHERE id = \$1 FOR KEY SHARE`).
+	mock.ExpectQuery(`SELECT role, COALESCE\(account_family, ''\), account_status FROM users WHERE id = \$1 FOR SHARE`).
 		WithArgs(20).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"id"}).AddRow(20),
+			sqlmock.NewRows([]string{"role", "account_family", "account_status"}).AddRow("cleaner", "solo", "active"),
 		)
 
 	mock.ExpectExec(`INSERT INTO user_usage`).
@@ -55,6 +55,7 @@ func prepareAtomicTimelineTransaction(
 			sqlmock.NewRows([]string{"plan_id"}),
 		)
 
+	expectAtomicLifetimeAllowance(mock)
 	mock.ExpectQuery(`INSERT INTO applications`).
 		WithArgs(
 			10,
@@ -71,7 +72,7 @@ func prepareAtomicTimelineTransaction(
 		)
 
 	mock.ExpectExec(`UPDATE user_usage`).
-		WithArgs(20, sqlmock.AnyArg()).
+		WithArgs(20, sqlmock.AnyArg(), 1).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectExec(`UPDATE user_daily_access`).

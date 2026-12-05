@@ -72,6 +72,7 @@ func TestOrdinaryBookingTransactionSecurity(t *testing.T) {
 				proceed = false
 			} else {
 				mock.ExpectBegin()
+				expectDealFlowJobLock(mock, booking)
 			}
 
 			// Lock booking participants first.

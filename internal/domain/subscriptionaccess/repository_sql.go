@@ -38,10 +38,17 @@ func (r *SQLRepository) IsLaunchGraceActive(ctx context.Context) (bool, error) {
 		SELECT
 			COALESCE(launch_grace_enabled, false)
     AND launch_grace_started_at IS NOT NULL
-    AND COALESCE(launch_grace_days, 0) > 0
+
     AND launch_grace_started_at <= (NOW() AT TIME ZONE 'UTC')
     AND (NOW() AT TIME ZONE 'UTC') <
-        launch_grace_started_at + (launch_grace_days || ' days')::interval
+        (
+    date_trunc('month', launch_grace_started_at)
+    + INTERVAL '2 months'
+    + (
+        launch_grace_started_at
+        - date_trunc('month', launch_grace_started_at)
+    )
+)
 		FROM platform_access_settings
 		ORDER BY id DESC
 		LIMIT 1
@@ -77,24 +84,25 @@ COALESCE(sp.application_limit, 0),
     AND uu.trial_days > 0
     AND uu.trial_started_at <= (NOW() AT TIME ZONE 'UTC')
     AND (NOW() AT TIME ZONE 'UTC') <
-        uu.trial_started_at + (uu.trial_days || ' days')::interval
+        uu.trial_started_at + (LEAST(uu.trial_days, 10) || ' days')::interval
     AND (
         uu.trial_ends_at IS NULL
         OR (NOW() AT TIME ZONE 'UTC') < uu.trial_ends_at
     )
 			THEN true
 			ELSE false
-		END,	
+		END,
 		uu.application_count,
 		uu.free_application_limit,
+uu.free_applications_used,
 		COALESCE(uda.applications_today, 0),
 		uu.daily_application_limit,
 		uu.free_job_visibility_delay_minutes
 	FROM user_usage uu
 	LEFT JOIN user_subscriptions us ON us.user_id = uu.user_id
         LEFT JOIN subscription_plans sp ON sp.id = us.plan_id
-	LEFT JOIN user_daily_access uda 
-		ON uda.user_id = uu.user_id 
+	LEFT JOIN user_daily_access uda
+		ON uda.user_id = uu.user_id
 		AND uda.access_date = CURRENT_DATE
 	WHERE uu.user_id = $1
 	LIMIT 1
@@ -111,6 +119,7 @@ COALESCE(sp.application_limit, 0),
 		&status.TrialActive,
 		&status.ApplicationCount,
 		&status.FreeApplicationLimit,
+		&status.FreeApplicationsUsed,
 		&status.ApplicationsToday,
 		&status.DailyApplicationLimit,
 		&status.FreeJobVisibilityDelayMinutes,
@@ -120,7 +129,7 @@ COALESCE(sp.application_limit, 0),
 		return nil, err
 	}
 
-	launchGraceActive, err := r.IsLaunchGraceActive(ctx)
+	launchGraceActive, err := r.commercialLaunchAllowance(ctx, userID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -170,23 +179,24 @@ func (r *SQLRepository) GetClientAccessStatus(ctx context.Context, userID uint) 
 	}
 
 	query := `
-		SELECT 
-			uu.user_id, 
+		SELECT
+			uu.user_id,
 			` + effectiveSubscriptionStatusSQL + `,
                 COALESCE((` + postingPaidAccessSQL + `), false),
 COALESCE(sp.job_post_limit, 0),
 			uu.job_post_count,
 			uu.free_job_post_limit,
-			uda.jobs_posted_today, 
-			uu.daily_job_post_limit 
-		FROM user_usage uu 
+uu.free_job_posts_used,
+			uda.jobs_posted_today,
+			uu.daily_job_post_limit
+		FROM user_usage uu
 		LEFT JOIN user_subscriptions us ON us.user_id = uu.user_id
         LEFT JOIN subscription_plans sp ON sp.id = us.plan_id
-		LEFT JOIN user_daily_access uda 
-			ON uda.user_id = uu.user_id 
+		LEFT JOIN user_daily_access uda
+			ON uda.user_id = uu.user_id
 			AND uda.access_date = CURRENT_DATE
-		WHERE uu.user_id = $1 
-		LIMIT 1		
+		WHERE uu.user_id = $1
+		LIMIT 1
 	`
 
 	var status ClientAccessStatus
@@ -199,6 +209,7 @@ COALESCE(sp.job_post_limit, 0),
 		&status.PaidJobPostLimit,
 		&status.JobPostCount,
 		&status.FreeJobPostLimit,
+		&status.FreeJobPostsUsed,
 		&status.JobsPostedToday,
 		&status.DailyJobPostLimit,
 	)
@@ -206,7 +217,7 @@ COALESCE(sp.job_post_limit, 0),
 		return nil, err
 	}
 
-	launchGraceActive, err := r.IsLaunchGraceActive(ctx)
+	launchGraceActive, err := r.commercialLaunchAllowance(ctx, userID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -226,11 +237,12 @@ COALESCE(sp.job_post_limit, 0),
 	}
 
 	if status.LaunchGraceActive {
+		status.CanPostJob = launchPostingAllowed(&status)
 		status.UpgradeMessage = "Launch access is active. Subscribe before the launch period ends to keep full posting access."
 		return &status, nil
 	}
 
-	if status.JobPostCount >= status.FreeJobPostLimit {
+	if !LifetimeAllowanceAvailable(status.FreeJobPostsUsed, status.FreeJobPostLimit) {
 		status.CanPostJob = false
 		status.UpgradeMessage = "You have used your free job posts. Upgrade or pay per post to continue posting jobs."
 		return &status, nil
@@ -248,11 +260,11 @@ func (r *SQLRepository) IncrementApplicationsToday(ctx context.Context, userID u
 
 	query := `
 		UPDATE user_daily_access
-		SET 
-			applications_today = applications_today + 1, 
-			updated_at = $1 
+		SET
+			applications_today = applications_today + 1,
+			updated_at = $1
 		WHERE user_id = $2
-		AND access_date = CURRENT_DATE	
+		AND access_date = CURRENT_DATE
 	`
 
 	_, err := r.db.ExecContext(ctx, query, time.Now().UTC(), userID)
@@ -267,10 +279,10 @@ func (r *SQLRepository) IncrementJobsPostToday(ctx context.Context, userID uint)
 	query := `
 		UPDATE user_daily_access
 		SET
-			jobs_posted_today = jobs_posted_today + 1, 
+			jobs_posted_today = jobs_posted_today + 1,
 			updated_at = $1
 		WHERE user_id = $2
-		AND access_date = CURRENT_DATE	
+		AND access_date = CURRENT_DATE
 	`
 
 	_, err := r.db.ExecContext(ctx, query, time.Now().UTC(), userID)
@@ -294,7 +306,7 @@ func (r *SQLRepository) EnsureUserUsage(ctx context.Context, userID uint) error 
 			created_at,
 			updated_at
 		)
-		VALUES ($1, 0, 0, 5, 5, true, $2, 14, 5, 5, 20, $2, $2)
+		VALUES ($1, 0, 0, 5, 2, true, $2, 10, 5, 5, 20, $2, $2)
 		ON CONFLICT (user_id) DO NOTHING
 	`
 

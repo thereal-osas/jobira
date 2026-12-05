@@ -74,6 +74,10 @@ func (h *Handler) handleRegisterError(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) handleLoginError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrAccountFamilyConflict) {
+		response.Error(w, http.StatusConflict, "account family selection is not permitted")
+		return
+	}
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return

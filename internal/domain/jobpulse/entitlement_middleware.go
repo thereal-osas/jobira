@@ -32,8 +32,7 @@ func RequireJobPulse(reader EntitlementReader) func(http.Handler) http.Handler {
 				return
 			}
 
-			if !entitlement.JobPulseEnabled ||
-				(!entitlement.IsActive && !entitlement.IsTrial) {
+			if !jobPulseAccessAllowed(entitlement) {
 				http.Error(w, "job pulse entitlement required", http.StatusForbidden)
 				return
 			}
@@ -41,4 +40,25 @@ func RequireJobPulse(reader EntitlementReader) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func jobPulseAccessAllowed(
+	entitlement *subscriptions.Entitlements,
+) bool {
+	if entitlement == nil || !entitlement.JobPulseEnabled {
+		return false
+	}
+
+	if entitlement.IsPromotional ||
+		entitlement.Status == "promotional" {
+		return entitlement.IsPromotional &&
+			entitlement.Status == "promotional" &&
+			!entitlement.IsActive &&
+			!entitlement.IsTrial &&
+			entitlement.SubscriptionTier == "standard" &&
+			entitlement.PlanType == "solo" &&
+			entitlement.RoleType == "cleaner"
+	}
+
+	return entitlement.IsActive || entitlement.IsTrial
 }

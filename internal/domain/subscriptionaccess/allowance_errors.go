@@ -8,25 +8,13 @@ func classifyApplicationAllowance(
 	}
 
 	if status.ApplicationCount < 0 ||
-		status.ApplicationsToday < 0 {
+		status.ApplicationsToday < 0 ||
+		status.FreeApplicationsUsed < 0 {
 		return ErrAccessNotFound
 	}
 
-	if status.CanApply {
+	if status.CanApply && cleanerApplicationAllowed(status) {
 		return nil
-	}
-
-	if !status.Premium &&
-		!status.TrialActive &&
-		status.FreeApplicationLimit > 0 &&
-		status.ApplicationCount >= status.FreeApplicationLimit {
-		return ErrApplicationLimitReached
-	}
-
-	if !status.Premium &&
-		(status.DailyApplicationLimit <= 0 ||
-			status.ApplicationsToday >= status.DailyApplicationLimit) {
-		return ErrDailyApplicationLimit
 	}
 
 	return ErrApplicationLimitReached

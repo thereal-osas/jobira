@@ -50,7 +50,7 @@ func TestIntegration_FailedPaymentCompanyRestrictions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != 43 || dirty {
+	if version != 54 || dirty {
 		t.Fatalf("unexpected migration state: %d/%v", version, dirty)
 	}
 

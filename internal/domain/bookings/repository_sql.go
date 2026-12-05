@@ -36,6 +36,14 @@ func (r *SQLRepository) Create(
 	}
 	defer tx.Rollback()
 
+	if _, err := tx.ExecContext(ctx, `
+        SELECT pg_advisory_xact_lock(
+            hashtextextended('jobira:dealflow:job:' || $1::text, 0)
+        )
+    `, booking.JobID); err != nil {
+		return err
+	}
+
 	if err := bookingsecurity.LockBookingUsers(
 		ctx,
 		tx,
@@ -131,6 +139,9 @@ func (r *SQLRepository) Create(
 		return err
 	}
 
+	if err := attachDealFlowAgreement(ctx, tx, booking, persistedID); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -1099,6 +1110,12 @@ func (r *SQLRepository) CloseWithTransaction(ctx context.Context, input CloseBoo
 		now,
 	)
 	if err != nil {
+		return err
+	}
+
+	if err := awardLifetimeBookingRewardsTx(
+		ctx, tx, input.BookingID,
+	); err != nil {
 		return err
 	}
 

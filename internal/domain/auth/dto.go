@@ -1,14 +1,16 @@
 package auth
 
 type RegisterRequest struct {
-	FullName string `json:"full_name"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	AccountFamily string `json:"account_family"`
+	FullName      string `json:"full_name"`
+	Email         string `json:"email"`
+	Password      string `json:"password"`
 }
 
 type LoginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	AccountFamily string `json:"account_family,omitempty"`
+	Email         string `json:"email"`
+	Password      string `json:"password"`
 }
 
 type AuthResponse struct {
@@ -17,8 +19,9 @@ type AuthResponse struct {
 }
 
 type UserPayload struct {
-	ID       uint   `json:"id"`
-	FullName string `json:"full_name"`
-	Email    string `json:"email"`
-	Role     string `json:"role"`
+	AccountFamily string `json:"account_family"`
+	ID            uint   `json:"id"`
+	FullName      string `json:"full_name"`
+	Email         string `json:"email"`
+	Role          string `json:"role"`
 }

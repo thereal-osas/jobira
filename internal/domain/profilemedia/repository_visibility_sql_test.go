@@ -55,7 +55,7 @@ func TestSQLRepository_GetByIDWithModeration(t *testing.T) {
 	repo, mock := newModerationTestRepository(t)
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*moderation_status.*FROM profile_media.*WHERE id = \$1`,
+		`(?s)SELECT.*moderation_status.*FROM profile_media.*WHERE NOT EXISTS \( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm\.media_id = profile_media\.id \) AND id = \$1`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(moderatedMediaTestRows())

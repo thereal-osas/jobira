@@ -24,6 +24,7 @@ func runMonetisationSecurityCases(
 			usage: &UserUsage{
 				UserID:               5,
 				ApplicationCount:     count,
+				FreeApplicationsUsed: count,
 				FreeApplicationLimit: 5,
 				MonetisationEnabled:  enabled,
 			},

@@ -12,6 +12,7 @@ type BookingReader interface {
 }
 
 type Service struct {
+	translation    *TranslationService
 	repo           Repository
 	bookingService BookingReader
 }
@@ -83,7 +84,9 @@ func (s *Service) GetConversation(ctx context.Context, conversationID uint, user
 		return nil, err
 	}
 
-	if role != "admin" && conversation.ClientID != userID && conversation.CleanerID != userID {
+	if (conversation.ApplicationID != nil || role != "admin") &&
+		conversation.ClientID != userID &&
+		conversation.CleanerID != userID {
 		return nil, ErrForbidden
 	}
 
@@ -174,6 +177,10 @@ func (s *Service) ListMessages(ctx context.Context, ConversationID uint, userID 
 		return nil, err
 	}
 
+	if s.translation != nil {
+		s.translation.DecorateMessages(ctx, userID, messages)
+	}
+
 	return messages, nil
 }
 
@@ -188,4 +195,10 @@ func (s *Service) MarkAsRead(ctx context.Context, conversationID uint, userID ui
 	return s.repo.MarkConversationAsRead(
 		ctx, conversationID, userID,
 	)
+}
+
+func (s *Service) SetTranslationService(
+	translation *TranslationService,
+) {
+	s.translation = translation
 }

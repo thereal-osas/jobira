@@ -49,6 +49,7 @@ func expectProtectedUpdate(
 		job.PropertyID,
 		expectedStatus,
 		job.UpdatedAt,
+		job.JobPurpose,
 	)
 }
 
@@ -86,9 +87,7 @@ func TestProtectedUpdateInputSecurity(t *testing.T) {
 				expected = context.Canceled
 			}
 
-			err := repo.UpdateProtected(
-				ctx, job, StatusOpen, version,
-			)
+			err := executeProtectedUpdate(ctx, repo.db, job, StatusOpen, version)
 
 			if !errors.Is(err, expected) {
 				t.Fatalf("unexpected error: %v", err)
@@ -118,8 +117,7 @@ func TestProtectedUpdateStatusSecurity(t *testing.T) {
 			job := protectedUpdateFixture()
 			job.Status = tt.to
 
-			err := repo.UpdateProtected(
-				context.Background(),
+			err := executeProtectedUpdate(context.Background(), repo.db,
 				job,
 				tt.from,
 				job.UpdatedAt,
@@ -159,8 +157,7 @@ func TestProtectedUpdateAllowedTransitions(t *testing.T) {
 					sqlmock.NewResult(0, 1),
 				)
 
-			err := repo.UpdateProtected(
-				context.Background(),
+			err := executeProtectedUpdate(context.Background(), repo.db,
 				job,
 				tt.from,
 				job.UpdatedAt,
@@ -211,8 +208,7 @@ func TestProtectedUpdateConflictSecurity(t *testing.T) {
 				)
 			}
 
-			err := repo.UpdateProtected(
-				context.Background(),
+			err := executeProtectedUpdate(context.Background(), repo.db,
 				job,
 				StatusOpen,
 				job.UpdatedAt,

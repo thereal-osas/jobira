@@ -114,6 +114,12 @@ func (r *SQLRepository) PublishPaidJobAtomic(
 		return &job, nil
 	}
 
+	if err := authorizePaidPublicationPurpose(
+		ctx, tx, &job,
+	); err != nil {
+		return nil, err
+	}
+
 	now := time.Now().UTC()
 
 	result, err := tx.ExecContext(ctx, `
@@ -150,7 +156,7 @@ func (r *SQLRepository) PublishPaidJobAtomic(
                 created_at,
                 updated_at
             )
-            VALUES ($1, 0, 1, 5, 5, false, $2, $2, $2)
+            VALUES ($1, 0, 1, 5, 2, false, $2, $2, $2)
             ON CONFLICT (user_id)
             DO UPDATE SET
                 job_post_count =

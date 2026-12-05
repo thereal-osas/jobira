@@ -60,7 +60,7 @@ func (s *Service) CanApply(ctx context.Context, userID uint) error {
 		return nil
 	}
 
-	if foundUsage.ApplicationCount >= foundUsage.FreeApplicationLimit {
+	if foundUsage.FreeApplicationsUsed < 0 || foundUsage.FreeApplicationsUsed >= foundUsage.FreeApplicationLimit {
 		return ErrApplicationLimitReached
 	}
 

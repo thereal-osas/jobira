@@ -8,6 +8,8 @@ import (
 )
 
 type CompanyLeaderboardEntry struct {
+	LifetimeXP               int64   `json:"lifetime_xp"`
+	ReferralPoints           int64   `json:"referral_points"`
 	Rank                     int     `json:"rank"`
 	CompanyID                uint    `json:"company_id"`
 	CompanyName              string  `json:"company_name"`
@@ -124,6 +126,10 @@ func (s *CompanyLeaderboardService) ListTeam(
 	limit int,
 	offset int,
 ) (*CompanyLeaderboardResponse, error) {
+	if !supportedCleaningLeaderboardType(accountType) {
+		return nil, errUnsupportedCleaningLeaderboardType
+	}
+
 	if limit <= 0 {
 		limit = 50
 	}
@@ -150,22 +156,11 @@ func (s *CompanyLeaderboardService) ListTeam(
 	}
 
 	sort.Slice(entries, func(i, j int) bool {
-		a := entries[i]
-		b := entries[j]
-
-		if a.ReputationScore != b.ReputationScore {
-			return a.ReputationScore > b.ReputationScore
-		}
-
-		if a.ReliabilityScore != b.ReliabilityScore {
-			return a.ReliabilityScore > b.ReliabilityScore
-		}
-
-		if a.CompletedJobs != b.CompletedJobs {
-			return a.CompletedJobs > b.CompletedJobs
-		}
-
-		return a.CompanyID < b.CompanyID
+		return companyLeaderboardLess(
+			entries[i],
+			entries[j],
+			lifetimeLeaderboardReleased,
+		)
 	})
 
 	for i := range entries {
@@ -241,4 +236,28 @@ func (s *CompanyLeaderboardService) enrichCompanyCredentials(
 	}
 
 	return nil
+}
+
+func companyLeaderboardLess(
+	a CompanyLeaderboardEntry,
+	b CompanyLeaderboardEntry,
+	lifetime bool,
+) bool {
+	if lifetime && a.LifetimeXP != b.LifetimeXP {
+		return a.LifetimeXP > b.LifetimeXP
+	}
+
+	if a.ReputationScore != b.ReputationScore {
+		return a.ReputationScore > b.ReputationScore
+	}
+
+	if a.ReliabilityScore != b.ReliabilityScore {
+		return a.ReliabilityScore > b.ReliabilityScore
+	}
+
+	if a.CompletedJobs != b.CompletedJobs {
+		return a.CompletedJobs > b.CompletedJobs
+	}
+
+	return a.CompanyID < b.CompanyID
 }

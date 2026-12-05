@@ -17,40 +17,7 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 }
 
 func (r *SQLRepository) CreateCompany(ctx context.Context, company *Company) error {
-	query := `
-		INSERT INTO companies (
-			owner_id,
-			account_type,
-			name,
-			description,
-			created_at,
-			updated_at
-		)
-			VALUES ($1, $2, $3, $4, $5, $5)
-			RETURNING id, created_at, updated_at
-	`
-
-	now := time.Now()
-
-	err := r.db.QueryRowContext(
-		ctx,
-		query,
-		company.OwnerID,
-		company.AccountType,
-		company.Name,
-		company.Description,
-		now,
-	).Scan(
-		&company.ID,
-		&company.CreatedAt,
-		&company.UpdatedAt,
-	)
-
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return r.CreateCompanyWithOwner(ctx, company)
 }
 
 func (r *SQLRepository) CreateCompanyWithOwner(ctx context.Context, company *Company) error {
@@ -59,6 +26,41 @@ func (r *SQLRepository) CreateCompanyWithOwner(ctx context.Context, company *Com
 		return err
 	}
 	defer tx.Rollback()
+
+	if company == nil || company.OwnerID == 0 {
+		return ErrInvalidInput
+	}
+
+	var ownerRole, ownerFamily, ownerStatus string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT role,
+               COALESCE(account_family, ''),
+               account_status
+        FROM users
+        WHERE id = $1
+        FOR UPDATE
+    `, company.OwnerID).Scan(
+		&ownerRole,
+		&ownerFamily,
+		&ownerStatus,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+
+	if err := authorizeCompanyOwnerIdentity(
+		ownerRole,
+		ownerFamily,
+		ownerStatus,
+		company.AccountType,
+	); err != nil {
+		return err
+	}
 
 	now := time.Now()
 
@@ -188,15 +190,133 @@ func (r *SQLRepository) addDuoMemberTransaction(
 
 	err = tx.QueryRowContext(
 		ctx,
-		`SELECT sp.plan_type, sp.cleaner_seat_limit
+		`SELECT sp.plan_type, (CASE
+    WHEN sp.plan_type = 'company'
+     AND sp.subscription_tier IN ('standard', 'premium')
+    THEN sp.included_permanent_seats + COALESCE((
+        SELECT pse.quantity
+        FROM company_paid_seat_entitlements pse
+        JOIN company_seat_prices csp
+          ON csp.billing_interval = pse.billing_interval
+         AND csp.stripe_price_id = pse.stripe_price_id
+        WHERE us.promotional = FALSE
+          AND pse.user_id = c.owner_id
+          AND pse.plan_id = sp.id
+          AND pse.stripe_subscription_id = us.stripe_subscription_id
+          AND pse.billing_interval = sp.billing_interval
+          AND pse.paid_period_end > NOW()
+          AND pse.paid_period_end <= us.current_period_end
+          AND pse.quantity > 0
+          AND pse.quantity <= 2147483643
+    ), 0)
+    ELSE sp.cleaner_seat_limit
+END)
 		 FROM companies c
-		 JOIN user_subscriptions us ON us.user_id = c.owner_id
-		 JOIN subscription_plans sp ON sp.id = us.plan_id
-		 WHERE c.id = $1
+JOIN users workspace_owner
+  ON workspace_owner.id = c.owner_id
+JOIN LATERAL (
+    SELECT
+        paid.plan_id,
+        paid.stripe_subscription_id,
+        paid.current_period_end,
+        paid.updated_at,
+        FALSE AS promotional
+    FROM user_subscriptions paid
+    JOIN subscription_plans paid_plan
+      ON paid_plan.id = paid.plan_id
+    WHERE paid.user_id = c.owner_id
+      AND paid_plan.plan_type = c.account_type
+      AND paid.status = 'active'
+      AND paid.current_period_end >
+          (NOW() AT TIME ZONE 'UTC')
+      AND (
+          paid.cancel_at IS NULL
+          OR paid.cancel_at >
+              (NOW() AT TIME ZONE 'UTC')
+      )
 
-		   AND us.status = 'active'
-		   AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
-		   AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+    UNION ALL
+
+    SELECT
+        standard.id AS plan_id,
+        NULL AS stripe_subscription_id,
+        (
+            date_trunc(
+                'month',
+                pas.launch_grace_started_at
+            )
+            + INTERVAL '2 months'
+            + (
+                pas.launch_grace_started_at
+                - date_trunc(
+                    'month',
+                    pas.launch_grace_started_at
+                )
+            )
+        ) AS current_period_end,
+        pas.updated_at,
+        TRUE AS promotional
+    FROM platform_access_settings pas
+    JOIN subscription_plans standard
+      ON standard.plan_type = c.account_type
+     AND standard.role_type = workspace_owner.role
+     AND standard.subscription_tier = 'standard'
+     AND standard.billing_interval = 'monthly'
+     AND standard.is_active = TRUE
+    WHERE pas.id = (
+        SELECT MAX(id)
+        FROM platform_access_settings
+    )
+      AND pas.launch_grace_enabled = TRUE
+      AND pas.launch_grace_started_at IS NOT NULL
+      AND pas.launch_grace_started_at <=
+          (NOW() AT TIME ZONE 'UTC')
+      AND (NOW() AT TIME ZONE 'UTC') < (
+          date_trunc(
+              'month',
+              pas.launch_grace_started_at
+          )
+          + INTERVAL '2 months'
+          + (
+              pas.launch_grace_started_at
+              - date_trunc(
+                  'month',
+                  pas.launch_grace_started_at
+              )
+          )
+      )
+      AND workspace_owner.account_status = 'active'
+      AND workspace_owner.account_family = c.account_type
+      AND (
+          (
+              c.account_type IN ('duo', 'small_team')
+              AND workspace_owner.role = 'cleaner'
+          )
+          OR (
+              c.account_type = 'company'
+              AND workspace_owner.role = 'company'
+          )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM user_subscriptions existing
+          JOIN subscription_plans existing_plan
+            ON existing_plan.id = existing.plan_id
+          WHERE existing.user_id = c.owner_id
+            AND existing_plan.plan_type = c.account_type
+            AND existing.status = 'active'
+            AND existing.current_period_end >
+                (NOW() AT TIME ZONE 'UTC')
+            AND (
+                existing.cancel_at IS NULL
+                OR existing.cancel_at >
+                    (NOW() AT TIME ZONE 'UTC')
+            )
+      )
+) us ON TRUE
+JOIN subscription_plans sp
+  ON sp.id = us.plan_id
+WHERE c.id = $1
 		   AND c.account_type = sp.plan_type
 		   AND sp.plan_type IN ('duo', 'small_team', 'company')
 		 ORDER BY us.updated_at DESC
@@ -305,15 +425,133 @@ func (r *SQLRepository) addNonDuoMemberTransaction(
 	var planType string
 	var seatLimit int
 	err = tx.QueryRowContext(ctx, `
-        SELECT sp.plan_type, sp.cleaner_seat_limit
+        SELECT sp.plan_type, (CASE
+    WHEN sp.plan_type = 'company'
+     AND sp.subscription_tier IN ('standard', 'premium')
+    THEN sp.included_permanent_seats + COALESCE((
+        SELECT pse.quantity
+        FROM company_paid_seat_entitlements pse
+        JOIN company_seat_prices csp
+          ON csp.billing_interval = pse.billing_interval
+         AND csp.stripe_price_id = pse.stripe_price_id
+        WHERE us.promotional = FALSE
+          AND pse.user_id = c.owner_id
+          AND pse.plan_id = sp.id
+          AND pse.stripe_subscription_id = us.stripe_subscription_id
+          AND pse.billing_interval = sp.billing_interval
+          AND pse.paid_period_end > NOW()
+          AND pse.paid_period_end <= us.current_period_end
+          AND pse.quantity > 0
+          AND pse.quantity <= 2147483643
+    ), 0)
+    ELSE sp.cleaner_seat_limit
+END)
         FROM companies c
-        JOIN user_subscriptions us ON us.user_id = c.owner_id
-        JOIN subscription_plans sp ON sp.id = us.plan_id
-        WHERE c.id = $1
+JOIN users workspace_owner
+  ON workspace_owner.id = c.owner_id
+JOIN LATERAL (
+    SELECT
+        paid.plan_id,
+        paid.stripe_subscription_id,
+        paid.current_period_end,
+        paid.updated_at,
+        FALSE AS promotional
+    FROM user_subscriptions paid
+    JOIN subscription_plans paid_plan
+      ON paid_plan.id = paid.plan_id
+    WHERE paid.user_id = c.owner_id
+      AND paid_plan.plan_type = c.account_type
+      AND paid.status = 'active'
+      AND paid.current_period_end >
+          (NOW() AT TIME ZONE 'UTC')
+      AND (
+          paid.cancel_at IS NULL
+          OR paid.cancel_at >
+              (NOW() AT TIME ZONE 'UTC')
+      )
 
-          AND us.status = 'active'
-          AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
-          AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+    UNION ALL
+
+    SELECT
+        standard.id AS plan_id,
+        NULL AS stripe_subscription_id,
+        (
+            date_trunc(
+                'month',
+                pas.launch_grace_started_at
+            )
+            + INTERVAL '2 months'
+            + (
+                pas.launch_grace_started_at
+                - date_trunc(
+                    'month',
+                    pas.launch_grace_started_at
+                )
+            )
+        ) AS current_period_end,
+        pas.updated_at,
+        TRUE AS promotional
+    FROM platform_access_settings pas
+    JOIN subscription_plans standard
+      ON standard.plan_type = c.account_type
+     AND standard.role_type = workspace_owner.role
+     AND standard.subscription_tier = 'standard'
+     AND standard.billing_interval = 'monthly'
+     AND standard.is_active = TRUE
+    WHERE pas.id = (
+        SELECT MAX(id)
+        FROM platform_access_settings
+    )
+      AND pas.launch_grace_enabled = TRUE
+      AND pas.launch_grace_started_at IS NOT NULL
+      AND pas.launch_grace_started_at <=
+          (NOW() AT TIME ZONE 'UTC')
+      AND (NOW() AT TIME ZONE 'UTC') < (
+          date_trunc(
+              'month',
+              pas.launch_grace_started_at
+          )
+          + INTERVAL '2 months'
+          + (
+              pas.launch_grace_started_at
+              - date_trunc(
+                  'month',
+                  pas.launch_grace_started_at
+              )
+          )
+      )
+      AND workspace_owner.account_status = 'active'
+      AND workspace_owner.account_family = c.account_type
+      AND (
+          (
+              c.account_type IN ('duo', 'small_team')
+              AND workspace_owner.role = 'cleaner'
+          )
+          OR (
+              c.account_type = 'company'
+              AND workspace_owner.role = 'company'
+          )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM user_subscriptions existing
+          JOIN subscription_plans existing_plan
+            ON existing_plan.id = existing.plan_id
+          WHERE existing.user_id = c.owner_id
+            AND existing_plan.plan_type = c.account_type
+            AND existing.status = 'active'
+            AND existing.current_period_end >
+                (NOW() AT TIME ZONE 'UTC')
+            AND (
+                existing.cancel_at IS NULL
+                OR existing.cancel_at >
+                    (NOW() AT TIME ZONE 'UTC')
+            )
+      )
+) us ON TRUE
+JOIN subscription_plans sp
+  ON sp.id = us.plan_id
+WHERE c.id = $1
           AND c.account_type = sp.plan_type
           AND sp.plan_type IN ('small_team', 'company')
         ORDER BY us.updated_at DESC
@@ -330,15 +568,15 @@ func (r *SQLRepository) addNonDuoMemberTransaction(
 		return ErrForbidden
 	}
 
-	if role == "cleaner" {
+	if commercialMemberConsumesSeat(planType, role, "active") {
 		var usedSeats int
 		err = tx.QueryRowContext(ctx, `
             SELECT COUNT(*)
             FROM company_members
             WHERE company_id = $1
-              AND role = 'cleaner'
+              AND (role = 'cleaner' OR ($2 = 'company' AND role = 'admin'))
               AND status = 'active'`,
-			companyID,
+			companyID, planType,
 		).Scan(&usedSeats)
 		if err != nil {
 			return err
@@ -525,20 +763,133 @@ func (r *SQLRepository) ListMembers(
 func (r *SQLRepository) GetCleanerSeatLimit(ctx context.Context, companyID uint) (int, error) {
 	query := `
 		SELECT
-			sp.cleaner_seat_limit
+			(CASE
+    WHEN sp.plan_type = 'company'
+     AND sp.subscription_tier IN ('standard', 'premium')
+    THEN sp.included_permanent_seats + COALESCE((
+        SELECT pse.quantity
+        FROM company_paid_seat_entitlements pse
+        JOIN company_seat_prices csp
+          ON csp.billing_interval = pse.billing_interval
+         AND csp.stripe_price_id = pse.stripe_price_id
+        WHERE us.promotional = FALSE
+          AND pse.user_id = c.owner_id
+          AND pse.plan_id = sp.id
+          AND pse.stripe_subscription_id = us.stripe_subscription_id
+          AND pse.billing_interval = sp.billing_interval
+          AND pse.paid_period_end > NOW()
+          AND pse.paid_period_end <= us.current_period_end
+          AND pse.quantity > 0
+          AND pse.quantity <= 2147483643
+    ), 0)
+    ELSE sp.cleaner_seat_limit
+END)
 		FROM companies c
+JOIN users workspace_owner
+  ON workspace_owner.id = c.owner_id
+JOIN LATERAL (
+    SELECT
+        paid.plan_id,
+        paid.stripe_subscription_id,
+        paid.current_period_end,
+        paid.updated_at,
+        FALSE AS promotional
+    FROM user_subscriptions paid
+    JOIN subscription_plans paid_plan
+      ON paid_plan.id = paid.plan_id
+    WHERE paid.user_id = c.owner_id
+      AND paid_plan.plan_type = c.account_type
+      AND paid.status = 'active'
+      AND paid.current_period_end >
+          (NOW() AT TIME ZONE 'UTC')
+      AND (
+          paid.cancel_at IS NULL
+          OR paid.cancel_at >
+              (NOW() AT TIME ZONE 'UTC')
+      )
 
-		JOIN user_subscriptions us
-			ON us.user_id = c.owner_id
+    UNION ALL
 
-		JOIN subscription_plans sp
-			ON sp.id = us.plan_id
-
-		WHERE c.id = $1
-
-		AND us.status = 'active'
-		AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
-		AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+    SELECT
+        standard.id AS plan_id,
+        NULL AS stripe_subscription_id,
+        (
+            date_trunc(
+                'month',
+                pas.launch_grace_started_at
+            )
+            + INTERVAL '2 months'
+            + (
+                pas.launch_grace_started_at
+                - date_trunc(
+                    'month',
+                    pas.launch_grace_started_at
+                )
+            )
+        ) AS current_period_end,
+        pas.updated_at,
+        TRUE AS promotional
+    FROM platform_access_settings pas
+    JOIN subscription_plans standard
+      ON standard.plan_type = c.account_type
+     AND standard.role_type = workspace_owner.role
+     AND standard.subscription_tier = 'standard'
+     AND standard.billing_interval = 'monthly'
+     AND standard.is_active = TRUE
+    WHERE pas.id = (
+        SELECT MAX(id)
+        FROM platform_access_settings
+    )
+      AND pas.launch_grace_enabled = TRUE
+      AND pas.launch_grace_started_at IS NOT NULL
+      AND pas.launch_grace_started_at <=
+          (NOW() AT TIME ZONE 'UTC')
+      AND (NOW() AT TIME ZONE 'UTC') < (
+          date_trunc(
+              'month',
+              pas.launch_grace_started_at
+          )
+          + INTERVAL '2 months'
+          + (
+              pas.launch_grace_started_at
+              - date_trunc(
+                  'month',
+                  pas.launch_grace_started_at
+              )
+          )
+      )
+      AND workspace_owner.account_status = 'active'
+      AND workspace_owner.account_family = c.account_type
+      AND (
+          (
+              c.account_type IN ('duo', 'small_team')
+              AND workspace_owner.role = 'cleaner'
+          )
+          OR (
+              c.account_type = 'company'
+              AND workspace_owner.role = 'company'
+          )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM user_subscriptions existing
+          JOIN subscription_plans existing_plan
+            ON existing_plan.id = existing.plan_id
+          WHERE existing.user_id = c.owner_id
+            AND existing_plan.plan_type = c.account_type
+            AND existing.status = 'active'
+            AND existing.current_period_end >
+                (NOW() AT TIME ZONE 'UTC')
+            AND (
+                existing.cancel_at IS NULL
+                OR existing.cancel_at >
+                    (NOW() AT TIME ZONE 'UTC')
+            )
+      )
+) us ON TRUE
+JOIN subscription_plans sp
+  ON sp.id = us.plan_id
+WHERE c.id = $1
 		AND c.account_type = sp.plan_type
 		AND sp.plan_type IN ('duo', 'small_team', 'company')
 
@@ -578,17 +929,133 @@ func (r *SQLRepository) GetCompanySubscriptionAccess(
 	query := `
 		SELECT
 			sp.plan_type,
-			sp.cleaner_seat_limit
+			(CASE
+    WHEN sp.plan_type = 'company'
+     AND sp.subscription_tier IN ('standard', 'premium')
+    THEN sp.included_permanent_seats + COALESCE((
+        SELECT pse.quantity
+        FROM company_paid_seat_entitlements pse
+        JOIN company_seat_prices csp
+          ON csp.billing_interval = pse.billing_interval
+         AND csp.stripe_price_id = pse.stripe_price_id
+        WHERE us.promotional = FALSE
+          AND pse.user_id = c.owner_id
+          AND pse.plan_id = sp.id
+          AND pse.stripe_subscription_id = us.stripe_subscription_id
+          AND pse.billing_interval = sp.billing_interval
+          AND pse.paid_period_end > NOW()
+          AND pse.paid_period_end <= us.current_period_end
+          AND pse.quantity > 0
+          AND pse.quantity <= 2147483643
+    ), 0)
+    ELSE sp.cleaner_seat_limit
+END)
 		FROM companies c
-		JOIN user_subscriptions us
-			ON us.user_id = c.owner_id
-		JOIN subscription_plans sp
-			ON sp.id = us.plan_id
-		WHERE c.id = $1
+JOIN users workspace_owner
+  ON workspace_owner.id = c.owner_id
+JOIN LATERAL (
+    SELECT
+        paid.plan_id,
+        paid.stripe_subscription_id,
+        paid.current_period_end,
+        paid.updated_at,
+        FALSE AS promotional
+    FROM user_subscriptions paid
+    JOIN subscription_plans paid_plan
+      ON paid_plan.id = paid.plan_id
+    WHERE paid.user_id = c.owner_id
+      AND paid_plan.plan_type = c.account_type
+      AND paid.status = 'active'
+      AND paid.current_period_end >
+          (NOW() AT TIME ZONE 'UTC')
+      AND (
+          paid.cancel_at IS NULL
+          OR paid.cancel_at >
+              (NOW() AT TIME ZONE 'UTC')
+      )
 
-			AND us.status = 'active'
-			AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
-			AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+    UNION ALL
+
+    SELECT
+        standard.id AS plan_id,
+        NULL AS stripe_subscription_id,
+        (
+            date_trunc(
+                'month',
+                pas.launch_grace_started_at
+            )
+            + INTERVAL '2 months'
+            + (
+                pas.launch_grace_started_at
+                - date_trunc(
+                    'month',
+                    pas.launch_grace_started_at
+                )
+            )
+        ) AS current_period_end,
+        pas.updated_at,
+        TRUE AS promotional
+    FROM platform_access_settings pas
+    JOIN subscription_plans standard
+      ON standard.plan_type = c.account_type
+     AND standard.role_type = workspace_owner.role
+     AND standard.subscription_tier = 'standard'
+     AND standard.billing_interval = 'monthly'
+     AND standard.is_active = TRUE
+    WHERE pas.id = (
+        SELECT MAX(id)
+        FROM platform_access_settings
+    )
+      AND pas.launch_grace_enabled = TRUE
+      AND pas.launch_grace_started_at IS NOT NULL
+      AND pas.launch_grace_started_at <=
+          (NOW() AT TIME ZONE 'UTC')
+      AND (NOW() AT TIME ZONE 'UTC') < (
+          date_trunc(
+              'month',
+              pas.launch_grace_started_at
+          )
+          + INTERVAL '2 months'
+          + (
+              pas.launch_grace_started_at
+              - date_trunc(
+                  'month',
+                  pas.launch_grace_started_at
+              )
+          )
+      )
+      AND workspace_owner.account_status = 'active'
+      AND workspace_owner.account_family = c.account_type
+      AND (
+          (
+              c.account_type IN ('duo', 'small_team')
+              AND workspace_owner.role = 'cleaner'
+          )
+          OR (
+              c.account_type = 'company'
+              AND workspace_owner.role = 'company'
+          )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM user_subscriptions existing
+          JOIN subscription_plans existing_plan
+            ON existing_plan.id = existing.plan_id
+          WHERE existing.user_id = c.owner_id
+            AND existing_plan.plan_type = c.account_type
+            AND existing.status = 'active'
+            AND existing.current_period_end >
+                (NOW() AT TIME ZONE 'UTC')
+            AND (
+                existing.cancel_at IS NULL
+                OR existing.cancel_at >
+                    (NOW() AT TIME ZONE 'UTC')
+            )
+      )
+) us ON TRUE
+JOIN subscription_plans sp
+  ON sp.id = us.plan_id
+WHERE c.id = $1
 			AND c.account_type = sp.plan_type
 			AND sp.plan_type IN ('duo', 'small_team', 'company')
 		ORDER BY us.updated_at DESC
@@ -739,7 +1206,17 @@ func (r *SQLRepository) CountActiveCleanerSeats(ctx context.Context, companyID u
 		SELECT COUNT(*)
 		FROM company_members
 		WHERE company_id = $1
-		AND role = 'cleaner'
+		AND (
+    role = 'cleaner'
+    OR (
+        role = 'admin'
+        AND EXISTS (
+            SELECT 1 FROM companies c
+            WHERE c.id = company_members.company_id
+              AND c.account_type = 'company'
+        )
+    )
+)
 		AND status = 'active'
 	`
 
@@ -853,15 +1330,133 @@ func (r *SQLRepository) updateDuoMemberRoleTransaction(
 
 	err = tx.QueryRowContext(
 		ctx,
-		`SELECT sp.plan_type, sp.cleaner_seat_limit
+		`SELECT sp.plan_type, (CASE
+    WHEN sp.plan_type = 'company'
+     AND sp.subscription_tier IN ('standard', 'premium')
+    THEN sp.included_permanent_seats + COALESCE((
+        SELECT pse.quantity
+        FROM company_paid_seat_entitlements pse
+        JOIN company_seat_prices csp
+          ON csp.billing_interval = pse.billing_interval
+         AND csp.stripe_price_id = pse.stripe_price_id
+        WHERE us.promotional = FALSE
+          AND pse.user_id = c.owner_id
+          AND pse.plan_id = sp.id
+          AND pse.stripe_subscription_id = us.stripe_subscription_id
+          AND pse.billing_interval = sp.billing_interval
+          AND pse.paid_period_end > NOW()
+          AND pse.paid_period_end <= us.current_period_end
+          AND pse.quantity > 0
+          AND pse.quantity <= 2147483643
+    ), 0)
+    ELSE sp.cleaner_seat_limit
+END)
 		 FROM companies c
-		 JOIN user_subscriptions us ON us.user_id = c.owner_id
-		 JOIN subscription_plans sp ON sp.id = us.plan_id
-		 WHERE c.id = $1
+JOIN users workspace_owner
+  ON workspace_owner.id = c.owner_id
+JOIN LATERAL (
+    SELECT
+        paid.plan_id,
+        paid.stripe_subscription_id,
+        paid.current_period_end,
+        paid.updated_at,
+        FALSE AS promotional
+    FROM user_subscriptions paid
+    JOIN subscription_plans paid_plan
+      ON paid_plan.id = paid.plan_id
+    WHERE paid.user_id = c.owner_id
+      AND paid_plan.plan_type = c.account_type
+      AND paid.status = 'active'
+      AND paid.current_period_end >
+          (NOW() AT TIME ZONE 'UTC')
+      AND (
+          paid.cancel_at IS NULL
+          OR paid.cancel_at >
+              (NOW() AT TIME ZONE 'UTC')
+      )
 
-		   AND us.status = 'active'
-		   AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
-		   AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+    UNION ALL
+
+    SELECT
+        standard.id AS plan_id,
+        NULL AS stripe_subscription_id,
+        (
+            date_trunc(
+                'month',
+                pas.launch_grace_started_at
+            )
+            + INTERVAL '2 months'
+            + (
+                pas.launch_grace_started_at
+                - date_trunc(
+                    'month',
+                    pas.launch_grace_started_at
+                )
+            )
+        ) AS current_period_end,
+        pas.updated_at,
+        TRUE AS promotional
+    FROM platform_access_settings pas
+    JOIN subscription_plans standard
+      ON standard.plan_type = c.account_type
+     AND standard.role_type = workspace_owner.role
+     AND standard.subscription_tier = 'standard'
+     AND standard.billing_interval = 'monthly'
+     AND standard.is_active = TRUE
+    WHERE pas.id = (
+        SELECT MAX(id)
+        FROM platform_access_settings
+    )
+      AND pas.launch_grace_enabled = TRUE
+      AND pas.launch_grace_started_at IS NOT NULL
+      AND pas.launch_grace_started_at <=
+          (NOW() AT TIME ZONE 'UTC')
+      AND (NOW() AT TIME ZONE 'UTC') < (
+          date_trunc(
+              'month',
+              pas.launch_grace_started_at
+          )
+          + INTERVAL '2 months'
+          + (
+              pas.launch_grace_started_at
+              - date_trunc(
+                  'month',
+                  pas.launch_grace_started_at
+              )
+          )
+      )
+      AND workspace_owner.account_status = 'active'
+      AND workspace_owner.account_family = c.account_type
+      AND (
+          (
+              c.account_type IN ('duo', 'small_team')
+              AND workspace_owner.role = 'cleaner'
+          )
+          OR (
+              c.account_type = 'company'
+              AND workspace_owner.role = 'company'
+          )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM user_subscriptions existing
+          JOIN subscription_plans existing_plan
+            ON existing_plan.id = existing.plan_id
+          WHERE existing.user_id = c.owner_id
+            AND existing_plan.plan_type = c.account_type
+            AND existing.status = 'active'
+            AND existing.current_period_end >
+                (NOW() AT TIME ZONE 'UTC')
+            AND (
+                existing.cancel_at IS NULL
+                OR existing.cancel_at >
+                    (NOW() AT TIME ZONE 'UTC')
+            )
+      )
+) us ON TRUE
+JOIN subscription_plans sp
+  ON sp.id = us.plan_id
+WHERE c.id = $1
 		   AND c.account_type = sp.plan_type
 		   AND sp.plan_type IN ('duo', 'small_team', 'company')
 		 ORDER BY us.updated_at DESC
@@ -1010,15 +1605,133 @@ func (r *SQLRepository) updateNonDuoMemberTransaction(
 	var planType string
 	var seatLimit int
 	err = tx.QueryRowContext(ctx, `
-        SELECT sp.plan_type, sp.cleaner_seat_limit
+        SELECT sp.plan_type, (CASE
+    WHEN sp.plan_type = 'company'
+     AND sp.subscription_tier IN ('standard', 'premium')
+    THEN sp.included_permanent_seats + COALESCE((
+        SELECT pse.quantity
+        FROM company_paid_seat_entitlements pse
+        JOIN company_seat_prices csp
+          ON csp.billing_interval = pse.billing_interval
+         AND csp.stripe_price_id = pse.stripe_price_id
+        WHERE us.promotional = FALSE
+          AND pse.user_id = c.owner_id
+          AND pse.plan_id = sp.id
+          AND pse.stripe_subscription_id = us.stripe_subscription_id
+          AND pse.billing_interval = sp.billing_interval
+          AND pse.paid_period_end > NOW()
+          AND pse.paid_period_end <= us.current_period_end
+          AND pse.quantity > 0
+          AND pse.quantity <= 2147483643
+    ), 0)
+    ELSE sp.cleaner_seat_limit
+END)
         FROM companies c
-        JOIN user_subscriptions us ON us.user_id = c.owner_id
-        JOIN subscription_plans sp ON sp.id = us.plan_id
-        WHERE c.id = $1
+JOIN users workspace_owner
+  ON workspace_owner.id = c.owner_id
+JOIN LATERAL (
+    SELECT
+        paid.plan_id,
+        paid.stripe_subscription_id,
+        paid.current_period_end,
+        paid.updated_at,
+        FALSE AS promotional
+    FROM user_subscriptions paid
+    JOIN subscription_plans paid_plan
+      ON paid_plan.id = paid.plan_id
+    WHERE paid.user_id = c.owner_id
+      AND paid_plan.plan_type = c.account_type
+      AND paid.status = 'active'
+      AND paid.current_period_end >
+          (NOW() AT TIME ZONE 'UTC')
+      AND (
+          paid.cancel_at IS NULL
+          OR paid.cancel_at >
+              (NOW() AT TIME ZONE 'UTC')
+      )
 
-          AND us.status = 'active'
-          AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
-          AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+    UNION ALL
+
+    SELECT
+        standard.id AS plan_id,
+        NULL AS stripe_subscription_id,
+        (
+            date_trunc(
+                'month',
+                pas.launch_grace_started_at
+            )
+            + INTERVAL '2 months'
+            + (
+                pas.launch_grace_started_at
+                - date_trunc(
+                    'month',
+                    pas.launch_grace_started_at
+                )
+            )
+        ) AS current_period_end,
+        pas.updated_at,
+        TRUE AS promotional
+    FROM platform_access_settings pas
+    JOIN subscription_plans standard
+      ON standard.plan_type = c.account_type
+     AND standard.role_type = workspace_owner.role
+     AND standard.subscription_tier = 'standard'
+     AND standard.billing_interval = 'monthly'
+     AND standard.is_active = TRUE
+    WHERE pas.id = (
+        SELECT MAX(id)
+        FROM platform_access_settings
+    )
+      AND pas.launch_grace_enabled = TRUE
+      AND pas.launch_grace_started_at IS NOT NULL
+      AND pas.launch_grace_started_at <=
+          (NOW() AT TIME ZONE 'UTC')
+      AND (NOW() AT TIME ZONE 'UTC') < (
+          date_trunc(
+              'month',
+              pas.launch_grace_started_at
+          )
+          + INTERVAL '2 months'
+          + (
+              pas.launch_grace_started_at
+              - date_trunc(
+                  'month',
+                  pas.launch_grace_started_at
+              )
+          )
+      )
+      AND workspace_owner.account_status = 'active'
+      AND workspace_owner.account_family = c.account_type
+      AND (
+          (
+              c.account_type IN ('duo', 'small_team')
+              AND workspace_owner.role = 'cleaner'
+          )
+          OR (
+              c.account_type = 'company'
+              AND workspace_owner.role = 'company'
+          )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM user_subscriptions existing
+          JOIN subscription_plans existing_plan
+            ON existing_plan.id = existing.plan_id
+          WHERE existing.user_id = c.owner_id
+            AND existing_plan.plan_type = c.account_type
+            AND existing.status = 'active'
+            AND existing.current_period_end >
+                (NOW() AT TIME ZONE 'UTC')
+            AND (
+                existing.cancel_at IS NULL
+                OR existing.cancel_at >
+                    (NOW() AT TIME ZONE 'UTC')
+            )
+      )
+) us ON TRUE
+JOIN subscription_plans sp
+  ON sp.id = us.plan_id
+WHERE c.id = $1
           AND c.account_type = sp.plan_type
           AND sp.plan_type IN ('small_team', 'company')
         ORDER BY us.updated_at DESC
@@ -1062,27 +1775,30 @@ func (r *SQLRepository) updateNonDuoMemberTransaction(
 		return ErrInvalidInput
 	}
 
-	needsSeat := false
+	nextRole, nextStatus := currentRole, currentStatus
+
 	if changeRole {
-		needsSeat = newValue == "cleaner" &&
-			currentRole != "cleaner" &&
-			currentStatus == "active"
+		nextRole = newValue
 	} else {
-		needsSeat = newValue == "active" &&
-			currentStatus != "active" &&
-			currentRole == "cleaner"
+		nextStatus = newValue
 	}
 
+	needsSeat := commercialMemberNeedsSeat(
+		planType,
+		currentRole,
+		currentStatus,
+		nextRole,
+		nextStatus,
+	)
 	if needsSeat {
 		var usedSeats int
 		err = tx.QueryRowContext(ctx, `
             SELECT COUNT(*)
             FROM company_members
             WHERE company_id = $1
-              AND role = 'cleaner'
+              AND (role = 'cleaner' OR ($2 = 'company' AND role = 'admin'))
               AND status = 'active'`,
-			companyID,
-		).Scan(&usedSeats)
+			companyID, planType).Scan(&usedSeats)
 		if err != nil {
 			return err
 		}
@@ -1246,15 +1962,133 @@ func (r *SQLRepository) reactivateDuoMemberTransaction(
 
 	err = tx.QueryRowContext(
 		ctx,
-		`SELECT sp.plan_type, sp.cleaner_seat_limit
+		`SELECT sp.plan_type, (CASE
+    WHEN sp.plan_type = 'company'
+     AND sp.subscription_tier IN ('standard', 'premium')
+    THEN sp.included_permanent_seats + COALESCE((
+        SELECT pse.quantity
+        FROM company_paid_seat_entitlements pse
+        JOIN company_seat_prices csp
+          ON csp.billing_interval = pse.billing_interval
+         AND csp.stripe_price_id = pse.stripe_price_id
+        WHERE us.promotional = FALSE
+          AND pse.user_id = c.owner_id
+          AND pse.plan_id = sp.id
+          AND pse.stripe_subscription_id = us.stripe_subscription_id
+          AND pse.billing_interval = sp.billing_interval
+          AND pse.paid_period_end > NOW()
+          AND pse.paid_period_end <= us.current_period_end
+          AND pse.quantity > 0
+          AND pse.quantity <= 2147483643
+    ), 0)
+    ELSE sp.cleaner_seat_limit
+END)
 		 FROM companies c
-		 JOIN user_subscriptions us ON us.user_id = c.owner_id
-		 JOIN subscription_plans sp ON sp.id = us.plan_id
-		 WHERE c.id = $1
+JOIN users workspace_owner
+  ON workspace_owner.id = c.owner_id
+JOIN LATERAL (
+    SELECT
+        paid.plan_id,
+        paid.stripe_subscription_id,
+        paid.current_period_end,
+        paid.updated_at,
+        FALSE AS promotional
+    FROM user_subscriptions paid
+    JOIN subscription_plans paid_plan
+      ON paid_plan.id = paid.plan_id
+    WHERE paid.user_id = c.owner_id
+      AND paid_plan.plan_type = c.account_type
+      AND paid.status = 'active'
+      AND paid.current_period_end >
+          (NOW() AT TIME ZONE 'UTC')
+      AND (
+          paid.cancel_at IS NULL
+          OR paid.cancel_at >
+              (NOW() AT TIME ZONE 'UTC')
+      )
 
-		   AND us.status = 'active'
-		   AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
-		   AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+    UNION ALL
+
+    SELECT
+        standard.id AS plan_id,
+        NULL AS stripe_subscription_id,
+        (
+            date_trunc(
+                'month',
+                pas.launch_grace_started_at
+            )
+            + INTERVAL '2 months'
+            + (
+                pas.launch_grace_started_at
+                - date_trunc(
+                    'month',
+                    pas.launch_grace_started_at
+                )
+            )
+        ) AS current_period_end,
+        pas.updated_at,
+        TRUE AS promotional
+    FROM platform_access_settings pas
+    JOIN subscription_plans standard
+      ON standard.plan_type = c.account_type
+     AND standard.role_type = workspace_owner.role
+     AND standard.subscription_tier = 'standard'
+     AND standard.billing_interval = 'monthly'
+     AND standard.is_active = TRUE
+    WHERE pas.id = (
+        SELECT MAX(id)
+        FROM platform_access_settings
+    )
+      AND pas.launch_grace_enabled = TRUE
+      AND pas.launch_grace_started_at IS NOT NULL
+      AND pas.launch_grace_started_at <=
+          (NOW() AT TIME ZONE 'UTC')
+      AND (NOW() AT TIME ZONE 'UTC') < (
+          date_trunc(
+              'month',
+              pas.launch_grace_started_at
+          )
+          + INTERVAL '2 months'
+          + (
+              pas.launch_grace_started_at
+              - date_trunc(
+                  'month',
+                  pas.launch_grace_started_at
+              )
+          )
+      )
+      AND workspace_owner.account_status = 'active'
+      AND workspace_owner.account_family = c.account_type
+      AND (
+          (
+              c.account_type IN ('duo', 'small_team')
+              AND workspace_owner.role = 'cleaner'
+          )
+          OR (
+              c.account_type = 'company'
+              AND workspace_owner.role = 'company'
+          )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM user_subscriptions existing
+          JOIN subscription_plans existing_plan
+            ON existing_plan.id = existing.plan_id
+          WHERE existing.user_id = c.owner_id
+            AND existing_plan.plan_type = c.account_type
+            AND existing.status = 'active'
+            AND existing.current_period_end >
+                (NOW() AT TIME ZONE 'UTC')
+            AND (
+                existing.cancel_at IS NULL
+                OR existing.cancel_at >
+                    (NOW() AT TIME ZONE 'UTC')
+            )
+      )
+) us ON TRUE
+JOIN subscription_plans sp
+  ON sp.id = us.plan_id
+WHERE c.id = $1
 		   AND c.account_type = sp.plan_type
 		   AND sp.plan_type IN ('duo', 'small_team', 'company')
 		 ORDER BY us.updated_at DESC
@@ -1399,4 +2233,28 @@ func (r *SQLRepository) UpdateMemberStatus(
 	}
 
 	return nil
+}
+
+func authorizeCompanyOwnerIdentity(
+	role string,
+	family string,
+	status string,
+	accountType string,
+) error {
+	if status != "active" {
+		return ErrForbidden
+	}
+
+	switch accountType {
+	case "duo", "small_team":
+		if role == "cleaner" && family == accountType {
+			return nil
+		}
+	case "company", "recruiter":
+		if role == accountType && family == accountType {
+			return nil
+		}
+	}
+
+	return ErrForbidden
 }

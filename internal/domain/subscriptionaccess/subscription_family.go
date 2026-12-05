@@ -13,7 +13,7 @@ const validSubscriptionFamilySQL = `
             OR (sp.role_type = 'recruiter'
                 AND sp.plan_type = 'recruiter')
             OR (sp.role_type = 'client'
-                AND sp.plan_type = 'household')
+                AND sp.plan_type IN ('household', 'business_client'))
         ),
         false
     )

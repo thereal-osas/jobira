@@ -6,6 +6,7 @@ type CreatePropertyRequest struct {
 	CompanyID            *uint   `json:"company_id,omitempty"`
 	Name                 string  `json:"name"`
 	PropertyType         string  `json:"property_type"`
+	PropertyPurpose      string  `json:"property_purpose,omitempty"`
 	AddressLine1         string  `json:"address_line_1"`
 	AddressLine2         *string `json:"address_line_2,omitempty"`
 	City                 string  `json:"city"`
@@ -21,6 +22,7 @@ type UpdatePropertyRequest = CreatePropertyRequest
 func (r *CreatePropertyRequest) Normalize() {
 	r.Name = strings.TrimSpace(r.Name)
 	r.PropertyType = strings.ToLower(strings.TrimSpace(r.PropertyType))
+	r.PropertyPurpose = strings.ToLower(strings.TrimSpace(r.PropertyPurpose))
 	r.AddressLine1 = strings.TrimSpace(r.AddressLine1)
 	r.City = strings.TrimSpace(r.City)
 	r.Postcode = strings.ToUpper(strings.TrimSpace(r.Postcode))
@@ -37,6 +39,11 @@ func normalizeOptionalString(value *string) {
 }
 
 func (r CreatePropertyRequest) Validate() bool {
+	if r.PropertyPurpose != "" &&
+		!ValidPropertyPurpose(r.PropertyPurpose, r.PropertyType) {
+		return false
+	}
+
 	if r.CompanyID != nil && *r.CompanyID == 0 {
 		return false
 	}

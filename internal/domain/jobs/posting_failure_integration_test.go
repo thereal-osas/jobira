@@ -31,7 +31,7 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
 		t.Skip("live posting failure tests not enabled")
 	}
 
-	dsn := os.Getenv("JOBIRA_TEST_DATABASE_URL")
+	dsn := os.Getenv("JOBIRA_IDENTITY_TEST_DATABASE_URL")
 	uri, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
 	if (uri.Hostname() != "localhost" &&
 		uri.Hostname() != "127.0.0.1") ||
 		uri.Port() != "5433" ||
-		uri.Path != "/jobira_test" {
+		uri.Path != "/jobira_identity_test" {
 		t.Fatal("unsafe test database")
 	}
 
@@ -59,8 +59,8 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
         FROM public.schema_migrations
     `).Scan(&database, &version, &dirty)
 
-	if err != nil || database != "jobira_test" ||
-		version != 43 || dirty {
+	if err != nil || database != "jobira_identity_test" ||
+		version != 57 || dirty {
 		t.Fatalf("unsafe database: %s version=%d dirty=%v err=%v",
 			database, version, dirty, err)
 	}
@@ -127,8 +127,8 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
 	}
 
 	postingFailureExec(t, db, `
-        INSERT INTO users (id, full_name, email, password_hash, role)
-        VALUES (7, 'Posting Fixture', 'posting@example.test', 'fixture', 'user')
+        INSERT INTO users (id, full_name, email, password_hash, role, account_family, account_status)
+        VALUES (7, 'Posting Fixture', 'posting@example.test', 'fixture', 'client', 'household', 'active')
     `)
 
 	postingFailureExec(t, db, `
@@ -286,6 +286,7 @@ func createPostingFailureJob(
 		Location:    "London",
 		JobType:     "domestic",
 		ListingType: "shift",
+		JobPurpose:  "personal_cleaning",
 		Budget:      50,
 		Status:      status,
 	}

@@ -57,10 +57,22 @@ func (r *SQLRepository) ConfirmAcceptedHireWithOutbox(
 		FROM applications a
 		JOIN jobs j ON j.id = a.job_id
 		JOIN companies c ON c.id = j.company_id
+            JOIN users workspace_owner ON workspace_owner.id = c.owner_id
+            JOIN users confirmation_actor ON confirmation_actor.id = $3
 		WHERE a.id = $1
 			AND j.company_id = $2
 			AND LOWER(TRIM(a.status)) = 'accepted'
-			AND LOWER(TRIM(j.listing_type)) = 'recruitment'
+			AND LOWER(TRIM(j.listing_type)) = 'job'
+			AND j.job_purpose = 'recruitment'
+            AND c.account_type IN ('company', 'recruiter')
+            AND workspace_owner.account_status = 'active'
+            AND workspace_owner.account_family = c.account_type
+            AND workspace_owner.role = c.account_type
+            AND confirmation_actor.account_status = 'active'
+            AND (
+                c.account_type = 'company'
+                OR c.owner_id = $3
+            )
 			AND (
 			c.owner_id = $3
 			OR EXISTS (
@@ -70,8 +82,10 @@ func (r *SQLRepository) ConfirmAcceptedHireWithOutbox(
 				AND cm.user_id = $3
 				AND LOWER(TRIM(cm.role)) IN ('owner', 'admin')
 				AND LOWER(TRIM(cm.status)) = 'active'
+                                FOR SHARE OF cm
 			)
 			)
+		FOR SHARE OF a, j, c, workspace_owner, confirmation_actor
 		ON CONFLICT (application_id) DO NOTHING
 		RETURNING
 			id,

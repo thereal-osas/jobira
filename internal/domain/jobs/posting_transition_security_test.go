@@ -188,6 +188,7 @@ func TestPostingTransitionSecurity(t *testing.T) {
 				Title:       "Posting transition fixture",
 				Description: "Security regression fixture",
 				Location:    "London",
+				JobPurpose:  "commercial_cleaning",
 				JobType:     "commercial",
 				ListingType: "shift",
 				Budget:      100,

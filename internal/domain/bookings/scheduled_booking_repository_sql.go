@@ -33,6 +33,14 @@ func (r *SQLRepository) CreateScheduled(
 	}
 	defer tx.Rollback()
 
+	if _, err := tx.ExecContext(ctx, `
+        SELECT pg_advisory_xact_lock(
+            hashtextextended('jobira:dealflow:job:' || $1::text, 0)
+        )
+    `, booking.JobID); err != nil {
+		return err
+	}
+
 	// Use the same lock as recurring booking creation.
 	if _, err := tx.ExecContext(
 		ctx,
@@ -161,6 +169,9 @@ func (r *SQLRepository) CreateScheduled(
 		return mapBookingConfirmationError(err)
 	}
 
+	if err := attachDealFlowAgreement(ctx, tx, booking, persistedID); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit scheduled booking: %w", err)
 	}

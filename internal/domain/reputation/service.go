@@ -123,6 +123,9 @@ func (s *Service) GetByCleanerID(ctx context.Context, cleanerID uint) (*CleanerR
 		return nil, err
 	}
 
+	if err := s.awardLifetimeReliability(ctx, reputation); err != nil {
+		return nil, err
+	}
 	return reputation, nil
 }
 
@@ -151,6 +154,9 @@ func (s *Service) Refresh(ctx context.Context, cleanerID uint) (*CleanerReputati
 	}
 
 	if err := s.repo.UpdateBadge(ctx, cleanerID, reputation.Badge); err != nil {
+		return nil, err
+	}
+	if err := s.awardLifetimeReliability(ctx, reputation); err != nil {
 		return nil, err
 	}
 	return reputation, nil
@@ -224,6 +230,14 @@ func normaliseLeaderboardFilters(
 	}
 
 	switch filters.SortBy {
+	case "lifetime_xp":
+		if !lifetimeLeaderboardReleased {
+			if lifetimeLeaderboardReleased {
+				filters.SortBy = "lifetime_xp"
+			} else {
+				filters.SortBy = "reputation"
+			}
+		}
 	case "reputation",
 		"reliability",
 		"rating",
@@ -232,7 +246,11 @@ func normaliseLeaderboardFilters(
 		"response_rate",
 		"recommendation":
 	default:
-		filters.SortBy = "reputation"
+		if lifetimeLeaderboardReleased {
+			filters.SortBy = "lifetime_xp"
+		} else {
+			filters.SortBy = "reputation"
+		}
 	}
 
 	switch filters.SortOrder {
@@ -329,6 +347,14 @@ func compareLeaderboardEntries(
 	sortBy string,
 ) int {
 	switch sortBy {
+	case "lifetime_xp":
+		if left.LifetimeXP < right.LifetimeXP {
+			return -1
+		}
+		if left.LifetimeXP > right.LifetimeXP {
+			return 1
+		}
+		return 0
 	case "reputation":
 		return compareInt(
 			left.ReputationScore,
@@ -935,3 +961,5 @@ func clampPercentage(
 
 	return value
 }
+
+const lifetimeLeaderboardReleased = false

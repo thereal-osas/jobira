@@ -69,6 +69,10 @@ func TestFinalBookingTransactionFailures(t *testing.T) {
 
 			mock.ExpectBegin()
 
+			if !tt.recurring {
+				expectDealFlowJobLock(mock, booking)
+			}
+
 			advisory := mock.ExpectExec(
 				`SELECT pg_advisory_xact_lock\(\$1, \$2\)`,
 			).WithArgs(int64(203), int64(30))

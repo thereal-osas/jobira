@@ -33,6 +33,10 @@ func (h *Handler) CreateCompany(w http.ResponseWriter, r *http.Request) {
 	}
 
 	company, err := h.service.CreateCompany(r.Context(), currentUser.UserID, req)
+	if errors.Is(err, ErrForbidden) {
+		response.Error(w, http.StatusForbidden, "workspace creation forbidden")
+		return
+	}
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return

@@ -39,11 +39,22 @@ func (s *Service) Create(
 		}
 	}
 
+	if err := s.authorizePropertyPurpose(
+		ctx,
+		requesterID,
+		req.CompanyID,
+		req.PropertyPurpose,
+		req.PropertyType,
+	); err != nil {
+		return nil, err
+	}
+
 	property := &Property{
 		OwnerUserID:          requesterID,
 		CompanyID:            req.CompanyID,
 		Name:                 req.Name,
 		PropertyType:         req.PropertyType,
+		PropertyPurpose:      req.PropertyPurpose,
 		AddressLine1:         req.AddressLine1,
 		AddressLine2:         req.AddressLine2,
 		City:                 req.City,
@@ -137,13 +148,34 @@ func (s *Service) Update(
 	// Ownership cannot be changed through a normal update.
 	req.CompanyID = property.CompanyID
 	req.Normalize()
+	if req.PropertyPurpose == "" {
+		req.PropertyPurpose = property.PropertyPurpose
+	}
 
 	if !req.Validate() {
 		return nil, ErrInvalidInput
 	}
 
+	if err := validatePropertyPurposeMutation(
+		property.PropertyPurpose,
+		req.PropertyPurpose,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := s.authorizePropertyPurpose(
+		ctx,
+		requesterID,
+		property.CompanyID,
+		req.PropertyPurpose,
+		req.PropertyType,
+	); err != nil {
+		return nil, err
+	}
+
 	property.Name = req.Name
 	property.PropertyType = req.PropertyType
+	property.PropertyPurpose = req.PropertyPurpose
 	property.AddressLine1 = req.AddressLine1
 	property.AddressLine2 = req.AddressLine2
 	property.City = req.City

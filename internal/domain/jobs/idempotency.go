@@ -12,7 +12,9 @@ func sameJobRequest(job *Job, req CreateJobRequest) bool {
 		return false
 	}
 
-	return sameOptionalUint(job.CompanyID, req.CompanyID) &&
+	return normalizedVacancyCount(job.VacancyCount) ==
+		normalizedVacancyCount(req.VacancyCount) &&
+		sameOptionalUint(job.CompanyID, req.CompanyID) &&
 		sameOptionalUint(job.PropertyID, req.PropertyID) &&
 		sameOptionalUint(job.RepostedFromJobID, req.RepostedFromJobID) &&
 		job.Title == req.Title &&
@@ -20,5 +22,6 @@ func sameJobRequest(job *Job, req CreateJobRequest) bool {
 		job.Location == req.Location &&
 		job.JobType == req.JobType &&
 		job.ListingType == req.ListingType &&
+		job.JobPurpose == req.JobPurpose &&
 		job.Budget == req.Budget
 }

@@ -34,7 +34,10 @@ func openAtomicConcurrencyDB(
 		t.Fatal(err)
 	}
 
-	if parsed.Path != "/jobira_test" {
+	if (parsed.Hostname() != "localhost" &&
+		parsed.Hostname() != "127.0.0.1") ||
+		parsed.Port() != "5433" ||
+		parsed.Path != "/jobira_test" {
 		t.Fatal("Unsafe test database URL")
 	}
 
@@ -77,7 +80,7 @@ func openAtomicConcurrencyDB(
 		t.Fatal(err)
 	}
 
-	if version != 43 || dirty {
+	if version != 57 || dirty {
 		t.Fatal("Test database migration state is invalid")
 	}
 
@@ -120,6 +123,7 @@ func openAtomicConcurrencyDB(
 		"user_subscriptions",
 		"subscription_plans",
 		"platform_access_settings",
+		"companies",
 	}
 
 	for _, table := range tables {
@@ -184,13 +188,12 @@ func openAtomicConcurrencyDB(
 
 	atomicRollbackExec(t, ctx, db, `
         INSERT INTO users (
-            id, full_name, email, password_hash, role
-        )
+            id, full_name, email, password_hash, role, account_family, account_status)
         VALUES
             (20, 'Fixture cleaner', 'cleaner@example.test',
-             'fixture', 'cleaner'),
+             'fixture', 'cleaner', 'solo', 'active'),
             (30, 'Fixture client', 'client@example.test',
-             'fixture', 'user')
+             'fixture', 'client', 'household', 'active')
     `)
 
 	atomicRollbackExec(t, ctx, db, `

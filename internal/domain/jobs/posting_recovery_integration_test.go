@@ -39,6 +39,7 @@ func createPostingRecoveryJob(
 			Location:    "London",
 			JobType:     "domestic",
 			ListingType: "shift",
+			JobPurpose:  "personal_cleaning",
 			Budget:      50,
 		},
 	)

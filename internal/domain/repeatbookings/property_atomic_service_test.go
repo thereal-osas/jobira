@@ -375,14 +375,14 @@ func TestService_BookingAgain_AtomicPropertyRegression(t *testing.T) {
 					}
 
 					if notification.UserID != 8 ||
-						notification.Title != "New repeat booking" ||
+						notification.Title != "New repeat booking request" ||
 						notification.Type != "repeat_bookings" ||
 						notification.IsRead {
 						t.Fatalf("incorrect notification: %+v", notification)
 					}
 
 					expectedMessage :=
-						"A previous client has booked you again for " +
+						"A previous client has requested another booking for " +
 							start.Format("2 January 2006 at 15:04")
 
 					if notification.Message != expectedMessage {

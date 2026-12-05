@@ -83,7 +83,18 @@ func TestIntegration_SingleVersusRecurringConcurrentCreate(t *testing.T) {
 	_, err = db.ExecContext(ctx, `
 CREATE TABLE users (id BIGINT PRIMARY KEY);
 CREATE TABLE jobs (id BIGINT PRIMARY KEY, client_id BIGINT NOT NULL REFERENCES users(id), company_id BIGINT NULL, property_id BIGINT NULL );
-CREATE TABLE applications (id BIGINT PRIMARY KEY);
+CREATE TABLE applications (
+    id BIGINT PRIMARY KEY,
+    job_id BIGINT REFERENCES jobs(id),
+    cleaner_id BIGINT REFERENCES users(id)
+);
+
+CREATE TABLE dealflow_negotiations (
+    id BIGSERIAL PRIMARY KEY,
+    application_id BIGINT UNIQUE REFERENCES applications(id),
+    status TEXT NOT NULL DEFAULT 'active',
+    booking_id BIGINT UNIQUE
+);
 
 CREATE TABLE booking_recurring_series (
     property_id BIGINT NULL,

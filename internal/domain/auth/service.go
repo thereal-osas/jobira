@@ -29,16 +29,22 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 		return nil, ErrInvalidInput
 	}
 
+	family, role, err := resolveRegistrationFamily(req.AccountFamily)
+	if err != nil {
+		return nil, err
+	}
+
 	hashedPassword, err := password.Hash(req.Password)
 	if err != nil {
 		return nil, err
 	}
 
 	user := &User{
-		FullName:     req.FullName,
-		Email:        req.Email,
-		PasswordHash: hashedPassword,
-		Role:         "user",
+		FullName:      req.FullName,
+		Email:         req.Email,
+		PasswordHash:  hashedPassword,
+		Role:          role,
+		AccountFamily: family,
 	}
 
 	if err := s.repo.CreateUser(ctx, user); err != nil {
@@ -53,10 +59,11 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	return &AuthResponse{
 		Token: token,
 		User: UserPayload{
-			ID:       user.ID,
-			FullName: user.FullName,
-			Email:    user.Email,
-			Role:     user.Role,
+			ID:            user.ID,
+			FullName:      user.FullName,
+			Email:         user.Email,
+			Role:          user.Role,
+			AccountFamily: user.AccountFamily,
 		},
 	}, nil
 }
@@ -82,6 +89,28 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 		return nil, ErrAccountSuspended
 	}
 
+	if req.AccountFamily != "" {
+		family, role, err :=
+			validateLegacyFamilySelection(user, req.AccountFamily)
+		if err != nil {
+			return nil, err
+		}
+
+		selector, ok := s.repo.(legacyFamilySelector)
+		if !ok {
+			return nil, ErrAccountFamilyConflict
+		}
+
+		if err := selector.SelectLegacyAccountFamily(
+			ctx, user.ID, role, family,
+		); err != nil {
+			return nil, err
+		}
+
+		user.AccountFamily = family
+		user.Role = role
+	}
+
 	token, err := s.issuer.Generate(user.ID, user.Email, user.Role)
 	if err != nil {
 		return nil, err
@@ -90,10 +119,11 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 	return &AuthResponse{
 		Token: token,
 		User: UserPayload{
-			ID:       user.ID,
-			FullName: user.FullName,
-			Email:    user.Email,
-			Role:     user.Role,
+			ID:            user.ID,
+			FullName:      user.FullName,
+			Email:         user.Email,
+			Role:          user.Role,
+			AccountFamily: user.AccountFamily,
 		},
 	}, nil
 }

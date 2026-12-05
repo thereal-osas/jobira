@@ -57,6 +57,7 @@ func testIdempotencyRequest(key string) CreateJobRequest {
 		Title:          "Office cleaner",
 		Description:    "Weekly office cleaning",
 		Location:       "London",
+		JobPurpose:     "commercial_cleaning",
 		JobType:        "commercial",
 		ListingType:    "shift",
 		Budget:         100,
@@ -182,8 +183,6 @@ func TestServiceCreateSameKeyDifferentClients(t *testing.T) {
 		t.Fatalf("expected two creations, got %d", repo.creates)
 	}
 }
-
-
 
 type transactionalIdempotencyTestRepository struct {
 	*idempotencyTestRepository

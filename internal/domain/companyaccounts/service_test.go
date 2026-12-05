@@ -1054,7 +1054,8 @@ func TestService_GetDashboard_Success(
 			return &Company{
 				ID: companyID,
 
-				OwnerID: 5,
+				OwnerID:     5,
+				AccountType: "company",
 
 				Name: "Wembi Cleaning Ltd",
 			}, nil
@@ -1083,6 +1084,12 @@ func TestService_GetDashboard_Success(
 			}, nil
 		},
 
+		countActiveCleanerSeatsFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 1, nil
+		},
 		getCleanerSeatLimitFn: func(
 			ctx context.Context,
 			companyID uint,
@@ -1599,8 +1606,18 @@ func TestService_UpdateMemberRole_DemoteAdminChecksCleanerSeatLimit(t *testing.T
 			companyID uint,
 		) (*Company, error) {
 			return &Company{
-				ID:      companyID,
-				OwnerID: 5,
+				ID:          companyID,
+				OwnerID:     5,
+				AccountType: "small_team",
+			}, nil
+		},
+		getCompanySubscriptionAccessFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*CompanySubscriptionAccess, error) {
+			return &CompanySubscriptionAccess{
+				PlanType:         "small_team",
+				CleanerSeatLimit: 3,
 			}, nil
 		},
 		getCleanerSeatLimitFn: func(
@@ -2106,13 +2123,18 @@ func TestService_CreateCompany_AccountTypes(t *testing.T) {
 			wantType:    "company",
 		},
 		{
+			name:        "cleaning company account",
+			accountType: "recruiter",
+			wantType:    "recruiter",
+		},
+		{
 			name:        "normalizes uppercase and spaces",
 			accountType: " COMPANY ",
 			wantType:    "company",
 		},
 		{
 			name:        "rejects invalid account type",
-			accountType: "recruiter",
+			accountType: "unsupported_workspace",
 			wantErr:     true,
 		},
 		{

@@ -23,7 +23,7 @@ func newLivePublicationRepository(
 		t.Skip("live publication tests not enabled")
 	}
 
-	dsn := os.Getenv("DATABASE_URL")
+	dsn := os.Getenv("JOBIRA_IDENTITY_TEST_DATABASE_URL")
 	uri, err := url.Parse(dsn)
 
 	if err != nil {
@@ -33,7 +33,7 @@ func newLivePublicationRepository(
 	if (uri.Hostname() != "localhost" &&
 		uri.Hostname() != "127.0.0.1") ||
 		uri.Port() != "5433" ||
-		uri.Path != "/jobira" {
+		uri.Path != "/jobira_identity_test" {
 		t.Fatal("tests require local Jobira database")
 	}
 
@@ -63,7 +63,7 @@ func newLivePublicationRepository(
         FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || version < 40 || dirty {
+	if err != nil || version != 54 || dirty {
 		t.Fatalf(
 			"migration version=%d dirty=%v error=%v",
 			version, dirty, err,
@@ -200,17 +200,35 @@ func seedLivePublicationJob(
 	t.Helper()
 
 	publicationExec(t, repo, `
+        CREATE TABLE IF NOT EXISTS users
+        (LIKE public.users INCLUDING ALL)
+    `)
+
+	publicationExec(t, repo, `
+        INSERT INTO users (
+            id, full_name, email, password_hash,
+            role, account_family, account_status
+        )
+        VALUES (
+            7, 'Publication Fixture',
+            'publication@example.test', 'fixture',
+            'client', 'household', 'active'
+        )
+        ON CONFLICT (id) DO NOTHING
+    `)
+
+	publicationExec(t, repo, `
         INSERT INTO jobs (
             id, client_id, title,
             description, location,
-            job_type, listing_type,
+            job_type, listing_type, job_purpose,
             budget, status,
             created_at, updated_at
         )
         VALUES (
             42, 7, 'Cleaner required',
             'Domestic cleaning', 'London',
-            'domestic', 'shift',
+            'domestic', 'shift', 'personal_cleaning',
             1500, $1, NOW(), NOW()
         )
     `, status)
@@ -521,7 +539,7 @@ func TestLivePublicationUpdateSecurity(t *testing.T) {
 		job.Status = StatusOpen
 
 		err = repo.UpdateProtected(
-			context.Background(),
+			legacyMutationContext(),
 			job,
 			StatusPendingPayment,
 			job.UpdatedAt,
@@ -536,7 +554,7 @@ func TestLivePublicationUpdateSecurity(t *testing.T) {
 		)
 	})
 
-	t.Run("payment_category_change", func(t *testing.T) {
+	t.Run("unauthorized_household_category_change", func(t *testing.T) {
 		repo := newLivePublicationRepository(t)
 
 		seedLivePublicationJob(
@@ -557,13 +575,13 @@ func TestLivePublicationUpdateSecurity(t *testing.T) {
 		job.JobType = "commercial"
 
 		err = repo.UpdateProtected(
-			context.Background(),
+			legacyMutationContext(),
 			job,
 			StatusPendingPayment,
 			job.UpdatedAt,
 		)
 
-		if !errors.Is(err, ErrConcurrentJobUpdate) {
+		if !errors.Is(err, ErrForbidden) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
@@ -603,7 +621,7 @@ func TestLivePublicationUpdateSecurity(t *testing.T) {
 		stale.Title = "Stale edit"
 
 		err = repo.UpdateProtected(
-			context.Background(),
+			legacyMutationContext(),
 			stale,
 			StatusPendingPayment,
 			stale.UpdatedAt,
@@ -635,7 +653,7 @@ func TestLivePublicationUpdateSecurity(t *testing.T) {
 		job.Title = "Updated title"
 
 		if err := repo.UpdateProtected(
-			context.Background(),
+			legacyMutationContext(),
 			job, StatusOpen, job.UpdatedAt,
 		); err != nil {
 			t.Fatal(err)
@@ -644,7 +662,7 @@ func TestLivePublicationUpdateSecurity(t *testing.T) {
 		stale.Title = "Stale title"
 
 		err = repo.UpdateProtected(
-			context.Background(),
+			legacyMutationContext(),
 			&stale, StatusOpen, stale.UpdatedAt,
 		)
 

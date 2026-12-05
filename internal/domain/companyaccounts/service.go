@@ -20,7 +20,7 @@ func (s *Service) CreateCompany(ctx context.Context, ownerID uint, req CreateCom
 	req.AccountType = strings.ToLower(strings.TrimSpace(req.AccountType))
 
 	switch req.AccountType {
-	case "duo", "small_team", "company":
+	case "duo", "small_team", "company", "recruiter":
 		// Supported account types.
 	default:
 		return nil, ErrInvalidInput
@@ -91,6 +91,12 @@ func (s *Service) AddMember(ctx context.Context, companyID uint, requesterID uin
 
 		if access.PlanType == "duo" {
 			return ErrForbidden
+		}
+
+		if access.PlanType == "company" {
+			if err := s.ensureCleanerSeatAvailable(ctx, companyID); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -232,18 +238,24 @@ func (s *Service) UpdateMemberStatus(ctx context.Context, companyID uint, reques
 		return ErrForbidden
 	}
 
-	if member.Role == "cleaner" &&
-		req.Status == "active" &&
-		member.Status != "active" {
-		if err := s.ensureCleanerSeatAvailable(
-			ctx,
-			companyID,
-		); err != nil {
+	if req.Status == "active" && member.Status != "active" {
+		access, err := s.repo.GetCompanySubscriptionAccess(ctx, companyID)
+		if err != nil {
 			return err
 		}
 
-	}
+		if access == nil {
+			return ErrSeatPlanNotFound
+		}
 
+		if commercialMemberConsumesSeat(
+			access.PlanType, member.Role, "active",
+		) {
+			if err := s.ensureCleanerSeatAvailable(ctx, companyID); err != nil {
+				return err
+			}
+		}
+	}
 	return s.repo.UpdateMemberStatus(
 		ctx,
 		companyID,
@@ -322,18 +334,28 @@ func (s *Service) UpdateMemberRole(ctx context.Context, companyID uint, requeste
 		}
 	}
 
-	if req.Role == "cleaner" &&
-		member.Role != "cleaner" &&
-		member.Status == "active" {
-
-		if err := s.ensureCleanerSeatAvailable(
-			ctx,
-			companyID,
-		); err != nil {
+	if req.Role != member.Role && member.Status == "active" {
+		access, err := s.repo.GetCompanySubscriptionAccess(ctx, companyID)
+		if err != nil {
 			return err
 		}
-	}
 
+		if access == nil {
+			return ErrSeatPlanNotFound
+		}
+
+		if commercialMemberNeedsSeat(
+			access.PlanType,
+			member.Role,
+			member.Status,
+			req.Role,
+			member.Status,
+		) {
+			if err := s.ensureCleanerSeatAvailable(ctx, companyID); err != nil {
+				return err
+			}
+		}
+	}
 	return s.repo.UpdateMemberRole(
 		ctx,
 		companyID,
@@ -415,13 +437,21 @@ func (s *Service) GetDashboard(ctx context.Context, companyID uint, requesterID 
 		return nil, err
 	}
 
-	seatsRemaining :=
-		seatLimit -
-			activeCleaners
+	seatsUsed := activeCleaners
 
-	if seatsRemaining < 0 {
-		seatsRemaining = 0
+	access, err := s.repo.GetCompanySubscriptionAccess(ctx, companyID)
+	if err != nil {
+		return nil, err
 	}
+
+	if access != nil && access.PlanType == "company" {
+		seatsUsed, err = s.repo.CountActiveCleanerSeats(ctx, companyID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	seatsRemaining := commercialSeatRemaining(seatLimit, seatsUsed)
 
 	return &CompanyDashboard{
 		Company: *company,
@@ -439,7 +469,7 @@ func (s *Service) GetDashboard(ctx context.Context, companyID uint, requesterID 
 
 			SeatLimit: seatLimit,
 
-			SeatsUsed: activeCleaners,
+			SeatsUsed: seatsUsed,
 
 			SeatsRemaining: seatsRemaining,
 		},

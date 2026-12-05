@@ -72,21 +72,10 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 		return ErrJobNotOpen
 	}
 
-	var lockedCleanerID uint
-
-	err = tx.QueryRowContext(ctx, `
-        SELECT id
-        FROM users
-        WHERE id = $1
-        FOR KEY SHARE
-    `, pending.CleanerID).Scan(&lockedCleanerID)
-
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInvalidInput
-	}
-
-	if err != nil {
-		return fmt.Errorf("lock application cleaner: %w", err)
+	if err := authorizeApplicationAccount(
+		ctx, tx, pending.CleanerID,
+	); err != nil {
+		return err
 	}
 
 	accessRepo := subscriptionaccess.NewTransactionalSQLRepository(tx)
@@ -146,6 +135,38 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 		return err
 	}
 
+	lifetimeRepo := subscriptionaccess.NewTransactionalSQLRepository(tx)
+
+	lifetimeStatus, err := lifetimeRepo.GetCleanerAccessStatus(
+		ctx,
+		pending.CleanerID,
+	)
+	if err != nil {
+		return err
+	}
+
+	if lifetimeStatus == nil {
+		return subscriptionaccess.ErrAccessNotFound
+	}
+
+	consumeFreeApplication := 0
+
+	if subscriptionaccess.ConsumesLifetimeAllowance(
+		lifetimeStatus.Premium,
+		lifetimeStatus.TrialActive,
+		lifetimeStatus.LaunchGraceActive,
+		false,
+	) {
+		if !subscriptionaccess.LifetimeAllowanceAvailable(
+			lifetimeStatus.FreeApplicationsUsed,
+			lifetimeStatus.FreeApplicationLimit,
+		) {
+			return subscriptionaccess.ErrApplicationLimitReached
+		}
+
+		consumeFreeApplication = 1
+	}
+
 	err = tx.QueryRowContext(ctx, `
         INSERT INTO applications (
             job_id,
@@ -181,9 +202,10 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 	result, err := tx.ExecContext(ctx, `
         UPDATE user_usage
         SET application_count = application_count + 1,
+free_applications_used = free_applications_used + $3,
             updated_at = $2
         WHERE user_id = $1
-    `, pending.CleanerID, pending.UpdatedAt)
+    `, pending.CleanerID, pending.UpdatedAt, consumeFreeApplication)
 
 	if err != nil {
 		return err

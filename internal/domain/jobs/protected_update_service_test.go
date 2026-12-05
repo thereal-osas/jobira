@@ -188,8 +188,7 @@ func TestProtectedUpdateVersionIntegrity(t *testing.T) {
 				sqlmock.NewResult(0, 1),
 			)
 
-		err := repo.UpdateProtected(
-			context.Background(),
+		err := executeProtectedUpdate(context.Background(), repo.db,
 			job,
 			StatusOpen,
 			original,
@@ -219,8 +218,7 @@ func TestProtectedUpdateVersionIntegrity(t *testing.T) {
 				sqlmock.NewResult(0, 1),
 			)
 
-		err := repo.UpdateProtected(
-			context.Background(),
+		err := executeProtectedUpdate(context.Background(), repo.db,
 			job,
 			StatusOpen,
 			original,
@@ -248,8 +246,7 @@ func TestProtectedUpdateVersionIntegrity(t *testing.T) {
 				sqlmock.NewResult(0, 0),
 			)
 
-		err := repo.UpdateProtected(
-			context.Background(),
+		err := executeProtectedUpdate(context.Background(), repo.db,
 			job,
 			StatusOpen,
 			original,
@@ -274,8 +271,7 @@ func TestProtectedUpdateVersionIntegrity(t *testing.T) {
 		expectProtectedUpdate(mock, job, StatusOpen).
 			WillReturnError(expected)
 
-		err := repo.UpdateProtected(
-			context.Background(),
+		err := executeProtectedUpdate(context.Background(), repo.db,
 			job,
 			StatusOpen,
 			original,

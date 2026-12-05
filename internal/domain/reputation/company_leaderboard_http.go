@@ -12,15 +12,14 @@ import (
 
 func RegisterCompanyLeaderboardRoutes(
 	r chi.Router,
-	db *sql.DB,
-) {
+	db *sql.DB, guards ...func(http.Handler) http.Handler) {
 	service := NewCompanyLeaderboardService(
 		NewSQLCompanyLeaderboardRepository(db),
 	).WithCredentialRepository(
 		NewSQLCredentialRepository(db),
 	)
 
-	registerTeamLeaderboardRoutes(r, service)
+	registerTeamLeaderboardRoutes(r.With(guards...), service)
 }
 
 func registerTeamLeaderboardRoutes(

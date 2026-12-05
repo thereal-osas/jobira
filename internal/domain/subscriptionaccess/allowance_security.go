@@ -6,7 +6,8 @@ func cleanerApplicationAllowed(status *CleanerAccessStatus) bool {
 	}
 
 	if status.ApplicationCount < 0 ||
-		status.ApplicationsToday < 0 {
+		status.ApplicationsToday < 0 ||
+		status.FreeApplicationsUsed < 0 {
 		return false
 	}
 
@@ -17,15 +18,12 @@ func cleanerApplicationAllowed(status *CleanerAccessStatus) bool {
 		)
 	}
 
-	if status.DailyApplicationLimit <= 0 ||
-		status.ApplicationsToday >= status.DailyApplicationLimit {
-		return false
-	}
-
-	if status.TrialActive {
+	if status.TrialActive || launchApplicationAllowed(status) {
 		return true
 	}
 
-	return status.FreeApplicationLimit > 0 &&
-		status.ApplicationCount < status.FreeApplicationLimit
+	return LifetimeAllowanceAvailable(
+		status.FreeApplicationsUsed,
+		status.FreeApplicationLimit,
+	)
 }

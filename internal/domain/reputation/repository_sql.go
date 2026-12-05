@@ -347,8 +347,35 @@ func (r *SQLRepository) ListLeaderboard(
 ) ([]LeaderboardEntry, error) {
 	query := `
 		SELECT
-			cr.cleaner_id,
-			u.full_name,
+        cr.cleaner_id,
+        (
+            COALESCE((
+                SELECT xb.total_xp
+                FROM xp_balances xb
+                WHERE xb.actor_type = 'cleaner'
+                  AND xb.actor_id = cr.cleaner_id
+            ), 0)
+            +
+            COALESCE((
+                SELECT SUM(q.points_awarded)
+                FROM commercial_referral_qualifications q
+                WHERE q.referrer_id = cr.cleaner_id
+                  AND q.revoked_at IS NULL
+            ), 0)
+            +
+            COALESCE((
+                SELECT hx.total_xp
+                FROM passport_historical_xp hx
+                WHERE hx.user_id = cr.cleaner_id
+            ), 0)
+        )::bigint,
+        COALESCE((
+                            SELECT SUM(q.points_awarded)
+                            FROM commercial_referral_qualifications q
+                            WHERE q.referrer_id = cr.cleaner_id
+                              AND q.revoked_at IS NULL
+                        ), 0)::bigint,
+                        u.full_name,
 
 			COALESCE(cp.location, ''),
 			COALESCE(cp.country, ''),
@@ -468,6 +495,8 @@ ORDER BY cr.cleaner_id ASC
 
 		if err := rows.Scan(
 			&entry.CleanerID,
+			&entry.LifetimeXP,
+			&entry.ReferralPoints,
 			&entry.FullName,
 
 			&entry.Location,

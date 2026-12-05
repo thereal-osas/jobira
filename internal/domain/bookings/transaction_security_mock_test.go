@@ -9,6 +9,7 @@ func expectOrdinaryBookingSecurity(
 	booking *Booking,
 ) {
 	mock.ExpectBegin()
+	expectDealFlowJobLock(mock, booking)
 	expectBookingSecurityLocks(mock, booking)
 }
 

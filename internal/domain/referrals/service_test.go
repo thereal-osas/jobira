@@ -158,16 +158,16 @@ func TestService_CreateCode_Success(t *testing.T) {
 				)
 			}
 
-			if code.RewardType != "free_month" {
+			if code.RewardType != "credit" {
 				t.Fatalf(
-					"expected free_month, got %q",
+					"expected credit, got %q",
 					code.RewardType,
 				)
 			}
 
-			if code.RewardValuePence != 2500 {
+			if code.RewardValuePence != 0 {
 				t.Fatalf(
-					"expected reward value 2500, got %d",
+					"expected reward value 0, got %d",
 					code.RewardValuePence,
 				)
 			}
@@ -200,8 +200,8 @@ func TestService_CreateCode_Success(t *testing.T) {
 		5,
 		CreateReferralCodeRequest{
 			Code:             "  SUMMER25  ",
-			RewardType:       "free_month",
-			RewardValuePence: 2500,
+			RewardType:       "credit",
+			RewardValuePence: 0,
 			MaxUses:          10,
 		},
 	)

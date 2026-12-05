@@ -179,9 +179,9 @@ func TestHandler_CreatePayment_Success(t *testing.T) {
 		t.Fatalf("expected user ID 7, got %d", payment.UserID)
 	}
 
-	if payment.AmountPence != 500 {
+	if payment.AmountPence != 299 {
 		t.Fatalf(
-			"expected amount 500, got %d",
+			"expected amount 299, got %d",
 			payment.AmountPence,
 		)
 	}
@@ -262,9 +262,9 @@ func TestHandler_GetPostingFee_Success(t *testing.T) {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 
-	if fee.AmountPence != 500 {
+	if fee.AmountPence != 299 {
 		t.Fatalf(
-			"expected 500 pence, got %d",
+			"expected 299 pence, got %d",
 			fee.AmountPence,
 		)
 	}

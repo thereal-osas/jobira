@@ -1,0 +1,272 @@
+package billing
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stripe/stripe-go/v86"
+	stripeinvoice "github.com/stripe/stripe-go/v86/invoice"
+)
+
+func TestCommercialRenewalPaymentAcceptance(t *testing.T) {
+	databaseURL := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+	invoiceID := os.Getenv("JOBIRA_RENEWAL_INVOICE_ID")
+	customerID := os.Getenv("JOBIRA_RENEWAL_CUSTOMER")
+	subscriptionID := os.Getenv("JOBIRA_RENEWAL_SUBSCRIPTION")
+
+	if !strings.Contains(databaseURL, "@localhost:5433/jobira_test?") ||
+		!strings.HasPrefix(key, "sk_test_") ||
+		!commercialReferralBillingReleased ||
+		invoiceID != "in_1UikKHPfTDy9rsFrNWfmwXlM" ||
+		customerID != "cus_VkEkO30Vt6jLFe" ||
+		subscriptionID != "sub_1UikGvPfTDy9rsFriE1K5pDR" {
+		t.Fatal("Unsafe renewal acceptance environment")
+	}
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		120*time.Second,
+	)
+	defer cancel()
+
+	stripe.Key = key
+
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	repository := &SQLRepository{db: db}
+
+	service := NewService(
+		repository,
+		StripeConfig{SecretKey: key},
+		nil,
+		nil,
+	)
+
+	params := &stripe.InvoiceParams{}
+	params.Context = ctx
+	params.AddExpand("discounts")
+
+	invoice, err := stripeinvoice.Get(invoiceID, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if invoice.Livemode ||
+		invoice.ID != invoiceID ||
+		invoice.Customer == nil ||
+		invoice.Customer.ID != customerID ||
+		invoice.Parent == nil ||
+		invoice.Parent.SubscriptionDetails == nil ||
+		invoice.Parent.SubscriptionDetails.Subscription == nil ||
+		invoice.Parent.SubscriptionDetails.Subscription.ID != subscriptionID ||
+		string(invoice.Status) != "paid" ||
+		string(invoice.BillingReason) != "subscription_cycle" ||
+		string(invoice.Currency) != "gbp" ||
+		invoice.Subtotal != 899 ||
+		invoice.Total != 719 ||
+		invoice.AmountPaid != 719 ||
+		invoice.AmountRemaining != 0 ||
+		len(invoice.TotalDiscountAmounts) != 1 ||
+		invoice.TotalDiscountAmounts[0].Amount != 180 ||
+		invoice.StatusTransitions == nil {
+		t.Fatal("Paid renewal invoice mismatch")
+	}
+
+	t.Log("GREEN: actual discounted renewal payment verified")
+
+	var authorizedAt, expiresAt time.Time
+	var authorizationStatus string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT authorized_at,
+               authorization_expires_at,
+               status
+        FROM commercial_referral_payment_authorizations
+        WHERE user_id = 2744
+          AND reward_id = 2
+          AND stripe_invoice_id = $1
+          AND authorization_kind = 'renewal'
+    `, invoiceID).Scan(
+		&authorizedAt,
+		&expiresAt,
+		&authorizationStatus,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if authorizationStatus != "submitted" &&
+		authorizationStatus != "paid" {
+		t.Fatal("Unexpected authorization status")
+	}
+
+	paidAt := time.Unix(
+		invoice.StatusTransitions.PaidAt, 0,
+	).UTC()
+
+	if paidAt.Before(authorizedAt.Truncate(time.Second)) ||
+		!paidAt.Before(expiresAt) {
+		t.Fatalf(
+			"Payment outside authorization window: authorized=%s paid=%s expires=%s",
+			authorizedAt, paidAt, expiresAt,
+		)
+	}
+
+	// Advance only the isolated Go acceptance clock to
+	// the verified payment time, preserving expiry checks.
+	if paidAt.After(commercialAcceptanceNow()) {
+		t.Setenv(
+			"JOBIRA_RENEWAL_SIMULATED_TIME",
+			os.Getenv("JOBIRA_RENEWAL_PAID_AT"),
+		)
+	}
+
+	if paidAt.After(commercialAcceptanceNow()) {
+		t.Fatal("Acceptance clock synchronization failed")
+	}
+
+	t.Log("GREEN: payment within authorized renewal window")
+
+	raw, err := json.Marshal(invoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	event := stripe.Event{
+		Type: "invoice.paid",
+		Data: &stripe.EventData{Raw: raw},
+	}
+
+	if err := service.handleVerifiedWebhookEvent(
+		ctx, event,
+	); err != nil {
+		t.Fatalf("Paid renewal handler: %v", err)
+	}
+
+	t.Log("GREEN: paid renewal webhook processed")
+
+	verify := func() {
+		t.Helper()
+
+		var authorizationStatus string
+		var rewardID int
+		var base, discount, payable int64
+
+		err := db.QueryRowContext(ctx, `
+            SELECT status,
+                   reward_id,
+                   base_amount_pence,
+                   discount_amount_pence,
+                   payable_amount_pence
+            FROM commercial_referral_payment_authorizations
+            WHERE user_id = 2744
+              AND stripe_invoice_id = $1
+              AND authorization_kind = 'renewal'
+        `, invoiceID).Scan(
+			&authorizationStatus,
+			&rewardID,
+			&base,
+			&discount,
+			&payable,
+		)
+
+		if err != nil ||
+			authorizationStatus != "paid" ||
+			rewardID != 2 ||
+			base != 899 ||
+			discount != 180 ||
+			payable != 719 {
+			t.Fatalf(
+				"Paid authorization mismatch: status=%s error=%v",
+				authorizationStatus, err,
+			)
+		}
+
+		var rewardStatus string
+		var consumedInvoice string
+
+		err = db.QueryRowContext(ctx, `
+            SELECT status,
+                   COALESCE(stripe_invoice_id, '')
+            FROM commercial_referral_discount_rewards
+            WHERE id = 2
+              AND beneficiary_user_id = 2744
+              AND reward_kind = 'earned'
+        `).Scan(&rewardStatus, &consumedInvoice)
+
+		if err != nil ||
+			rewardStatus != "consumed" ||
+			consumedInvoice != invoiceID {
+			t.Fatalf(
+				"Earned reward consumption mismatch: status=%s error=%v",
+				rewardStatus, err,
+			)
+		}
+
+		var paymentCount int
+
+		err = db.QueryRowContext(ctx, `
+            SELECT COUNT(*)
+            FROM commercial_subscription_payments
+            WHERE user_id = 2744
+              AND stripe_invoice_id = $1
+        `, invoiceID).Scan(&paymentCount)
+
+		if err != nil || paymentCount != 1 {
+			t.Fatalf(
+				"Renewal payment persistence mismatch: count=%d error=%v",
+				paymentCount, err,
+			)
+		}
+
+		var qualificationCount, points int
+
+		err = db.QueryRowContext(ctx, `
+            SELECT COUNT(*),
+                   COALESCE(SUM(points_awarded), 0)
+            FROM commercial_referral_qualifications
+            WHERE referrer_id = 2744
+              AND referred_user_id = 2745
+        `).Scan(&qualificationCount, &points)
+
+		if err != nil ||
+			qualificationCount != 1 ||
+			points != 2 {
+			t.Fatalf(
+				"Referral qualification changed: count=%d points=%d error=%v",
+				qualificationCount, points, err,
+			)
+		}
+	}
+
+	verify()
+
+	t.Log("GREEN: renewal authorization marked paid")
+	t.Log("GREEN: earned reward consumed against exact invoice")
+	t.Log("GREEN: single renewal payment persisted")
+	t.Log("GREEN: original referral qualification preserved")
+	t.Log("GREEN: original two leaderboard points preserved")
+
+	if err := service.handleVerifiedWebhookEvent(
+		ctx, event,
+	); err != nil {
+		t.Fatalf("Duplicate renewal payment replay: %v", err)
+	}
+
+	verify()
+
+	t.Log("GREEN: duplicate renewal payment safely replayed")
+	t.Log("GREEN: no duplicate payment or referral benefits")
+}

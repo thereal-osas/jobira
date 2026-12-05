@@ -35,11 +35,11 @@ func (r *SQLRepository) Create(
             bedrooms,
             bathrooms,
             access_instructions,
-            cleaning_instructions
+            cleaning_instructions, property_purpose
         )
         VALUES (
             $1, $2, $3, $4, $5, $6,
-            $7, $8, $9, $10, $11, $12
+            $7, $8, $9, $10, $11, $12, NULLIF($13, '')
         )
         RETURNING id, is_active, created_at, updated_at
     `
@@ -57,15 +57,38 @@ func (r *SQLRepository) Create(
 		property.Bathrooms,
 		property.AccessInstructions,
 		property.CleaningInstructions,
+		property.PropertyPurpose,
 	}
 
 	if property.CompanyID == nil {
-		return r.db.QueryRowContext(ctx, query, args...).Scan(
+		tx, err := r.db.BeginTx(ctx, &sql.TxOptions{
+			Isolation: sql.LevelReadCommitted,
+		})
+
+		if err != nil {
+			return err
+		}
+
+		defer tx.Rollback()
+
+		if err := enforceTransactionalPropertyCapacity(
+			ctx, tx, property,
+		); err != nil {
+			return err
+		}
+
+		if err := tx.QueryRowContext(
+			ctx, query, args...,
+		).Scan(
 			&property.ID,
 			&property.IsActive,
 			&property.CreatedAt,
 			&property.UpdatedAt,
-		)
+		); err != nil {
+			return err
+		}
+
+		return tx.Commit()
 	}
 
 	if *property.CompanyID == 0 {
@@ -108,7 +131,7 @@ func (r *SQLRepository) GetByID(
             owner_user_id,
             company_id,
             name,
-            property_type,
+            property_type, COALESCE(property_purpose, ''),
             address_line_1,
             address_line_2,
             city,
@@ -136,6 +159,7 @@ func (r *SQLRepository) GetByID(
 		&property.CompanyID,
 		&property.Name,
 		&property.PropertyType,
+		&property.PropertyPurpose,
 		&property.AddressLine1,
 		&property.AddressLine2,
 		&property.City,
@@ -165,7 +189,7 @@ func (r *SQLRepository) ListByOwner(
 ) ([]Property, error) {
 	return r.list(ctx, `
         SELECT
-            id, owner_user_id, company_id, name, property_type,
+            id, owner_user_id, company_id, name, property_type, COALESCE(property_purpose, ''),
             address_line_1, address_line_2, city, postcode,
             bedrooms, bathrooms, access_instructions,
             cleaning_instructions, is_active, created_at, updated_at
@@ -192,7 +216,7 @@ func (r *SQLRepository) ListAccessibleByCompany(
             p.owner_user_id,
             p.company_id,
             p.name,
-            p.property_type,
+            p.property_type, COALESCE(p.property_purpose, ''),
             p.address_line_1,
             p.address_line_2,
             p.city,
@@ -219,7 +243,7 @@ func (r *SQLRepository) ListByCompany(
 ) ([]Property, error) {
 	return r.list(ctx, `
         SELECT
-            id, owner_user_id, company_id, name, property_type,
+            id, owner_user_id, company_id, name, property_type, COALESCE(property_purpose, ''),
             address_line_1, address_line_2, city, postcode,
             bedrooms, bathrooms, access_instructions,
             cleaning_instructions, is_active, created_at, updated_at
@@ -252,6 +276,7 @@ func (r *SQLRepository) list(
 			&property.CompanyID,
 			&property.Name,
 			&property.PropertyType,
+			&property.PropertyPurpose,
 			&property.AddressLine1,
 			&property.AddressLine2,
 			&property.City,
@@ -335,6 +360,7 @@ func (r *SQLRepository) Update(
             bathrooms = $10,
             access_instructions = $11,
             cleaning_instructions = $12,
+            property_purpose = COALESCE(NULLIF($13, ''), property_purpose),
             updated_at = NOW()
         WHERE p.id = $1
           AND p.is_active = TRUE
@@ -360,6 +386,7 @@ func (r *SQLRepository) Update(
 		property.Bathrooms,
 		property.AccessInstructions,
 		property.CleaningInstructions,
+		property.PropertyPurpose,
 	)
 	if err != nil {
 		return err
@@ -499,7 +526,7 @@ func (r *SQLRepository) GetAccessibleByID(
             p.owner_user_id,
             p.company_id,
             p.name,
-            p.property_type,
+            p.property_type, COALESCE(p.property_purpose, ''),
             p.address_line_1,
             p.address_line_2,
             p.city,
@@ -531,6 +558,7 @@ func (r *SQLRepository) GetAccessibleByID(
 		&property.CompanyID,
 		&property.Name,
 		&property.PropertyType,
+		&property.PropertyPurpose,
 		&property.AddressLine1,
 		&property.AddressLine2,
 		&property.City,

@@ -32,7 +32,7 @@ func (r *SQLRepository) CreateIfNotExists(ctx context.Context, userID uint) erro
 			created_at,
 			updated_at 	
 		)
-			VALUES ($1, 0, 0, 5, 5, false, $2, $2, $2)
+			VALUES ($1, 0, 0, 5, 2, false, $2, $2, $2)
 			ON CONFLICT (user_id) DO NOTHING 
 	 `
 
@@ -55,6 +55,8 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserUsag
 			job_post_count,
 			free_application_limit,
 			free_job_post_limit,
+free_applications_used,
+free_job_posts_used,
 			monetisation_enabled, 
 			trial_started_at, 
 			trial_ends_at, 
@@ -75,6 +77,8 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserUsag
 		&usage.JobPostCount,
 		&usage.FreeApplicationLimit,
 		&usage.FreeJobPostLimit,
+		&usage.FreeApplicationsUsed,
+		&usage.FreeJobPostsUsed,
 		&usage.MonetisationEnabled,
 		&usage.TrialStartedAt,
 		&trialEndsAt,
@@ -174,7 +178,7 @@ func (r *SQLRepository) GetUserSubscriptionAccess(ctx context.Context, userID ui
             OR (sp.role_type = 'recruiter'
                 AND sp.plan_type = 'recruiter')
             OR (sp.role_type = 'client'
-                AND sp.plan_type = 'household')
+                AND sp.plan_type IN ('household', 'business_client'))
         ), false
     ) THEN 'ineligible'
     WHEN us.cancel_at IS NOT NULL
@@ -187,8 +191,13 @@ func (r *SQLRepository) GetUserSubscriptionAccess(ctx context.Context, userID ui
         ) THEN 'expired'
     WHEN us.status = 'trial'
         AND (
-            us.trial_ends_at IS NULL
-            OR us.trial_ends_at <= (NOW() AT TIME ZONE 'UTC')
+            us.trial_started_at IS NULL
+    OR us.trial_started_at > (NOW() AT TIME ZONE 'UTC')
+    OR us.trial_ends_at IS NULL
+    OR us.trial_ends_at <= us.trial_started_at
+    OR us.trial_ends_at <= (NOW() AT TIME ZONE 'UTC')
+    OR us.trial_started_at + INTERVAL '10 days'
+        <= (NOW() AT TIME ZONE 'UTC')
         ) THEN 'expired'
     ELSE us.status
 END,

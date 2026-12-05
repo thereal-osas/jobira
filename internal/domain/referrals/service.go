@@ -21,17 +21,17 @@ func (s *Service) CreateCode(ctx context.Context, userID uint, req CreateReferra
 		return nil, ErrInvalidInput
 	}
 
-	if req.RewardType == "" {
-		req.RewardType = "credit"
+	rewardType, rewardValue, err := resolveCommercialReferralReward(
+		req.RewardType,
+		req.RewardValuePence,
+		req.MaxUses,
+	)
+	if err != nil {
+		return nil, err
 	}
 
-	if !isAllowedRewardType(req.RewardType) {
-		return nil, ErrInvalidRewardType
-	}
-
-	if req.RewardValuePence < 0 || req.MaxUses < 0 {
-		return nil, ErrInvalidInput
-	}
+	req.RewardType = rewardType
+	req.RewardValuePence = rewardValue
 
 	code := &ReferralCode{
 		UserID:           userID,
@@ -64,40 +64,14 @@ func (s *Service) Redeem(ctx context.Context, userID uint, req RedeemReferralCod
 		return nil, ErrInvalidInput
 	}
 
-	code, err := s.repo.GetCodeByCode(ctx, req.Code)
-	if err != nil {
-		return nil, err
+	repository, ok := s.repo.(atomicReferralRedeemer)
+	if !ok {
+		return nil, ErrInvalidInput
 	}
 
-	if !code.IsActive {
-		return nil, ErrReferralInactive
-	}
-
-	if code.UserID == userID {
-		return nil, ErrCannotReferSelf
-	}
-
-	if code.MaxUses > 0 && code.TimesUsed >= code.MaxUses {
-		return nil, ErrReferralLimitReached
-	}
-
-	redemption := &ReferralRedemption{
-		ReferralCodeID: code.ID,
-		ReferrerID:     code.UserID,
-		ReferredUserID: userID,
-		Status:         "pending",
-		RewardApplied:  false,
-	}
-
-	if err := s.repo.CreateRedemption(ctx, redemption); err != nil {
-		return nil, err
-	}
-
-	if err := s.repo.IncrementCodeUse(ctx, code.ID); err != nil {
-		return nil, err
-	}
-
-	return redemption, nil
+	return repository.RedeemReferralAtomically(
+		ctx, userID, req.Code,
+	)
 }
 
 func (s *Service) ListMyRedemption(ctx context.Context, userID uint) ([]ReferralRedemption, error) {

@@ -1,6 +1,8 @@
 package jobs
 
 type CreateJobRequest struct {
+	VacancyCount      int     `json:"vacancy_count,omitempty"`
+	JobPurpose        string  `json:"job_purpose,omitempty"`
 	CompanyID         *uint   `json:"company_id"`
 	PropertyID        *uint   `json:"property_id,omitempty"`
 	Title             string  `json:"title"`
@@ -14,6 +16,7 @@ type CreateJobRequest struct {
 }
 
 type UpdateJobRequest struct {
+	JobPurpose  *string            `json:"job_purpose,omitempty"`
 	PropertyID  OptionalPropertyID `json:"property_id"`
 	Title       string             `json:"title"`
 	Description string             `json:"description"`

@@ -483,6 +483,10 @@ func (r *SQLRepository) Review(ctx context.Context, requestID uint, status strin
 		return err
 	}
 
+	if err := awardLifetimeCredentialTx(ctx, tx, requestID); err != nil {
+		return err
+	}
+
 	return tx.Commit()
 }
 
@@ -592,6 +596,10 @@ func (r *SQLRepository) ReviewWithEvidence(ctx context.Context, requestID uint, 
 		},
 	})
 	if err != nil {
+		return err
+	}
+
+	if err := awardLifetimeCredentialTx(ctx, tx, requestID); err != nil {
 		return err
 	}
 

@@ -25,10 +25,10 @@ func expectAtomicFailureJob(
 func expectAtomicFailureUsage(
 	mock sqlmock.Sqlmock,
 ) {
-	mock.ExpectQuery(`SELECT id FROM users WHERE id = \$1 FOR KEY SHARE`).
+	mock.ExpectQuery(`SELECT role, COALESCE\(account_family, ''\), account_status FROM users WHERE id = \$1 FOR SHARE`).
 		WithArgs(20).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"id"}).AddRow(20),
+			sqlmock.NewRows([]string{"role", "account_family", "account_status"}).AddRow("cleaner", "solo", "active"),
 		)
 
 	mock.ExpectExec(`INSERT INTO user_usage`).
@@ -226,6 +226,7 @@ func TestAtomicFailureSecurity_InsertRejection(t *testing.T) {
 			expectAtomicFailureJob(mock)
 			expectAtomicFailureUsage(mock)
 
+			expectAtomicLifetimeAllowance(mock)
 			expectAtomicFailureInsert(mock).
 				WillReturnError(tc.insertErr)
 
@@ -268,6 +269,7 @@ func TestAtomicFailureSecurity_CounterRejection(t *testing.T) {
 			expectAtomicFailureJob(mock)
 			expectAtomicFailureUsage(mock)
 
+			expectAtomicLifetimeAllowance(mock)
 			expectAtomicFailureInsert(mock).
 				WillReturnRows(
 					sqlmock.NewRows([]string{"id"}).
@@ -275,7 +277,7 @@ func TestAtomicFailureSecurity_CounterRejection(t *testing.T) {
 				)
 
 			lifetime := mock.ExpectExec(`UPDATE user_usage`).
-				WithArgs(20, sqlmock.AnyArg())
+				WithArgs(20, sqlmock.AnyArg(), 1)
 
 			failure := lifetime
 

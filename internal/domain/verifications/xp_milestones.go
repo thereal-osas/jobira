@@ -93,3 +93,79 @@ func (s *Service) awardVerificationMilestone(
 		)
 	}
 }
+
+const lifetimeCredentialRewardsReleased = false
+
+func (s *Service) awardLifetimeCredential(
+	ctx context.Context,
+	request *VerificationRequest,
+) {
+	if !lifetimeCredentialRewardsReleased ||
+		request == nil ||
+		!request.IsCurrentlyApproved(time.Now()) {
+		return
+	}
+
+	awarder, ok := s.xpMilestoneAwarder.(interface {
+		AwardVerifiedCredential(
+			context.Context,
+			reputationdomain.XPActorType,
+			uint,
+			string,
+		) (bool, error)
+	})
+
+	if !ok {
+		return
+	}
+
+	var credential string
+
+	switch request.VerificationType {
+	case VerificationTypeID:
+		credential = "id"
+	case VerificationTypeRightToWork:
+		credential = "right_to_work"
+	case VerificationTypeDBS:
+		credential = "dbs"
+	case VerificationTypeUTR:
+		credential = "utr"
+	case VerificationTypeInsurance:
+		credential = "public_liability_insurance"
+	default:
+		return
+	}
+
+	actorType := reputationdomain.XPActorCleaner
+	actorID := request.UserID
+
+	if request.CompanyID != nil {
+		if request.VerificationType != VerificationTypeInsurance {
+			return
+		}
+
+		actorType = reputationdomain.XPActorCompany
+		actorID = *request.CompanyID
+	} else {
+		if s.xpUserLookup == nil || actorID == 0 {
+			return
+		}
+
+		user, err := s.xpUserLookup.GetByID(ctx, actorID)
+
+		if err != nil || user == nil ||
+			strings.ToLower(strings.TrimSpace(user.Role)) != "cleaner" {
+			return
+		}
+	}
+
+	if actorID == 0 {
+		return
+	}
+
+	if _, err := awarder.AwardVerifiedCredential(
+		ctx, actorType, actorID, credential,
+	); err != nil {
+		log.Printf("Lifetime credential reward failed: %v", err)
+	}
+}

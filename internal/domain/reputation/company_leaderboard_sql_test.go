@@ -34,6 +34,8 @@ func TestSQLCompanyLeaderboardRepository_FiltersCompanyAccounts(t *testing.T) {
 		WillReturnRows(
 			sqlmock.NewRows([]string{
 				"id",
+				"lifetime_xp",
+				"referral_points",
 				"name",
 				"completed_jobs",
 				"cleaner_cancellations",
@@ -43,6 +45,7 @@ func TestSQLCompanyLeaderboardRepository_FiltersCompanyAccounts(t *testing.T) {
 				"recommendation_percentage",
 			}).AddRow(
 				2,
+				104, 4,
 				"Jobira Elite Cleaning",
 				15,
 				1,
@@ -62,6 +65,14 @@ func TestSQLCompanyLeaderboardRepository_FiltersCompanyAccounts(t *testing.T) {
 
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 company, got %d", len(entries))
+	}
+
+	if entries[0].LifetimeXP != 104 {
+		t.Fatal("Incorrect lifetime XP")
+	}
+
+	if entries[0].ReferralPoints != 4 {
+		t.Fatal("Incorrect referral points")
 	}
 
 	if entries[0].CompanyID != 2 {
@@ -125,6 +136,8 @@ func TestSQLCompanyLeaderboardRepository_FiltersDuoAccounts(t *testing.T) {
 		WillReturnRows(
 			sqlmock.NewRows([]string{
 				"id",
+				"lifetime_xp",
+				"referral_points",
 				"name",
 				"completed_jobs",
 				"cleaner_cancellations",
@@ -134,6 +147,7 @@ func TestSQLCompanyLeaderboardRepository_FiltersDuoAccounts(t *testing.T) {
 				"recommendation_percentage",
 			}).AddRow(
 				3,
+				104, 4,
 				"Jobira Duo",
 				12,
 				1,
@@ -154,6 +168,14 @@ func TestSQLCompanyLeaderboardRepository_FiltersDuoAccounts(t *testing.T) {
 
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 Duo account, got %d", len(entries))
+	}
+
+	if entries[0].LifetimeXP != 104 {
+		t.Fatal("Incorrect lifetime XP")
+	}
+
+	if entries[0].ReferralPoints != 4 {
+		t.Fatal("Incorrect referral points")
 	}
 
 	if entries[0].CompanyID != 3 {

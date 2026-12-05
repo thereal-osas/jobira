@@ -38,7 +38,12 @@ func (r *SQLRepository) GetByIDWithModeration(
 		`
 		SELECT `+mediaSelectColumns+`
 		FROM profile_media
-		WHERE id = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND id = $1
 		`,
 		id,
 	)
@@ -72,7 +77,12 @@ func (r *SQLRepository) ListApprovedByUserID(ctx context.Context, userID uint,
 		`
 		SELECT `+mediaSelectColumns+`
 		FROM profile_media
-		WHERE owner_user_id = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND owner_user_id = $1
 			AND moderation_status = 'approved'
 		ORDER BY media_type, sort_order, created_at
 		`,
@@ -98,7 +108,12 @@ func (r *SQLRepository) ListApprovedByCompanyID(ctx context.Context, companyID u
 		`
 		SELECT `+mediaSelectColumns+`
 		FROM profile_media
-		WHERE company_id = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND company_id = $1
 			AND moderation_status = 'approved'
 		ORDER BY media_type, sort_order, created_at
 		`,
@@ -126,7 +141,12 @@ func (r *SQLRepository) ListAllByUserID(
 		`
 		SELECT `+mediaSelectColumns+`
 		FROM profile_media
-		WHERE owner_user_id = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND owner_user_id = $1
 		ORDER BY media_type, sort_order, created_at
 		`,
 		userID,

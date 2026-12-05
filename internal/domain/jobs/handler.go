@@ -64,6 +64,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if errors.Is(err, ErrForbidden) {
+		response.Error(w, http.StatusForbidden, "forbidden")
+		return
+	}
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, err.Error())
 		return

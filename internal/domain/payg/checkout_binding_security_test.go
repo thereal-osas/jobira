@@ -44,6 +44,7 @@ func TestCheckoutBindingStableIdempotency(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.expected, func(t *testing.T) {
 			payment, _ := paymentEvidenceFixture()
+			applyCurrentCheckoutFixturePrice(payment)
 			payment.ID = tc.id
 			payment.StripeCheckoutSessionID = ""
 
@@ -93,6 +94,7 @@ func TestCheckoutBindingRejectExisting(t *testing.T) {
 	} {
 		t.Run(sessionID, func(t *testing.T) {
 			payment, _ := paymentEvidenceFixture()
+			applyCurrentCheckoutFixturePrice(payment)
 			payment.StripeCheckoutSessionID = sessionID
 
 			service := newCheckoutBindingService(
@@ -143,6 +145,7 @@ func TestCheckoutBindingInvalidStripeResponse(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			payment, _ := paymentEvidenceFixture()
+			applyCurrentCheckoutFixturePrice(payment)
 			payment.StripeCheckoutSessionID = ""
 
 			service := newCheckoutBindingService(
@@ -216,6 +219,7 @@ func TestCheckoutBindingRepositoryProtection(t *testing.T) {
 
 			if tc.rows == 0 {
 				payment, _ := paymentEvidenceFixture()
+				applyCurrentCheckoutFixturePrice(payment)
 
 				mock.ExpectQuery(
 					`SELECT .* FROM job_posting_payments WHERE id = \$1`,

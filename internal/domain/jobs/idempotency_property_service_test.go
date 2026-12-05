@@ -33,14 +33,19 @@ func TestServiceCreatePropertyIdempotencyRetry(t *testing.T) {
 
 			authorizer := &retryPropertyAuthorizer{
 				property: &propertyprofiles.Property{
-					ID:       propertyID,
-					IsActive: true,
+					ID:              propertyID,
+					IsActive:        true,
+					PropertyPurpose: "personal_cleaning",
+					PropertyType:    "house",
 				},
 			}
 
 			service.SetPropertyAuthorizer(authorizer)
 
 			req := testIdempotencyRequest("property-retry")
+			req.JobPurpose = "personal_cleaning"
+			req.JobType = "domestic"
+			req.ListingType = "shift"
 			req.PropertyID = &propertyID
 
 			first, err := service.Create(
@@ -79,7 +84,11 @@ func TestServiceCreatePropertyIdempotencyRetry(t *testing.T) {
 				}
 			}
 
-			if authorizer.calls != callsBeforeRetry+1 {
+			wantRetryCalls := 2
+			if tt.wantError != nil {
+				wantRetryCalls = 1
+			}
+			if authorizer.calls != callsBeforeRetry+wantRetryCalls {
 				t.Fatal("retry must recheck property access")
 			}
 
@@ -95,6 +104,9 @@ func TestServiceCreateTransactionalPropertyIdempotencyRetry(t *testing.T) {
 	key := "transaction-property-retry"
 
 	req := testIdempotencyRequest(key)
+	req.JobPurpose = "personal_cleaning"
+	req.JobType = "domestic"
+	req.ListingType = "shift"
 	req.PropertyID = &propertyID
 
 	requestHash, err := hashJobRequest(req)
@@ -134,8 +146,10 @@ func TestServiceCreateTransactionalPropertyIdempotencyRetry(t *testing.T) {
 
 			authorizer := &retryPropertyAuthorizer{
 				property: &propertyprofiles.Property{
-					ID:       propertyID,
-					IsActive: true,
+					ID:              propertyID,
+					IsActive:        true,
+					PropertyPurpose: "personal_cleaning",
+					PropertyType:    "house",
 				},
 				err: tt.propertyErr,
 			}
@@ -182,12 +196,17 @@ func TestServiceCreateSameKeyDifferentProperty(t *testing.T) {
 
 	service.SetPropertyAuthorizer(&retryPropertyAuthorizer{
 		property: &propertyprofiles.Property{
-			ID:       firstPropertyID,
-			IsActive: true,
+			ID:              firstPropertyID,
+			IsActive:        true,
+			PropertyPurpose: "personal_cleaning",
+			PropertyType:    "house",
 		},
 	})
 
 	req := testIdempotencyRequest("property-conflict")
+	req.JobPurpose = "personal_cleaning"
+	req.JobType = "domestic"
+	req.ListingType = "shift"
 	req.PropertyID = &firstPropertyID
 
 	_, err := service.Create(context.Background(), 5, req)

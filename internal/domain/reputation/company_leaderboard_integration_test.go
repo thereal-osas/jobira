@@ -78,7 +78,80 @@ func TestIntegration_CompanyLeaderboard(t *testing.T) {
 			account_type VARCHAR(30)
 		);
 
-		CREATE TABLE subscription_plans (
+
+-- Batch 19D: Persistent XP Ledger
+
+CREATE TABLE xp_ledger (
+    id BIGSERIAL PRIMARY KEY,
+
+    actor_type VARCHAR(20) NOT NULL
+        CHECK (actor_type IN ('cleaner', 'company')),
+
+    actor_id BIGINT NOT NULL
+        CHECK (actor_id > 0),
+
+    event_code VARCHAR(100) NOT NULL,
+
+    source_key VARCHAR(200) NOT NULL,
+
+    points INTEGER NOT NULL
+        CHECK (points > 0),
+
+    awarded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT xp_ledger_unique_reward
+        UNIQUE (
+            actor_type,
+            actor_id,
+            event_code,
+            source_key
+        )
+);
+
+CREATE TABLE xp_balances (
+    actor_type VARCHAR(20) NOT NULL
+        CHECK (actor_type IN ('cleaner', 'company')),
+
+    actor_id BIGINT NOT NULL
+        CHECK (actor_id > 0),
+
+    total_xp BIGINT NOT NULL DEFAULT 0
+        CHECK (total_xp >= 0),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    PRIMARY KEY (actor_type, actor_id)
+);
+
+CREATE INDEX idx_xp_ledger_actor
+    ON xp_ledger (
+        actor_type,
+        actor_id,
+        awarded_at DESC
+    );
+
+CREATE TABLE passport_historical_xp (
+    user_id BIGINT PRIMARY KEY,
+    experience_xp INTEGER NOT NULL DEFAULT 0
+        CHECK (experience_xp BETWEEN 0 AND 5),
+    references_xp INTEGER NOT NULL DEFAULT 0
+        CHECK (references_xp BETWEEN 0 AND 5),
+    portfolio_xp INTEGER NOT NULL DEFAULT 0
+        CHECK (portfolio_xp BETWEEN 0 AND 5),
+    total_xp INTEGER GENERATED ALWAYS AS (
+        experience_xp + references_xp + portfolio_xp
+    ) STORED CHECK (total_xp BETWEEN 0 AND 15),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE commercial_referral_qualifications (
+            redemption_id BIGINT PRIMARY KEY,
+            referrer_id BIGINT NOT NULL,
+            points_awarded INTEGER NOT NULL CHECK (points_awarded = 2),
+            revoked_at TIMESTAMPTZ
+        );
+
+        CREATE TABLE subscription_plans (
 			id BIGINT PRIMARY KEY,
 			is_active BOOLEAN NOT NULL,
 			plan_type VARCHAR(30) NOT NULL
@@ -117,7 +190,15 @@ func TestIntegration_CompanyLeaderboard(t *testing.T) {
 			(3, 103, 'Duo Account', 'duo'),
 			(4, 104, 'Small Team Account', 'small_team');
 
-		INSERT INTO subscription_plans (id, is_active, plan_type)
+        INSERT INTO commercial_referral_qualifications
+            (redemption_id, referrer_id, points_awarded, revoked_at)
+        VALUES
+            (1, 101, 2, NULL),
+            (2, 101, 2, NULL),
+            (3, 101, 2, NOW()),
+            (4, 102, 2, NULL);
+
+        INSERT INTO subscription_plans (id, is_active, plan_type)
 		VALUES
 			(1, TRUE, 'company'),
 			(2, TRUE, 'duo'),
@@ -163,7 +244,63 @@ func TestIntegration_CompanyLeaderboard(t *testing.T) {
 		)
 	}
 
+	xpRepo := NewSQLRepository(db)
+
+	for i := 0; i < 2; i++ {
+		awarded, err := xpRepo.AwardXP(
+			ctx, XPActorCompany, 1,
+			XPCompletedBooking, "lifetime:completed_booking:1",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if awarded != (i == 0) {
+			t.Fatal("incorrect duplicate reward handling")
+		}
+	}
+
+	balance, err := xpRepo.GetXPBalance(ctx, XPActorCompany, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balance.TotalXP != 5 {
+		t.Fatalf("expected 5 persisted XP, got %d", balance.TotalXP)
+	}
+
+	entries, err = repo.ListCompanyLeaderboard(ctx)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("company XP query failed: %v", err)
+	}
+	if entries[0].LifetimeXP != 9 {
+		t.Fatalf("expected 9 lifetime XP, got %d", entries[0].LifetimeXP)
+	}
+
+	_, err = db.ExecContext(ctx,
+		"UPDATE commercial_referral_qualifications SET revoked_at=NOW() WHERE redemption_id=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reversed, err := repo.ListCompanyLeaderboard(ctx)
+	if err != nil || len(reversed) != 1 {
+		t.Fatalf("referral reversal query failed: %v", err)
+	}
+	if reversed[0].LifetimeXP != 7 || reversed[0].ReferralPoints != 2 {
+		t.Fatal("incorrect company referral reversal")
+	}
+
+	_, err = db.ExecContext(ctx,
+		"UPDATE commercial_referral_qualifications SET revoked_at=NULL WHERE redemption_id=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	entry := entries[0]
+
+	if entry.ReferralPoints != 4 {
+		t.Fatalf("expected 4 active referral points, got %d",
+			entry.ReferralPoints)
+	}
 
 	if entry.CompanyID != 1 {
 		t.Fatalf(
@@ -228,6 +365,10 @@ func TestIntegration_CompanyLeaderboard(t *testing.T) {
 		)
 	}
 
+	if duoEntries[0].LifetimeXP != 0 || duoEntries[0].ReferralPoints != 0 {
+		t.Fatal("Duo inherited another account's referral points")
+	}
+
 	if duoEntries[0].CompanyID != 3 {
 		t.Fatalf(
 			"expected Duo account ID 3, got %d",
@@ -249,6 +390,9 @@ func TestIntegration_CompanyLeaderboard(t *testing.T) {
 		)
 	}
 
+	if smallTeamEntries[0].LifetimeXP != 0 {
+		t.Fatal("Small Team inherited another account XP")
+	}
 	if smallTeamEntries[0].CompanyID != 4 {
 		t.Fatalf(
 			"expected Small Team account ID 4, got %d",

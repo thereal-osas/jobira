@@ -109,9 +109,42 @@ repeat_clients AS (
 )
 
 SELECT
-	c.id,
-	c.name,
-	bs.completed_jobs,
+        c.id,
+        (
+            COALESCE((
+                SELECT xb.total_xp
+                FROM xp_balances xb
+                WHERE xb.actor_type = 'company'
+                  AND xb.actor_id = c.id
+            ), 0)
+            +
+            COALESCE((
+                SELECT SUM(q.points_awarded)
+                FROM commercial_referral_qualifications q
+                WHERE q.referrer_id = c.owner_id
+                  AND q.revoked_at IS NULL
+            ), 0)
+            +
+            COALESCE((
+                SELECT hx.total_xp
+                FROM passport_historical_xp hx
+                WHERE hx.user_id = c.owner_id
+                AND c.id = (
+                    SELECT MIN(pc.id)
+                    FROM companies pc
+                    WHERE pc.owner_id = c.owner_id
+                      AND pc.account_type = 'company'
+                )
+            ), 0)
+        )::bigint,
+        COALESCE((
+            SELECT SUM(q.points_awarded)
+            FROM commercial_referral_qualifications q
+            WHERE q.referrer_id = c.owner_id
+              AND q.revoked_at IS NULL
+        ), 0)::bigint,
+        c.name,
+        bs.completed_jobs,
 	bs.cleaner_cancellations,
 	bs.total_reviews,
 	bs.average_rating,
@@ -155,6 +188,8 @@ ORDER BY c.id ASC
 
 		err := rows.Scan(
 			&entry.CompanyID,
+			&entry.LifetimeXP,
+			&entry.ReferralPoints,
 			&entry.CompanyName,
 			&entry.CompletedJobs,
 			&entry.CleanerCancellations,

@@ -92,6 +92,7 @@ func TestSQLRepository_BookingPropertyInsert(t *testing.T) {
 
 						mock.ExpectBegin()
 
+						expectDealFlowJobLock(mock, booking)
 						mock.ExpectExec(
 							regexp.QuoteMeta(
 								"SELECT pg_advisory_xact_lock($1, $2)",
@@ -142,6 +143,8 @@ func TestSQLRepository_BookingPropertyInsert(t *testing.T) {
 								},
 							).AddRow(100, now, now),
 						)
+
+					expectNoDealFlowAgreement(mock, booking)
 
 					var err error
 

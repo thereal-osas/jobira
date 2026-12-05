@@ -1,0 +1,1 @@
+DROP TABLE commercial_payment_reversals;

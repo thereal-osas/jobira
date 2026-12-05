@@ -58,7 +58,7 @@ func TestIntegration_UsageCancellationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != 43 || dirty {
+	if version != 57 || dirty {
 		t.Fatalf("unexpected migration state: %d/%v", version, dirty)
 	}
 

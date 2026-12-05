@@ -17,6 +17,30 @@ func (r *SQLRepository) RenewUserSubscriptionWithPlan(
 	planID uint,
 	stripePriceID string,
 ) error {
+	return r.renewUserSubscriptionWithSeatEvidence(
+		ctx,
+		stripeCustomerID,
+		stripeSubscriptionID,
+		periodStart,
+		periodEnd,
+		planID,
+		stripePriceID,
+		nil,
+		nil,
+	)
+}
+
+func (r *SQLRepository) renewUserSubscriptionWithSeatEvidence(
+	ctx context.Context,
+	stripeCustomerID string,
+	stripeSubscriptionID string,
+	periodStart time.Time,
+	periodEnd time.Time,
+	planID uint,
+	stripePriceID string,
+	evidence *companySeatPaymentEvidence,
+	items *resolvedCompanySeatItems,
+) error {
 
 	if strings.TrimSpace(stripeCustomerID) == "" ||
 		strings.TrimSpace(stripeSubscriptionID) == "" ||
@@ -69,6 +93,95 @@ func (r *SQLRepository) RenewUserSubscriptionWithPlan(
 
 	if err != nil {
 		return err
+	}
+
+	var verifiedSeats *verifiedCompanySeatPayment
+
+	if evidence != nil || items != nil {
+		if evidence == nil ||
+			items == nil ||
+			items.BasePriceID != stripePriceID {
+			return ErrInvalidCompanySeatPayment
+		}
+
+		expected := companySeatPaymentExpectation{
+			UserID:         userID,
+			PlanID:         planID,
+			CustomerID:     stripeCustomerID,
+			SubscriptionID: stripeSubscriptionID,
+			PeriodStart:    periodStart,
+			PeriodEnd:      periodEnd,
+			Items:          *items,
+		}
+
+		if companySeatInvoiceHasProration(*evidence) {
+			var alreadyApplied bool
+
+			err = tx.QueryRowContext(ctx, `
+        SELECT EXISTS (
+            SELECT 1
+            FROM company_paid_seat_entitlements
+            WHERE user_id = $1
+              AND plan_id = $2
+              AND stripe_subscription_id = $3
+              AND stripe_subscription_item_id = $4
+              AND stripe_price_id = $5
+              AND stripe_invoice_id = $6
+              AND billing_interval = $7
+              AND quantity = $8
+              AND paid_period_end = $9
+        )
+    `,
+				userID,
+				planID,
+				stripeSubscriptionID,
+				items.SeatItemID,
+				items.SeatPriceID,
+				evidence.InvoiceID,
+				items.Interval,
+				items.Quantity,
+				periodEnd,
+			).Scan(&alreadyApplied)
+
+			if err != nil {
+				return err
+			}
+
+			if alreadyApplied {
+				return nil
+			}
+
+			previousQuantity, lookupErr :=
+				previousPaidCompanySeatQuantity(
+					ctx, tx, expected,
+				)
+
+			if lookupErr != nil {
+				return lookupErr
+			}
+
+			if err := markBoundCompanySeatPurchasePaid(
+				ctx, tx, *evidence, expected, previousQuantity,
+			); err != nil {
+				return err
+			}
+			verifiedSeats, err = verifyCompanySeatProration(
+				*evidence,
+				expected,
+				previousQuantity,
+				time.Now().UTC(),
+			)
+		} else {
+			verifiedSeats, err = verifyCompanySeatPayment(
+				*evidence,
+				expected,
+				time.Now().UTC(),
+			)
+		}
+
+		if err != nil {
+			return err
+		}
 	}
 
 	var validPriceMapping bool
@@ -215,6 +328,17 @@ func (r *SQLRepository) RenewUserSubscriptionWithPlan(
 		}
 
 		return ErrSubscriptionNotFound
+	}
+
+	if verifiedSeats != nil {
+		if err := persistVerifiedCompanySeats(
+			ctx,
+			tx,
+			verifiedSeats,
+			stripePriceID,
+		); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()

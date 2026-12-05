@@ -274,6 +274,11 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 		localScheduledAt := scheduledAt.In(location)
 		localScheduledEndAt := scheduledEndAt.In(location)
 
+		if localScheduledAt.Format("2006-01-02") !=
+			localScheduledEndAt.Format("2006-01-02") {
+			return nil, ErrCleanerUnavailable
+		}
+
 		notificationScheduledAt = localScheduledAt
 
 		requestedDate :=
@@ -344,9 +349,9 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 				notificationsdomain.CreateNotificationsRequest{
 					UserID: originalBooking.CleanerID,
 
-					Title: "New repeat booking",
+					Title: "New repeat booking request",
 
-					Message: "A previous client has booked you again for " +
+					Message: "A previous client has requested another booking for " +
 						notificationScheduledAt.Format(
 							"2 January 2006 at 15:04",
 						),

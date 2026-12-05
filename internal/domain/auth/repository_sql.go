@@ -18,8 +18,8 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 
 func (r *SQLRepository) CreateUser(ctx context.Context, user *User) error {
 	query := `
-		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at, account_family)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''))
 		RETURNING id
 		`
 
@@ -36,6 +36,7 @@ func (r *SQLRepository) CreateUser(ctx context.Context, user *User) error {
 		user.Role,
 		user.CreatedAt,
 		user.UpdatedAt,
+		user.AccountFamily,
 	).Scan(&user.ID)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "duplicate key") {
@@ -56,6 +57,7 @@ func (r *SQLRepository) GetUserByEmail(ctx context.Context, email string) (*User
 			password_hash,
 			role,
 			account_status,
+COALESCE(account_family, '') AS account_family,
 			created_at,
 			updated_at
 		FROM users
@@ -76,6 +78,7 @@ func (r *SQLRepository) GetUserByEmail(ctx context.Context, email string) (*User
 		&user.PasswordHash,
 		&user.Role,
 		&user.AccountStatus,
+		&user.AccountFamily,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)

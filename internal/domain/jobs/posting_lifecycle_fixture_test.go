@@ -21,7 +21,7 @@ func newPostingLifecycleRepository(
 		t.Skip("live publication tests not enabled")
 	}
 
-	dsn := os.Getenv("JOBIRA_TEST_DATABASE_URL")
+	dsn := os.Getenv("JOBIRA_IDENTITY_TEST_DATABASE_URL")
 	uri, err := url.Parse(dsn)
 
 	if err != nil {
@@ -31,7 +31,7 @@ func newPostingLifecycleRepository(
 	if (uri.Hostname() != "localhost" &&
 		uri.Hostname() != "127.0.0.1") ||
 		uri.Port() != "5433" ||
-		uri.Path != "/jobira_test" {
+		uri.Path != "/jobira_identity_test" {
 		t.Fatal("tests require local Jobira database")
 	}
 
@@ -61,7 +61,7 @@ func newPostingLifecycleRepository(
         FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || version < 40 || dirty {
+	if err != nil || version != 54 || dirty {
 		t.Fatalf(
 			"migration version=%d dirty=%v error=%v",
 			version, dirty, err,

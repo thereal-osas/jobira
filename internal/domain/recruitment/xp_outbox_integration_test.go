@@ -66,7 +66,7 @@ func newRecruitmentFixture(t *testing.T, db *sql.DB) *recruitmentFixture {
 	t.Helper()
 	f := &recruitmentFixture{db: db}
 
-	insertUser := func(label string) int64 {
+	insertUser := func(label, role, family string) int64 {
 		t.Helper()
 		var id int64
 		email := fmt.Sprintf(
@@ -74,22 +74,22 @@ func newRecruitmentFixture(t *testing.T, db *sql.DB) *recruitmentFixture {
 			label, time.Now().UnixNano(),
 		)
 		err := db.QueryRow(`
-			INSERT INTO users (full_name, email, password_hash)
-			VALUES ($1, $2, 'integration-test')
+			INSERT INTO users (full_name, email, password_hash, role, account_family, account_status)
+			VALUES ($1, $2, 'integration-test', $3, $4, 'active')
 			RETURNING id
-		`, label, email).Scan(&id)
+		`, label, email, role, family).Scan(&id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return id
 	}
 
-	f.ownerID = insertUser("owner")
-	f.candidateID = insertUser("candidate")
+	f.ownerID = insertUser("owner", "company", "company")
+	f.candidateID = insertUser("candidate", "cleaner", "solo")
 
 	err := db.QueryRow(`
-		INSERT INTO companies (owner_id, name)
-		VALUES ($1, 'Recruitment Integration Test')
+		INSERT INTO companies (owner_id, name, account_type)
+		VALUES ($1, 'Recruitment Integration Test', 'company')
 		RETURNING id
 	`, f.ownerID).Scan(&f.companyID)
 	if err != nil {
@@ -151,11 +151,11 @@ func (f *recruitmentFixture) addEvent(t *testing.T) int64 {
 	err := f.db.QueryRow(`
 		INSERT INTO jobs (
 			client_id, company_id, title, description,
-			location, job_type, listing_type
+			location, job_type, listing_type, job_purpose
 		)
 		VALUES (
 			$1, $2, 'Integration Job', 'Recruitment test',
-			'London', 'domestic', 'job'
+			'London', 'domestic', 'job', 'recruitment'
 		)
 		RETURNING id
 	`, f.ownerID, f.companyID).Scan(&jobID)

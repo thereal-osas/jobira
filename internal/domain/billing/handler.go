@@ -28,11 +28,15 @@ func (h *Handler) CreateCheckoutSession(w http.ResponseWriter, r *http.Request) 
 
 	var req CreateCheckoutSessionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "invaid request body")
+		response.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	session, err := h.service.CreateCheckoutSession(r.Context(), currentUser.UserID, req)
+	if errors.Is(err, ErrIncompatibleSubscriptionFamily) {
+		response.Error(w, http.StatusForbidden, "subscription is not available for this account family")
+		return
+	}
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -116,7 +120,7 @@ func (h *Handler) CreateBillingPortalSession(w http.ResponseWriter, r *http.Requ
 	}
 
 	if err != nil {
-		response.Error(w, http.StatusInternalServerError, err.Error())
+		response.Error(w, http.StatusInternalServerError, "Unable to complete billing request. Please try again later.")
 		return
 	}
 
@@ -216,7 +220,7 @@ func (h *Handler) ValidatePromoCode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
-		response.Error(w, http.StatusInternalServerError, err.Error())
+		response.Error(w, http.StatusInternalServerError, "Unable to complete billing request. Please try again later.")
 		return
 	}
 

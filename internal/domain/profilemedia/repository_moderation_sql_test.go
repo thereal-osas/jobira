@@ -116,6 +116,10 @@ func TestApplyModerationDecision_Approve(t *testing.T) {
 		nil,
 	)
 
+	mock.ExpectQuery("SELECT p.user_id").
+		WithArgs(10).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id"}))
+
 	mock.ExpectCommit()
 
 	err := repo.ApplyModerationDecision(
@@ -167,6 +171,10 @@ func TestApplyModerationDecision_Reject(t *testing.T) {
 		nil,
 		nil,
 	)
+
+	mock.ExpectQuery("SELECT p.user_id").
+		WithArgs(20).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id"}))
 
 	mock.ExpectCommit()
 
@@ -232,6 +240,10 @@ func TestApplyModerationDecision_AdminOverride(t *testing.T) {
 			`{"moderation_status":"approved"}`,
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectQuery("SELECT p.user_id").
+		WithArgs(30).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id"}))
 
 	mock.ExpectCommit()
 

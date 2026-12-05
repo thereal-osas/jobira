@@ -864,18 +864,12 @@ func TestSQLRepository_GetClientAccessStatus_Premium(t *testing.T) {
 					"paid_job_post_limit",
 					"job_post_count",
 					"free_job_post_limit",
+					"free_job_posts_used",
 					"jobs_posted_today",
 					"daily_job_post_limit",
 				},
 			).AddRow(
-				11,
-				"active",
-				true,
-				999999,
-				9,
-				5,
-				5,
-				5,
+				11, "active", true, 999999, 9, 2, 1, 5, 5,
 			),
 		)
 
@@ -971,18 +965,12 @@ func TestSQLRepository_GetClientAccessStatus_LaunchGrace(t *testing.T) {
 					"paid_job_post_limit",
 					"job_post_count",
 					"free_job_post_limit",
+					"free_job_posts_used",
 					"jobs_posted_today",
 					"daily_job_post_limit",
 				},
 			).AddRow(
-				11,
-				"none",
-				false,
-				0,
-				5,
-				5,
-				1,
-				5,
+				11, "none", false, 0, 5, 2, 2, 1, 5,
 			),
 		)
 
@@ -1064,18 +1052,12 @@ func TestSQLRepository_GetClientAccessStatus_FreeLimitReached(
 					"paid_job_post_limit",
 					"job_post_count",
 					"free_job_post_limit",
+					"free_job_posts_used",
 					"jobs_posted_today",
 					"daily_job_post_limit",
 				},
 			).AddRow(
-				11,
-				"none",
-				false,
-				0,
-				5,
-				5,
-				1,
-				5,
+				11, "none", false, 0, 5, 2, 2, 1, 5,
 			),
 		)
 
@@ -1149,18 +1131,12 @@ func TestSQLRepository_GetClientAccessStatus_FreeCanPost(t *testing.T) {
 					"paid_job_post_limit",
 					"job_post_count",
 					"free_job_post_limit",
+					"free_job_posts_used",
 					"jobs_posted_today",
 					"daily_job_post_limit",
 				},
 			).AddRow(
-				11,
-				"none",
-				false,
-				0,
-				2,
-				5,
-				1,
-				5,
+				11, "none", false, 0, 2, 2, 1, 1, 5,
 			),
 		)
 

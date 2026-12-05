@@ -7,6 +7,8 @@ import (
 )
 
 type jobRequestFingerprint struct {
+	VacancyCount      int    `json:"vacancy_count,omitempty"`
+	JobPurpose        string `json:"job_purpose,omitempty"`
 	CompanyID         *uint  `json:"company_id"`
 	PropertyID        *uint  `json:"property_id,omitempty"`
 	Title             string `json:"title"`
@@ -27,8 +29,13 @@ func hashJobRequest(req CreateJobRequest) (string, error) {
 		Location:          req.Location,
 		JobType:           req.JobType,
 		ListingType:       req.ListingType,
+		JobPurpose:        req.JobPurpose,
 		Budget:            req.Budget,
 		RepostedFromJobID: req.RepostedFromJobID,
+	}
+
+	if req.VacancyCount > 1 {
+		payload.VacancyCount = req.VacancyCount
 	}
 
 	encoded, err := json.Marshal(payload)

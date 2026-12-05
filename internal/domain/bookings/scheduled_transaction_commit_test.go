@@ -72,6 +72,7 @@ func TestScheduledBookingTransactionCommit(t *testing.T) {
 
 			mock.ExpectBegin()
 
+			expectDealFlowJobLock(mock, booking)
 			mock.ExpectExec(
 				`SELECT pg_advisory_xact_lock\(\$1, \$2\)`,
 			).WithArgs(
@@ -114,6 +115,8 @@ func TestScheduledBookingTransactionCommit(t *testing.T) {
 					},
 				).AddRow(100, now, now),
 			)
+
+			expectNoDealFlowAgreement(mock, booking)
 
 			if tt.fail {
 				mock.ExpectCommit().

@@ -24,7 +24,7 @@ func TestSQLRepository_GetBySourceUploadKey_Success(t *testing.T) {
 	now := time.Now()
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"FROM profile_media WHERE source_upload_key = $1",
+		"FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(key).
 		WillReturnRows(
@@ -69,7 +69,7 @@ func TestSQLRepository_GetBySourceUploadKey_NotFound(t *testing.T) {
 	key := "pending/users/42/missing.jpg"
 
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"FROM profile_media WHERE source_upload_key = $1",
+		"FROM profile_media WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND source_upload_key = $1",
 	)).
 		WithArgs(key).
 		WillReturnError(sql.ErrNoRows)

@@ -60,6 +60,19 @@ func (s *Service) GetEntitlements(
 		return nil, ErrInvalidInput
 	}
 
+	if reader, ok := s.repo.(promotionalEntitlementReader); ok {
+		promotional, promoErr := reader.GetPromotionalEntitlements(
+			ctx,
+			userID,
+		)
+		if promoErr != nil {
+			return nil, promoErr
+		}
+		if promotional != nil {
+			return promotional, nil
+		}
+	}
+
 	subscription, err := s.repo.GetByUserID(
 		ctx,
 		userID,
@@ -84,12 +97,13 @@ func (s *Service) GetEntitlements(
 	hasAccess := eligibleSubscriptionEntitlement(subscription, plan, time.Now().UTC())
 
 	entitlements := &Entitlements{
-		PlanID:          plan.ID,
-		PlanName:        plan.Name,
-		PlanType:        plan.PlanType,
-		RoleType:        plan.RoleType,
-		BillingInterval: plan.BillingInterval,
-		Status:          subscription.Status,
+		PlanID:           plan.ID,
+		PlanName:         plan.Name,
+		PlanType:         plan.PlanType,
+		SubscriptionTier: plan.SubscriptionTier,
+		RoleType:         plan.RoleType,
+		BillingInterval:  plan.BillingInterval,
+		Status:           subscription.Status,
 
 		ApplicationLimit: plan.ApplicationLimit,
 		JobPostLimit:     plan.JobPostLimit,
@@ -136,6 +150,7 @@ func (s *Service) GetEntitlements(
 		entitlements.ExtraPermanentSeatPricePence = 0
 	}
 
+	applyCommercialEntitlements(entitlements, plan, hasAccess)
 	return entitlements, nil
 }
 

@@ -75,7 +75,12 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*ProfileMedia, er
 		created_at,
 		updated_at
 	FROM profile_media
-	WHERE id = $1
+	WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND id = $1
 `
 
 	media := &ProfileMedia{}
@@ -133,7 +138,12 @@ func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]Profil
         created_at,
         updated_at
     FROM profile_media
-    WHERE owner_user_id = $1
+    WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND owner_user_id = $1
     ORDER BY media_type ASC, sort_order ASC, created_at ASC
 `
 
@@ -164,7 +174,12 @@ func (r *SQLRepository) ListByCompanyID(ctx context.Context, companyID uint) ([]
         created_at,
         updated_at
     FROM profile_media
-    WHERE company_id = $1
+    WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND company_id = $1
     ORDER BY media_type ASC, sort_order ASC, created_at ASC
 `
 
@@ -185,7 +200,12 @@ func (r *SQLRepository) CountByUserAndType(ctx context.Context, userID uint, med
 	query := `
 		SELECT COUNT(*)
 		FROM profile_media
-		WHERE owner_user_id = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND owner_user_id = $1
 			AND media_type = $2
 	`
 
@@ -215,7 +235,12 @@ func (r *SQLRepository) CountPortfolioPhotos(ctx context.Context, userID uint) (
 		`
 		SELECT COUNT(*)
 		FROM profile_media
-		WHERE owner_user_id = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND owner_user_id = $1
 			AND media_type = $2
 			AND moderation_status = 'approved'
 		`,
@@ -233,7 +258,12 @@ func (r *SQLRepository) CountByCompanyAndType(ctx context.Context, companyID uin
 	query := `
 		SELECT COUNT(*)
 		FROM profile_media
-		WHERE company_id = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND company_id = $1
 			AND media_type = $2
 	`
 
@@ -293,6 +323,11 @@ func (r *SQLRepository) Update(ctx context.Context, media *ProfileMedia) error {
 			sort_order = $2,
 			updated_at = $3
 		WHERE id = $4
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM passport_portfolio_media ppm
+                    WHERE ppm.media_id = profile_media.id
+                )
 	`
 
 	now := time.Now()
@@ -326,7 +361,12 @@ func (r *SQLRepository) Update(ctx context.Context, media *ProfileMedia) error {
 func (r *SQLRepository) Delete(ctx context.Context, id uint) error {
 	query := `
 		DELETE FROM profile_media
-		WHERE id = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND id = $1
 	`
 
 	result, err := r.db.ExecContext(
@@ -369,7 +409,12 @@ func (r *SQLRepository) GetBySourceUploadKey(ctx context.Context, sourceUploadKe
 			created_at,
 			updated_at
 		FROM profile_media
-		WHERE source_upload_key = $1
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND source_upload_key = $1
 	`
 
 	media := &ProfileMedia{}

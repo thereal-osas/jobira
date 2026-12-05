@@ -1,0 +1,1 @@
+DROP TABLE professional_passport_entries;

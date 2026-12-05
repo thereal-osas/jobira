@@ -295,7 +295,7 @@ func TestLoad_DatabaseURL(t *testing.T) {
 	clearConfigEnv(t)
 
 	expected :=
-		"postgres://fixture_user:fixture_password@localhost:5433/jobira"
+		"postgres://fixture_user@database.example.invalid:5433/fixture_db"
 
 	t.Setenv(
 		"DATABASE_URL",

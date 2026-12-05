@@ -863,6 +863,26 @@ func (r *SQLRepository) ReplaceUserSubscriptionFromCheckout(
 		return err
 	}
 
+	if err := replaceCheckoutSubscriptionTx(
+		ctx, tx, userID, planID,
+		stripeSubscriptionID,
+		periodStart, periodEnd,
+	); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+func replaceCheckoutSubscriptionTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	userID uint,
+	planID uint,
+	stripeSubscriptionID string,
+	periodStart time.Time,
+	periodEnd time.Time,
+) error {
 	now := time.Now().UTC()
 
 	query := `
@@ -969,10 +989,6 @@ func (r *SQLRepository) ReplaceUserSubscriptionFromCheckout(
 
 	if rowsAffected == 0 {
 		return ErrStaleSubscriptionPeriod
-	}
-
-	if err := tx.Commit(); err != nil {
-		return err
 	}
 
 	return nil

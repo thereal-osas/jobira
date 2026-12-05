@@ -68,7 +68,12 @@ func (r *SQLRepository) RegisterFinalizedMedia(ctx context.Context, media *Profi
 		`
 		SELECT id
 		FROM profile_media
-		WHERE source_upload_key = $1`,
+		WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND source_upload_key = $1`,
 		media.SourceUploadKey,
 	).Scan(&existingID)
 
@@ -116,7 +121,12 @@ func (r *SQLRepository) RegisterFinalizedMedia(ctx context.Context, media *Profi
 			`
 			SELECT COUNT(*)
 			FROM profile_media
-			WHERE owner_user_id = $1
+			WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND owner_user_id = $1
 				AND media_type = $2`,
 			ownerID,
 			media.MediaType,
@@ -127,7 +137,12 @@ func (r *SQLRepository) RegisterFinalizedMedia(ctx context.Context, media *Profi
 			ctx,
 			`SELECT COUNT(*)
 			FROM profile_media
-			WHERE company_id = $1
+			WHERE NOT EXISTS (
+            SELECT 1
+            FROM passport_portfolio_media ppm
+            WHERE ppm.media_id = profile_media.id
+        )
+        AND company_id = $1
 				AND media_type = $2`,
 			ownerID,
 			media.MediaType,

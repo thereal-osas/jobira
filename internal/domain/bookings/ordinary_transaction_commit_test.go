@@ -94,9 +94,11 @@ func TestOrdinaryBookingTransactionCommit(t *testing.T) {
 			)
 
 			if tt.fail {
+				expectNoDealFlowAgreement(mock, booking)
 				mock.ExpectCommit().
 					WillReturnError(commitErr)
 			} else {
+				expectNoDealFlowAgreement(mock, booking)
 				mock.ExpectCommit()
 			}
 

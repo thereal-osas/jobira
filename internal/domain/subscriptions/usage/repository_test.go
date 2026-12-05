@@ -34,6 +34,8 @@ func usageColumns() []string {
 		"job_post_count",
 		"free_application_limit",
 		"free_job_post_limit",
+		"free_applications_used",
+		"free_job_posts_used",
 		"monetisation_enabled",
 		"trial_started_at",
 		"trial_ends_at",
@@ -190,7 +192,7 @@ func TestSQLRepository_GetByUserID_Success(
 				2,
 				3,
 				5,
-				5,
+				2, 1, 1,
 				true,
 				now,
 				trialEnds,
@@ -216,6 +218,10 @@ func TestSQLRepository_GetByUserID_Success(
 			"expected ID 1 got %d",
 			result.ID,
 		)
+	}
+	if result.FreeApplicationsUsed != 1 ||
+		result.FreeJobPostsUsed != 1 {
+		t.Fatal("dedicated free counter scan mismatch")
 	}
 
 	if result.TrialEndsAt == nil {
@@ -246,7 +252,7 @@ func TestSQLRepository_GetByUserID_NullTrialEnd(
 				0,
 				0,
 				5,
-				5,
+				2, 0, 0,
 				false,
 				now,
 				nil,

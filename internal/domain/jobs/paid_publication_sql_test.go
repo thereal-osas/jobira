@@ -227,6 +227,7 @@ func TestPaidPublicationTransactionProtection(t *testing.T) {
 		mock.ExpectBegin()
 		expectPaidPublicationJob(mock, StatusPendingPayment)
 		expectPaidPublicationEvidence(mock, true)
+		expectPaidPublicationPurposeAuthorization(mock)
 		expectPaidPublicationUpdate(mock)
 		expectPaidPublicationUsage(mock)
 		expectPaidPublicationDaily(mock)
@@ -249,6 +250,7 @@ func TestPaidPublicationTransactionProtection(t *testing.T) {
 		mock.ExpectBegin()
 		expectPaidPublicationJob(mock, StatusPendingPayment)
 		expectPaidPublicationEvidence(mock, true)
+		expectPaidPublicationPurposeAuthorization(mock)
 		expectPaidPublicationUpdate(mock)
 		expectPaidPublicationUsage(mock)
 
@@ -274,6 +276,7 @@ func TestPaidPublicationTransactionProtection(t *testing.T) {
 		mock.ExpectBegin()
 		expectPaidPublicationJob(mock, StatusPendingPayment)
 		expectPaidPublicationEvidence(mock, true)
+		expectPaidPublicationPurposeAuthorization(mock)
 		expectPaidPublicationUpdate(mock)
 
 		mock.ExpectExec(`INSERT INTO user_usage`).
@@ -298,10 +301,151 @@ func TestPaidPublicationTransactionProtection(t *testing.T) {
 		mock.ExpectBegin()
 		expectPaidPublicationJob(mock, StatusPendingPayment)
 		expectPaidPublicationEvidence(mock, true)
+		expectPaidPublicationPurposeAuthorization(mock)
 		expectPaidPublicationUpdate(mock)
 		expectPaidPublicationUsage(mock)
 		expectPaidPublicationDaily(mock)
 		mock.ExpectCommit().WillReturnError(expected)
+
+		job, err := repo.PublishPaidJobAtomic(
+			context.Background(), 42, true, true,
+		)
+
+		if job != nil || !errors.Is(err, expected) {
+			t.Fatalf("job=%+v error=%v", job, err)
+		}
+	})
+}
+
+func expectPaidPublicationPurposeAuthorization(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`SELECT COALESCE\(job_purpose`).
+		WithArgs(uint(42)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"job_purpose"}).
+				AddRow("personal_cleaning"),
+		)
+
+	mock.ExpectQuery(`SELECT role,[\s\S]*account_family[\s\S]*FOR SHARE`).
+		WithArgs(uint(7)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{
+				"role", "account_family", "account_status",
+			}).AddRow("client", "household", "active"),
+		)
+}
+
+func TestPaidPublicationPurposeRejections(t *testing.T) {
+	t.Run("unclassified_job", func(t *testing.T) {
+		repo, mock := newPaidPublicationTest(t)
+
+		mock.ExpectBegin()
+		expectPaidPublicationJob(mock, StatusPendingPayment)
+		expectPaidPublicationEvidence(mock, true)
+
+		mock.ExpectQuery(`SELECT COALESCE\(job_purpose`).
+			WithArgs(uint(42)).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"job_purpose"}).
+					AddRow(""),
+			)
+
+		mock.ExpectRollback()
+
+		job, err := repo.PublishPaidJobAtomic(
+			context.Background(), 42, true, true,
+		)
+
+		if job != nil || !errors.Is(err, ErrForbidden) {
+			t.Fatalf("job=%+v error=%v", job, err)
+		}
+	})
+
+	t.Run("household_recruitment", func(t *testing.T) {
+		repo, mock := newPaidPublicationTest(t)
+
+		mock.ExpectBegin()
+		expectPaidPublicationJob(mock, StatusPendingPayment)
+		expectPaidPublicationEvidence(mock, true)
+
+		mock.ExpectQuery(`SELECT COALESCE\(job_purpose`).
+			WithArgs(uint(42)).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"job_purpose"}).
+					AddRow("recruitment"),
+			)
+
+		mock.ExpectQuery(`SELECT role,[\s\S]*account_family[\s\S]*FOR SHARE`).
+			WithArgs(uint(7)).
+			WillReturnRows(
+				sqlmock.NewRows([]string{
+					"role", "account_family", "account_status",
+				}).AddRow("client", "household", "active"),
+			)
+
+		mock.ExpectRollback()
+
+		job, err := repo.PublishPaidJobAtomic(
+			context.Background(), 42, true, true,
+		)
+
+		if job != nil || !errors.Is(err, ErrForbidden) {
+			t.Fatalf("job=%+v error=%v", job, err)
+		}
+	})
+
+	t.Run("suspended_publisher", func(t *testing.T) {
+		repo, mock := newPaidPublicationTest(t)
+
+		mock.ExpectBegin()
+		expectPaidPublicationJob(mock, StatusPendingPayment)
+		expectPaidPublicationEvidence(mock, true)
+
+		mock.ExpectQuery(`SELECT COALESCE\(job_purpose`).
+			WithArgs(uint(42)).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"job_purpose"}).
+					AddRow("personal_cleaning"),
+			)
+
+		mock.ExpectQuery(`SELECT role,[\s\S]*account_family[\s\S]*FOR SHARE`).
+			WithArgs(uint(7)).
+			WillReturnRows(
+				sqlmock.NewRows([]string{
+					"role", "account_family", "account_status",
+				}).AddRow("client", "household", "suspended"),
+			)
+
+		mock.ExpectRollback()
+
+		job, err := repo.PublishPaidJobAtomic(
+			context.Background(), 42, true, true,
+		)
+
+		if job != nil || !errors.Is(err, ErrForbidden) {
+			t.Fatalf("job=%+v error=%v", job, err)
+		}
+	})
+
+	t.Run("identity_query_failure", func(t *testing.T) {
+		repo, mock := newPaidPublicationTest(t)
+		expected := errors.New("identity lookup failed")
+
+		mock.ExpectBegin()
+		expectPaidPublicationJob(mock, StatusPendingPayment)
+		expectPaidPublicationEvidence(mock, true)
+
+		mock.ExpectQuery(`SELECT COALESCE\(job_purpose`).
+			WithArgs(uint(42)).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"job_purpose"}).
+					AddRow("personal_cleaning"),
+			)
+
+		mock.ExpectQuery(`SELECT role,[\s\S]*account_family[\s\S]*FOR SHARE`).
+			WithArgs(uint(7)).
+			WillReturnError(expected)
+
+		mock.ExpectRollback()
 
 		job, err := repo.PublishPaidJobAtomic(
 			context.Background(), 42, true, true,

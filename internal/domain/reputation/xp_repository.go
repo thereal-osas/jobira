@@ -47,7 +47,7 @@ func (r *SQLRepository) AwardXP(ctx context.Context, actorType XPActorType, acto
 	}
 
 	points, valid := RewardForEvent(event)
-	if !valid || points <= 0 {
+	if !valid || points <= 0 || event == XPPaidReferral {
 		return false, ErrInvalidXPEvent
 	}
 

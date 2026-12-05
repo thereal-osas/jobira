@@ -15,13 +15,31 @@ func checkoutSecurityJobs(
 	jobType string,
 	status string,
 ) *jobs.Service {
+	family := "household"
+	purpose := "personal_cleaning"
+
+	switch jobType {
+	case JobTypeEndOfTenancy:
+		family = "business_client"
+		purpose = "rental_cleaning"
+	case JobTypeAirbnb:
+		family = "business_client"
+		purpose = "airbnb_cleaning"
+	case JobTypeCommercial:
+		family = "business_client"
+		purpose = "commercial_cleaning"
+	}
+
 	return jobs.NewService(
 		&mockJobsRepository{
+			family: family,
 			job: &jobs.Job{
-				ID:       jobID,
-				ClientID: userID,
-				JobType:  jobType,
-				Status:   status,
+				ID:          jobID,
+				ClientID:    userID,
+				JobType:     jobType,
+				ListingType: "shift",
+				JobPurpose:  purpose,
+				Status:      status,
 			},
 		},
 		nil,
@@ -34,11 +52,11 @@ func TestCheckoutSecurityAuthoritativePricing(t *testing.T) {
 		jobType string
 		amount  int
 	}{
-		{JobTypeDomestic, 500},
-		{JobTypeDeepClean, 600},
-		{JobTypeEndOfTenancy, 700},
-		{JobTypeAirbnb, 700},
-		{JobTypeCommercial, 1000},
+		{JobTypeDomestic, 299},
+		{JobTypeDeepClean, 399},
+		{JobTypeEndOfTenancy, 499},
+		{JobTypeAirbnb, 499},
+		{JobTypeCommercial, 699},
 	}
 
 	for _, tc := range cases {
@@ -150,11 +168,12 @@ func TestCheckoutSecurityPaymentState(t *testing.T) {
 	} {
 		t.Run(status, func(t *testing.T) {
 			payment, _ := paymentEvidenceFixture()
+			applyCurrentCheckoutFixturePrice(payment)
 			payment.Status = status
 
 			fee := &Postingfee{
 				JobType:     JobTypeDomestic,
-				AmountPence: 500,
+				AmountPence: 299,
 				Currency:    "gbp",
 			}
 
@@ -170,11 +189,12 @@ func TestCheckoutSecurityPaymentState(t *testing.T) {
 
 	t.Run("pending payment with recorded intent", func(t *testing.T) {
 		payment, _ := paymentEvidenceFixture()
+		applyCurrentCheckoutFixturePrice(payment)
 		payment.StripePaymentIntentID = "pi_existing"
 
 		fee := &Postingfee{
 			JobType:     JobTypeDomestic,
-			AmountPence: 500,
+			AmountPence: 299,
 			Currency:    "gbp",
 		}
 
@@ -230,6 +250,7 @@ func TestCheckoutSecurityStripeCallProtection(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			payment, _ := paymentEvidenceFixture()
+			applyCurrentCheckoutFixturePrice(payment)
 			tc.change(payment)
 
 			service := NewStripeServiceWithCheckoutCreator(

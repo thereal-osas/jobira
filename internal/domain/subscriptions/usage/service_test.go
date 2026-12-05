@@ -325,6 +325,7 @@ func TestCanApply_MonetisationDisabled(t *testing.T) {
 		usage: &UserUsage{
 			UserID:               5,
 			ApplicationCount:     999,
+			FreeApplicationsUsed: 999,
 			FreeApplicationLimit: 5,
 			MonetisationEnabled:  false,
 		},
@@ -500,6 +501,7 @@ func TestCanApply_NoSubscriptionFreeLimitReached(
 			usage: &UserUsage{
 				UserID:               5,
 				ApplicationCount:     5,
+				FreeApplicationsUsed: 5,
 				FreeApplicationLimit: 5,
 				MonetisationEnabled:  true,
 			},
@@ -531,6 +533,7 @@ func TestCanApply_NoSubscriptionFreeAccessAllowed(
 			usage: &UserUsage{
 				UserID:               5,
 				ApplicationCount:     4,
+				FreeApplicationsUsed: 4,
 				FreeApplicationLimit: 5,
 				MonetisationEnabled:  true,
 			},

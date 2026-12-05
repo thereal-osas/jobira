@@ -21,10 +21,11 @@ func TestPublicationHTTPUpdateConflict(t *testing.T) {
 			repo := &MockRepository{
 				GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
 					return &Job{
-						ID:       id,
-						ClientID: 5,
-						Status:   StatusOpen,
-						JobType:  "domestic",
+						ID:         id,
+						ClientID:   5,
+						Status:     StatusOpen,
+						JobPurpose: "personal_cleaning",
+						JobType:    "domestic",
 					}, nil
 				},
 				UpdateFunc: func(ctx context.Context, job *Job) error {
@@ -179,9 +180,12 @@ func TestPublicationHTTPLegitimateTransitions(t *testing.T) {
 			repo := &MockRepository{
 				GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
 					return &Job{
-						ID:       id,
-						ClientID: 5,
-						Status:   tt.current,
+						ID:          id,
+						ClientID:    5,
+						JobPurpose:  "personal_cleaning",
+						JobType:     "domestic",
+						ListingType: "shift",
+						Status:      tt.current,
 					}, nil
 				},
 				UpdateFunc: func(ctx context.Context, job *Job) error {

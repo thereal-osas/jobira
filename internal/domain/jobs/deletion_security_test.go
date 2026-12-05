@@ -117,6 +117,15 @@ func TestDeletionSecurityRepository(t *testing.T) {
 
 			defer db.Close()
 
+			job := legacyMutationJob(42)
+
+			mock.ExpectBegin()
+
+			expectLegacyMutationLock(mock, job.ID).
+				WillReturnRows(legacyMutationLockRows(job))
+
+			expectLegacyActor(mock)
+
 			expectation := mock.ExpectExec(
 				`DELETE FROM jobs\s+WHERE id = \$1`,
 			).WithArgs(uint(42))
@@ -129,8 +138,14 @@ func TestDeletionSecurityRepository(t *testing.T) {
 				)
 			}
 
+			if tt.expected == nil {
+				mock.ExpectCommit()
+			} else {
+				mock.ExpectRollback()
+			}
+
 			repo := NewSQLRepository(db)
-			err = repo.Delete(context.Background(), 42)
+			err = repo.Delete(legacyMutationContext(), job.ID)
 
 			if !errors.Is(err, tt.expected) {
 				t.Fatalf("expected %v, got %v", tt.expected, err)

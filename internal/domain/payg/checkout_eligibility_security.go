@@ -35,6 +35,10 @@ func (s *Service) authoritativePostingFee(
 		return nil, ErrInvalidStatus
 	}
 
+	if err := s.jobService.AuthorizePendingPaymentPurpose(ctx, userID, job); err != nil {
+		return nil, err
+	}
+
 	storedFee, err := s.GetPostingFee(ctx, job.JobType)
 	if err != nil {
 		return nil, err
@@ -43,6 +47,8 @@ func (s *Service) authoritativePostingFee(
 	if requestedFee.JobType != storedFee.JobType {
 		return nil, ErrInvalidPayment
 	}
+
+	storedFee.AmountPence = commercialPostingAmount(storedFee.AmountPence, job.JobPurpose, job.ListingType)
 
 	return storedFee, nil
 }

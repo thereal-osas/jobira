@@ -14,7 +14,7 @@ func validSubscriptionFamily(roleType, planType string) bool {
 			planType == "small_team"
 
 	case "client":
-		return planType == "household"
+		return planType == "household" || planType == "business_client"
 
 	case "company":
 		return planType == "company"

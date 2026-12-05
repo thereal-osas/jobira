@@ -67,6 +67,8 @@ func writePropertyError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrPropertyNotFound),
 		errors.Is(err, ErrCompanyNotFound):
 		response.Error(w, http.StatusNotFound, "property not found")
+	case errors.Is(err, ErrPropertyLimitReached):
+		response.Error(w, http.StatusConflict, "property allowance exhausted")
 	case errors.Is(err, ErrPropertyInactive):
 		response.Error(w, http.StatusConflict, "property is archived")
 	default:

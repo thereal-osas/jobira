@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/rodrigueghenda/jobira/internal/adminaudit"
+	"github.com/rodrigueghenda/jobira/internal/domain/profiles"
 	"strings"
 	"time"
 )
@@ -167,6 +168,16 @@ func (r *SQLRepository) ApplyModerationDecision(
 		})
 		if err != nil {
 			return fmt.Errorf("record media administrative audit: %w", err)
+		}
+	}
+
+	if PreviousStatus != decision.Status {
+		if err := profiles.ReconcilePortfolioMediaXPTx(
+			ctx, tx, mediaID,
+		); err != nil {
+			return fmt.Errorf(
+				"reconcile portfolio historical XP: %w", err,
+			)
 		}
 	}
 

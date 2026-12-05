@@ -83,19 +83,21 @@ func (s *Service) GetPostingFee(ctx context.Context, jobType string) (*Postingfe
 
 	switch jobType {
 	case JobTypeDomestic:
-		amountPence = 500
+		amountPence = 299
 
 	case JobTypeDeepClean:
-		amountPence = 600
+		amountPence = 399
 
 	case JobTypeEndOfTenancy:
-		amountPence = 700
+		amountPence = 499
 
 	case JobTypeAirbnb:
-		amountPence = 700
+		amountPence = 499
 
 	case JobTypeCommercial:
-		amountPence = 1000
+		amountPence = 699
+	case JobTypeRecruitment:
+		amountPence = recruitmentPostingPricePence
 
 	default:
 		return nil, ErrUnsupportedJob

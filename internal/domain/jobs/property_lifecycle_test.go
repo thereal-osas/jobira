@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"github.com/rodrigueghenda/jobira/internal/domain/propertyprofiles"
 	"testing"
 )
 
@@ -65,6 +66,7 @@ func TestServicePropertyLifecyclePreservation(t *testing.T) {
 					Title:       "Cleaner needed",
 					Description: "Domestic cleaning",
 					Location:    "London",
+					JobPurpose:  "personal_cleaning",
 					JobType:     "domestic",
 					ListingType: "shift",
 					Budget:      100,
@@ -115,7 +117,14 @@ func TestServicePropertyLifecyclePreservation(t *testing.T) {
 
 				service := NewService(repo, nil, nil)
 
-				authorizer := &retryPropertyAuthorizer{}
+				authorizer := &retryPropertyAuthorizer{
+					property: &propertyprofiles.Property{
+						ID:              propertyID,
+						IsActive:        true,
+						PropertyPurpose: "personal_cleaning",
+						PropertyType:    "house",
+					},
+				}
 				service.SetPropertyAuthorizer(authorizer)
 
 				var result *Job
@@ -156,8 +165,12 @@ func TestServicePropertyLifecyclePreservation(t *testing.T) {
 					t.Fatal("unexpected property change flag")
 				}
 
-				if authorizer.calls != 0 {
-					t.Fatal("unchanged property must not trigger authorization")
+				wantCalls := 0
+				if !operation.publish && operation.target == StatusOpen && property.id != nil {
+					wantCalls = 2
+				}
+				if authorizer.calls != wantCalls {
+					t.Fatalf("expected %d property checks, got %d", wantCalls, authorizer.calls)
 				}
 
 				if reads != 1 {

@@ -39,15 +39,16 @@ func TestSQLRepository_CreateUser_Success(t *testing.T) {
 	repo := NewSQLRepository(db)
 
 	user := &User{
-		FullName:     "John Smith",
-		Email:        "john@test.com",
-		PasswordHash: "hashed-password",
-		Role:         "user",
+		FullName:      "John Smith",
+		Email:         "john@test.com",
+		PasswordHash:  "hashed-password",
+		Role:          "client",
+		AccountFamily: "business_client",
 	}
 
 	query := regexp.QuoteMeta(`
-		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at, account_family)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''))
 		RETURNING id
 		`)
 
@@ -59,6 +60,7 @@ func TestSQLRepository_CreateUser_Success(t *testing.T) {
 			user.Role,
 			sqlmock.AnyArg(),
 			sqlmock.AnyArg(),
+			user.AccountFamily,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).
@@ -108,8 +110,8 @@ func TestSQLRepository_CreateUser_DuplicateEmail(t *testing.T) {
 	}
 
 	query := regexp.QuoteMeta(`
-		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at, account_family)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''))
 		RETURNING id
 		`)
 
@@ -121,6 +123,7 @@ func TestSQLRepository_CreateUser_DuplicateEmail(t *testing.T) {
 			user.Role,
 			sqlmock.AnyArg(),
 			sqlmock.AnyArg(),
+			user.AccountFamily,
 		).
 		WillReturnError(
 			errors.New(`pq: duplicate key value violates unique constraint "users_email_key"`),
@@ -156,8 +159,8 @@ func TestSQLRepository_CreateUser_DatabaseError(t *testing.T) {
 	}
 
 	query := regexp.QuoteMeta(`
-		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at, account_family)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''))
 		RETURNING id
 		`)
 
@@ -169,6 +172,7 @@ func TestSQLRepository_CreateUser_DatabaseError(t *testing.T) {
 			user.Role,
 			sqlmock.AnyArg(),
 			sqlmock.AnyArg(),
+			user.AccountFamily,
 		).
 		WillReturnError(expected)
 
@@ -202,6 +206,7 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 			password_hash,
 			role,
 			account_status,
+COALESCE(account_family, '') AS account_family,
 			created_at,
 			updated_at
 		FROM users
@@ -219,6 +224,7 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 				"password_hash",
 				"role",
 				"account_status",
+				"account_family",
 				"created_at",
 				"updated_at",
 			}).AddRow(
@@ -226,8 +232,9 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 				"John Smith",
 				"john@test.com",
 				"hashed-password",
-				"user",
+				"client",
 				"active",
+				"business_client",
 				createdAt,
 				updatedAt,
 			),
@@ -264,11 +271,15 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 		)
 	}
 
-	if user.Role != "user" {
+	if user.Role != "client" {
 		t.Fatalf(
-			"expected role user, got %q",
+			"expected role client, got %q",
 			user.Role,
 		)
+	}
+
+	if user.AccountFamily != "business_client" {
+		t.Fatalf("unexpected account family: %q", user.AccountFamily)
 	}
 
 	if user.AccountStatus != "active" {
@@ -319,6 +330,7 @@ func TestSQLRepository_GetUserByEmail_NotFound(t *testing.T) {
 			password_hash,
 			role,
 			account_status,
+COALESCE(account_family, '') AS account_family,
 			created_at,
 			updated_at
 		FROM users
@@ -374,6 +386,7 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 			password_hash,
 			role,
 			account_status,
+COALESCE(account_family, '') AS account_family,
 			created_at,
 			updated_at
 		FROM users
@@ -391,6 +404,7 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 				"password_hash",
 				"role",
 				"account_status",
+				"account_family",
 				"created_at",
 				"updated_at",
 			}).AddRow(
@@ -400,6 +414,7 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 				"hashed-password",
 				"user",
 				"active",
+				"",
 				time.Now(),
 				time.Now(),
 			),
@@ -454,6 +469,7 @@ func TestSQLRepository_GetUserByEmail_DatabaseError(t *testing.T) {
 			password_hash,
 			role,
 			account_status,
+COALESCE(account_family, '') AS account_family,
 			created_at,
 			updated_at
 		FROM users

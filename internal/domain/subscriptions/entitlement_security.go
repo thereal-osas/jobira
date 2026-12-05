@@ -18,7 +18,7 @@ func eligibleEntitlementPlan(plan *SubscriptionPlan) bool {
 	case "recruiter":
 		return plan.PlanType == "recruiter"
 	case "client":
-		return plan.PlanType == "household"
+		return plan.PlanType == "household" || plan.PlanType == "business_client"
 	}
 
 	return false

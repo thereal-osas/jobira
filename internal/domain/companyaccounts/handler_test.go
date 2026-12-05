@@ -703,9 +703,10 @@ func TestHandler_GetDashboard_Success(
 			companyID uint,
 		) (*Company, error) {
 			return &Company{
-				ID:      companyID,
-				OwnerID: 5,
-				Name:    "Jobira Cleaning Ltd",
+				ID:          companyID,
+				OwnerID:     5,
+				AccountType: "company",
+				Name:        "Jobira Cleaning Ltd",
 			}, nil
 		},
 
@@ -727,6 +728,12 @@ func TestHandler_GetDashboard_Success(
 			}, nil
 		},
 
+		countActiveCleanerSeatsFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 1, nil
+		},
 		getCleanerSeatLimitFn: func(
 			ctx context.Context,
 			companyID uint,

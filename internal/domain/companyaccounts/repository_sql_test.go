@@ -19,58 +19,47 @@ func TestSQLRepository_CreateCompany_Success(t *testing.T) {
 	defer db.Close()
 
 	repo := NewSQLRepository(db)
+	now := time.Now()
 
-	now := time.Now().UTC()
+	mock.ExpectBegin()
+
+	mock.ExpectQuery("SELECT role, COALESCE").
+		WithArgs(25).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"role", "account_family", "account_status",
+		}).AddRow("cleaner", "duo", "active"))
+
+	mock.ExpectQuery("INSERT INTO companies").
+		WithArgs(uint(25), "duo", "Duo Team", "Two cleaners", sqlmock.AnyArg()).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).
+				AddRow(10, now, now),
+		)
+
+	mock.ExpectExec("INSERT INTO company_members").
+		WithArgs(uint(10), uint(25), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectCommit()
 
 	company := &Company{
-		OwnerID:     5,
-		AccountType: "company",
-		Name:        "Wembi Cleaning Ltd",
-		Description: "East London cleaning company",
+		OwnerID:     25,
+		AccountType: "duo",
+		Name:        "Duo Team",
+		Description: "Two cleaners",
 	}
 
-	mock.ExpectQuery(
-		regexp.QuoteMeta(
-			"INSERT INTO companies",
-		),
-	).
-		WithArgs(
-			uint(5),
-			"company",
-			"Wembi Cleaning Ltd",
-			"East London cleaning company",
-			sqlmock.AnyArg(),
-		).
-		WillReturnRows(
-			sqlmock.NewRows(
-				[]string{
-					"id",
-					"created_at",
-					"updated_at",
-				},
-			).AddRow(
-				10,
-				now,
-				now,
-			),
-		)
-
-	err = repo.CreateCompany(
-		context.Background(),
-		company,
-	)
+	err = repo.CreateCompany(context.Background(), company)
 	if err != nil {
-		t.Fatalf(
-			"expected no error, got %v",
-			err,
-		)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if company.ID != 10 {
-		t.Fatalf(
-			"expected company ID 10, got %d",
-			company.ID,
-		)
+		t.Fatalf("expected company ID 10, got %d", company.ID)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -104,7 +93,7 @@ func expectNonDuoAddMemberSetup(mock sqlmock.Sqlmock, planType string, usedSeats
 				AddRow(10, 25),
 		)
 
-	mock.ExpectQuery("SELECT sp.plan_type, sp.cleaner_seat_limit").
+	mock.ExpectQuery(`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\)`).
 		WithArgs(uint(10)).
 		WillReturnRows(
 			sqlmock.NewRows([]string{
@@ -113,7 +102,7 @@ func expectNonDuoAddMemberSetup(mock sqlmock.Sqlmock, planType string, usedSeats
 		)
 
 	mock.ExpectQuery("SELECT COUNT").
-		WithArgs(uint(10)).
+		WithArgs(uint(10), planType).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"count"}).AddRow(usedSeats),
 		)
@@ -874,7 +863,7 @@ func TestSQLRepository_UpdateMemberRole_Success(t *testing.T) {
 				AddRow(10, 25),
 		)
 
-	mock.ExpectQuery("SELECT sp.plan_type, sp.cleaner_seat_limit").
+	mock.ExpectQuery(`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\)`).
 		WithArgs(uint(10)).
 		WillReturnRows(
 			sqlmock.NewRows([]string{
@@ -1126,7 +1115,7 @@ func TestSQLRepository_AddMember_DuoTransactionSuccess(t *testing.T) {
 
 	// Recheck the subscription inside the transaction.
 	mock.ExpectQuery(
-		`(?s)SELECT sp\.plan_type, sp\.cleaner_seat_limit.*c\.account_type = sp\.plan_type`,
+		`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\).*c\.account_type = sp\.plan_type`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
@@ -1226,7 +1215,7 @@ func TestSQLRepository_AddMember_DuoSeatLimitReached(t *testing.T) {
 
 	// Recheck the subscription inside the transaction.
 	mock.ExpectQuery(
-		`(?s)SELECT sp\.plan_type, sp\.cleaner_seat_limit.*c\.account_type = sp\.plan_type`,
+		`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\).*c\.account_type = sp\.plan_type`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
@@ -1318,7 +1307,7 @@ func TestSQLRepository_UpdateMemberStatus_DuoReactivationSuccess(t *testing.T) {
 
 	// Recheck subscription within the transaction.
 	mock.ExpectQuery(
-		`(?s)SELECT sp\.plan_type, sp\.cleaner_seat_limit.*c\.account_type = sp\.plan_type`,
+		`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\).*c\.account_type = sp\.plan_type`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
@@ -1424,7 +1413,7 @@ func TestSQLRepository_UpdateMemberStatus_DuoSeatLimitReached(t *testing.T) {
 
 	// Recheck the active Duo subscription.
 	mock.ExpectQuery(
-		`(?s)SELECT sp\.plan_type, sp\.cleaner_seat_limit.*c\.account_type = sp\.plan_type`,
+		`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\).*c\.account_type = sp\.plan_type`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
@@ -1528,7 +1517,7 @@ func TestSQLRepository_UpdateMemberRole_DuoSeatLimitReached(t *testing.T) {
 
 	// Recheck subscription inside the transaction.
 	mock.ExpectQuery(
-		`(?s)SELECT sp\.plan_type, sp\.cleaner_seat_limit.*c\.account_type = sp\.plan_type`,
+		`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\).*c\.account_type = sp\.plan_type`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
@@ -1691,6 +1680,12 @@ func TestSQLRepository_CreateCompanyWithOwner_Success(t *testing.T) {
 
 	mock.ExpectBegin()
 
+	mock.ExpectQuery("SELECT role, COALESCE").
+		WithArgs(25).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"role", "account_family", "account_status",
+		}).AddRow("cleaner", "duo", "active"))
+
 	mock.ExpectQuery("INSERT INTO companies").
 		WithArgs(uint(25), "duo", "Duo Team", "Two cleaners", sqlmock.AnyArg()).
 		WillReturnRows(
@@ -1737,6 +1732,12 @@ func TestSQLRepository_CreateCompanyWithOwner_Rollback(t *testing.T) {
 
 	mock.ExpectBegin()
 
+	mock.ExpectQuery("SELECT role, COALESCE").
+		WithArgs(25).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"role", "account_family", "account_status",
+		}).AddRow("cleaner", "duo", "active"))
+
 	mock.ExpectQuery("INSERT INTO companies").
 		WithArgs(uint(25), "duo", "Duo Team", "Two cleaners", sqlmock.AnyArg()).
 		WillReturnRows(
@@ -1769,8 +1770,17 @@ func TestSQLRepository_CreateCompanyWithOwner_Rollback(t *testing.T) {
 
 func TestSQLRepository_NonDuoSeatUpdates_SeatLimitReached(t *testing.T) {
 	for _, plan := range []string{"small_team", "company"} {
-		for _, operation := range []string{"reactivate", "promote"} {
+		operations := []string{"reactivate", "promote"}
+		if plan == "company" {
+			operations = []string{"reactivate"}
+		}
+		for _, operation := range operations {
 			t.Run(plan+"/"+operation, func(t *testing.T) {
+				if plan == "company" && operation == "promote" {
+					// An active company administrator already occupies
+					// a seat. This transition belongs in the success test.
+					return
+				}
 				db, mock, err := sqlmock.New()
 				if err != nil {
 					t.Fatal(err)
@@ -1805,7 +1815,7 @@ func TestSQLRepository_NonDuoSeatUpdates_SeatLimitReached(t *testing.T) {
 						[]string{"id", "owner_id"},
 					).AddRow(10, 25))
 
-				mock.ExpectQuery("SELECT sp.plan_type, sp.cleaner_seat_limit").
+				mock.ExpectQuery(`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\)`).
 					WithArgs(uint(10)).
 					WillReturnRows(sqlmock.NewRows(
 						[]string{"plan_type", "cleaner_seat_limit"},
@@ -1823,7 +1833,7 @@ func TestSQLRepository_NonDuoSeatUpdates_SeatLimitReached(t *testing.T) {
 					).AddRow(role, status))
 
 				mock.ExpectQuery("SELECT COUNT").
-					WithArgs(uint(10)).
+					WithArgs(uint(10), plan).
 					WillReturnRows(sqlmock.NewRows(
 						[]string{"count"},
 					).AddRow(3))
@@ -1890,7 +1900,7 @@ func TestSQLRepository_NonDuoSeatUpdates_Success(t *testing.T) {
 						[]string{"id", "owner_id"},
 					).AddRow(10, 25))
 
-				mock.ExpectQuery("SELECT sp.plan_type, sp.cleaner_seat_limit").
+				mock.ExpectQuery(`(?s)SELECT sp\.plan_type, \(CASE WHEN sp\.plan_type = 'company' AND sp\.subscription_tier IN .*company_paid_seat_entitlements.*pse\.plan_id = sp\.id.*pse\.stripe_subscription_id = us\.stripe_subscription_id.*pse\.billing_interval = sp\.billing_interval.*pse\.paid_period_end > NOW\(\).*pse\.paid_period_end <= us\.current_period_end.*ELSE sp\.cleaner_seat_limit END\)`).
 					WithArgs(uint(10)).
 					WillReturnRows(sqlmock.NewRows(
 						[]string{"plan_type", "cleaner_seat_limit"},
@@ -1907,11 +1917,13 @@ func TestSQLRepository_NonDuoSeatUpdates_Success(t *testing.T) {
 						[]string{"role", "status"},
 					).AddRow(role, status))
 
-				mock.ExpectQuery("SELECT COUNT").
-					WithArgs(uint(10)).
-					WillReturnRows(sqlmock.NewRows(
-						[]string{"count"},
-					).AddRow(2))
+				if plan != "company" || operation != "promote" {
+					mock.ExpectQuery("SELECT COUNT").
+						WithArgs(uint(10), plan).
+						WillReturnRows(sqlmock.NewRows(
+							[]string{"count"},
+						).AddRow(2))
+				}
 
 				field, value := "status", "active"
 				if operation == "promote" {

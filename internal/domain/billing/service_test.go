@@ -15,6 +15,10 @@ import (
 )
 
 type MockRepository struct {
+	checkoutFamilyErr    error
+	checkoutFamilyCalls  int
+	checkoutFamilyUserID uint
+	checkoutFamilyPlanID uint
 	pricedRenewalCalled  bool
 	pricedRenewalPlanID  uint
 	pricedRenewalPriceID string
@@ -5189,4 +5193,16 @@ func (m *mockJobsRepository) PublishPaidJobAtomic(
 	}
 
 	return &published, nil
+}
+
+func (m *MockRepository) AuthorizeCheckoutFamily(
+	ctx context.Context,
+	userID uint,
+	planID uint,
+) error {
+	m.checkoutFamilyCalls++
+	m.checkoutFamilyUserID = userID
+	m.checkoutFamilyPlanID = planID
+
+	return m.checkoutFamilyErr
 }
