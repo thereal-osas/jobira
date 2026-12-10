@@ -1,15 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, Loader2, MapPin, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Activity, CheckCircle2, Clock, Loader2, MapPin, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { PublicShell } from "@/components/jobira/shell";
 import { JobCard, PageIntro, SearchBar } from "@/components/jobira/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { jobsApi, applicationsApi, type Job, ApiError } from "@/lib/api";
+import { jobsApi, applicationsApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { JobPulseCard, SaveJobButton } from "@/components/jobira/engagement";
+import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 
 export const Route = createFileRoute("/jobs")({
   head: () => ({
@@ -25,64 +27,7 @@ export const Route = createFileRoute("/jobs")({
   component: JobsPage,
 });
 
-const fallbackJobs: Array<Job & { company?: string }> = [
-  {
-    id: 1,
-    client_id: 101,
-    title: "Office Cleaning Professional",
-    company: "North & Co. Workspaces",
-    location: "Manchester",
-    budget: 18,
-    job_type: "Commercial",
-    listing_type: "shift",
-    status: "open",
-    description: "Join a trusted facilities team looking after two premium city-centre offices. Consistent evening hours and all cleaning supplies provided.",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 2,
-    client_id: 102,
-    title: "Housekeeping Specialist",
-    company: "The Harrington Collection",
-    location: "London",
-    budget: 145,
-    job_type: "Contract",
-    listing_type: "job",
-    status: "open",
-    description: "Support a small portfolio of serviced apartments with flexible weekday scheduling and repeat bookings.",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 3,
-    client_id: 103,
-    title: "End of Tenancy Cleaner",
-    company: "MoveWell Property",
-    location: "Birmingham",
-    budget: 180,
-    job_type: "Flexible",
-    listing_type: "job",
-    status: "open",
-    description: "Experienced detail-focused cleaner wanted for regular end-of-tenancy appointments across central Birmingham.",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 4,
-    client_id: 104,
-    title: "Domestic Cleaning Partner",
-    company: "Kindred Homes",
-    location: "Leeds",
-    budget: 15,
-    job_type: "Part-time",
-    listing_type: "shift",
-    status: "open",
-    description: "Build a consistent local schedule with friendly clients and simple weekly bookings.",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-];
+const PAGE_SIZE = 50;
 
 function JobsPage() {
   const { isAuthenticated, user } = useAuth();
@@ -99,20 +44,16 @@ function JobsPage() {
   const [applyError, setApplyError] = useState<string | null>(null);
   const [applySuccess, setApplySuccess] = useState(false);
 
-  // Fetch live jobs from API
-  const { data: apiJobs, isLoading } = useQuery({
+  // Open jobs, newest first, 50 at a time (GET /jobs is paged).
+  const jobsQuery = useInfiniteQuery({
     queryKey: ["jobs", "public-list"],
-    queryFn: async () => {
-      try {
-        const result = await jobsApi.list();
-        return result && result.length > 0 ? result : fallbackJobs;
-      } catch {
-        return fallbackJobs;
-      }
-    },
+    queryFn: ({ pageParam }) => jobsApi.list(undefined, { limit: PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) => (lastPage.length < PAGE_SIZE ? undefined : pages.length * PAGE_SIZE),
   });
+  const isLoading = jobsQuery.isLoading;
 
-  const jobsList = apiJobs ?? fallbackJobs;
+  const jobsList = useMemo(() => jobsQuery.data?.pages.flat() ?? [], [jobsQuery.data]);
 
   // Filtered jobs
   const filteredJobs = useMemo(() => {
@@ -208,8 +149,11 @@ function JobsPage() {
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold">
-                {isLoading ? "Searching..." : `${filteredJobs.length} opportunities available`}
+                {isLoading ? "Searching..." : `${filteredJobs.length} ${filteredJobs.length === 1 ? "opportunity" : "opportunities"} available`}
               </span>
+              <Link to="/job-pulse" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-leaf underline-offset-2 hover:underline">
+                <Activity className="h-3.5 w-3.5" aria-hidden="true" /> See where demand is
+              </Link>
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery("")}
@@ -242,7 +186,13 @@ function JobsPage() {
             </div>
           </div>
 
-          {filteredJobs.length === 0 ? (
+          {jobsQuery.isLoading ? (
+            <StatePanel kind="loading" title="Loading jobs…" />
+          ) : jobsQuery.isError ? (
+            <ErrorState error={jobsQuery.error} onRetry={() => void jobsQuery.refetch()} />
+          ) : jobsList.length === 0 ? (
+            <StatePanel kind="empty" title="No open jobs right now" message="New jobs are posted every day. Set up a job alert from your dashboard to hear about them first." />
+          ) : filteredJobs.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border p-12 text-center">
               <Sparkles className="mx-auto h-8 w-8 text-muted-foreground" />
               <h3 className="mt-4 font-display text-lg font-semibold">No jobs match your search</h3>
@@ -268,21 +218,27 @@ function JobsPage() {
                   <JobCard
                     key={`${item.id}-${index}`}
                     title={item.title}
-                    company={(item as Record<string, any>).company || "Verified Client"}
+                    company={"Jobira client"}
                     location={item.location}
                     pay={formatPay(item.budget, item.listing_type)}
                     selected={selectedIdx === index}
                     onClick={() => setSelectedIdx(index)}
                   />
                 ))}
+                {jobsQuery.hasNextPage && (
+                  <Button variant="outline" className="w-full" onClick={() => void jobsQuery.fetchNextPage()} disabled={jobsQuery.isFetchingNextPage}>
+                    {jobsQuery.isFetchingNextPage && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Load more jobs
+                  </Button>
+                )}
               </div>
 
               {/* Job Details Sidebar */}
               {activeJob && (
-                <aside className="h-fit rounded-lg border border-border bg-card p-6 shadow-sm lg:sticky lg:top-24">
+                <aside className="h-fit rounded-xl border border-primary/20 bg-soft-green/60 p-6 shadow-sm lg:sticky lg:top-24">
                   <div className="flex items-center justify-between">
                     <p className="section-kicker">Opportunity Details</p>
-                    <span className="rounded-sm bg-soft-green px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-brand-leaf">
+                    <span className="rounded-sm bg-card px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-brand-leaf">
                       {activeJob.status || "Active"}
                     </span>
                   </div>
@@ -291,7 +247,7 @@ function JobsPage() {
                     {activeJob.title}
                   </h2>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    {(activeJob as Record<string, any>).company || "Jobira Client"}
+                    Jobira client
                   </p>
 
                   <div className="mt-6 flex flex-wrap gap-5 border-y border-border py-4 text-sm">
@@ -308,6 +264,15 @@ function JobsPage() {
                     </strong>
                   </div>
 
+                  {user?.role === "cleaner" && (
+                    <div className="mt-4 flex justify-end">
+                      <SaveJobButton jobId={activeJob.id} />
+                    </div>
+                  )}
+                  <div className="mt-4">
+                    <JobPulseCard jobId={activeJob.id} />
+                  </div>
+
                   <h3 className="mt-6 font-display font-semibold">About the role</h3>
                   <p className="mt-3 text-sm leading-7 text-muted-foreground">
                     {activeJob.description}
@@ -316,7 +281,7 @@ function JobsPage() {
                   <h3 className="mt-6 font-display font-semibold">Requirements</h3>
                   <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
                     <li>• Reliable, professional, and friendly attitude</li>
-                    <li>• Relevant experience in cleaning or housekeeping</li>
+                    <li>• Relevant experience for the work described</li>
                     <li>• Eligibility to work in the UK</li>
                   </ul>
 
@@ -327,7 +292,7 @@ function JobsPage() {
                         Apply for this role
                       </Button>
                     ) : (
-                      <div className="rounded-lg border border-border bg-secondary/50 p-4 text-center">
+                      <div className="rounded-lg border border-border bg-card p-4 text-center">
                         <p className="text-xs text-muted-foreground">
                           Sign in to submit your proposal for this opportunity.
                         </p>
@@ -406,7 +371,7 @@ function JobsPage() {
                     className="mt-1.5"
                   />
                   <p className="mt-1 text-[0.68rem] text-muted-foreground">
-                    State your fee for this clean. Client suggested budget is £{activeJob.budget}.
+                    State your fee for this job. Client suggested budget is £{activeJob.budget}.
                   </p>
                 </div>
 

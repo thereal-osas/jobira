@@ -1,36 +1,52 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-
-type Theme = "light" | "dark";
-type ThemeContextValue = { theme: Theme; toggleTheme: () => void };
-
-const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { currentTheme, nextThemeChange, ThemeContext, writeOverride } from "@/lib/theme";
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("light");
+  const [state, setState] = useState(() => currentTheme());
+  const { theme, followsTime } = state;
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("jobira-theme");
-    const next = saved === "dark" || saved === "light"
-      ? saved
-      : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    setTheme(next);
-    document.documentElement.classList.toggle("dark", next === "dark");
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
+
+  // Re-check at the next sunrise/evening switch (when a manual choice also
+  // expires), and whenever the tab comes back into view, because timers
+  // in background tabs and sleeping laptops fire late.
+  useEffect(() => {
+    const refresh = () =>
+      setState((previous) => {
+        const next = currentTheme();
+        return next.theme === previous.theme && next.followsTime === previous.followsTime ? previous : next;
+      });
+    const delay = Math.max(1000, nextThemeChange().getTime() - Date.now() + 1000);
+    const timer = window.setTimeout(refresh, delay);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [state]);
+
+  const toggleTheme = useCallback(() => {
+    setState((current) => {
+      const next = current.theme === "light" ? "dark" : "light";
+      writeOverride({ theme: next, until: nextThemeChange().getTime() });
+      return { theme: next, followsTime: false };
+    });
   }, []);
 
-  const toggleTheme = () => {
-    setTheme((current) => {
-      const next = current === "light" ? "dark" : "light";
-      document.documentElement.classList.toggle("dark", next === "dark");
-      window.localStorage.setItem("jobira-theme", next);
-      return next;
-    });
-  };
+  const followTimeOfDay = useCallback(() => {
+    writeOverride(null);
+    setState(currentTheme());
+  }, []);
 
-  return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;
-}
+  const value = useMemo(() => ({ theme, followsTime, toggleTheme, followTimeOfDay }), [theme, followsTime, toggleTheme, followTimeOfDay]);
 
-export function useTheme() {
-  const context = useContext(ThemeContext);
-  if (!context) throw new Error("useTheme must be used inside ThemeProvider");
-  return context;
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

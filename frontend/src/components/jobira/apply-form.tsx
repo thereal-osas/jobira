@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Textarea } from "@/components/ui/textarea";
 import { applicationsApi } from "@/lib/api";
 import { classifyApiError, errorMessage } from "@/lib/api-errors";
@@ -75,14 +75,13 @@ export function ApplyForm({
           <label htmlFor={`rate-${jobId}`} className="text-xs font-semibold text-muted-foreground">
             Your proposed rate (£)
           </label>
-          <Input
+          <NumberInput
             id={`rate-${jobId}`}
-            type="number"
             min={0}
             step={1}
             className="mt-1.5 w-32 text-xs"
             value={proposedRate}
-            onChange={(e) => setProposedRate(Number(e.target.value))}
+            onValueChange={setProposedRate}
           />
         </div>
         <Button type="submit" size="sm" disabled={applyMutation.isPending}>

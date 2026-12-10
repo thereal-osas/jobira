@@ -15,8 +15,10 @@ import { errorMessage, isApiErrorStatus } from "@/lib/api-errors";
 import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { CleanerCode, MyJobiraId } from "@/components/jobira/cleaner-name";
 
 export const Route = createFileRoute("/cleaner/profile")({
   head: () => ({
@@ -37,6 +39,15 @@ const serviceOptions = [
   "Carpet & Upholstery",
   "Window Cleaning",
   "Airbnb Turnover",
+  // Jobira isn't only for cleaners.
+  "Housekeeping",
+  "Laundry & Ironing",
+  "Estate & Letting Agent",
+  "Property Management",
+  "Handyman & Repairs",
+  "Gardening",
+  "Home Help & Care",
+  "Childcare & Nanny",
 ];
 
 const availabilityLabels: Record<AvailabilityStatus, string> = {
@@ -205,6 +216,11 @@ function ProfileForm({ profile }: { profile?: CleanerProfile }) {
               ? "Create your profile so clients can find you and you can apply for jobs."
               : "Control what clients see when browsing professionals or viewing your proposals."}
           </p>
+          {user && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Your Jobira user ID is <strong className="text-foreground">{user.id}</strong>. A cleaning company needs it to add you to its team.
+            </p>
+          )}
         </div>
 
         <Button onClick={handleSave} disabled={saveMutation.isPending}>
@@ -238,6 +254,8 @@ function ProfileForm({ profile }: { profile?: CleanerProfile }) {
                 <Input id="profile-name" className="bg-muted/40" value={user?.full_name ?? ""} disabled />
               </Field>
 
+              {user?.public_code && <MyJobiraId code={user.public_code} />}
+
               <Field label="Bio" htmlFor="profile-bio" required>
                 <Textarea
                   id="profile-bio"
@@ -249,14 +267,13 @@ function ProfileForm({ profile }: { profile?: CleanerProfile }) {
               </Field>
 
               <Field label="Years of experience" htmlFor="profile-experience">
-                <Input
+                <NumberInput
                   id="profile-experience"
-                  type="number"
                   min={0}
                   max={60}
                   className="text-xs"
                   value={experienceYears}
-                  onChange={(e) => setExperienceYears(Number(e.target.value))}
+                  onValueChange={setExperienceYears}
                 />
               </Field>
             </div>
@@ -325,14 +342,13 @@ function ProfileForm({ profile }: { profile?: CleanerProfile }) {
               <Field label="Hourly rate (£, whole pounds)" htmlFor="profile-rate">
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs font-bold text-muted-foreground">£</span>
-                  <Input
+                  <NumberInput
                     id="profile-rate"
-                    type="number"
                     min={0}
                     step={1}
                     className="pl-7 text-xs font-bold"
                     value={hourlyRate}
-                    onChange={(e) => setHourlyRate(Number(e.target.value))}
+                    onValueChange={setHourlyRate}
                   />
                 </div>
               </Field>
@@ -424,7 +440,10 @@ function ProfileForm({ profile }: { profile?: CleanerProfile }) {
                   {(user?.full_name ?? "").slice(0, 2).toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold">{user?.full_name}</p>
+                  <p className="flex items-center gap-1.5 text-sm font-bold">
+                    <span className="truncate">{user?.full_name}</span>
+                    <CleanerCode code={user?.public_code} />
+                  </p>
                   <p className="truncate text-[11px] text-muted-foreground">{location || "Location not set"}</p>
                 </div>
               </div>

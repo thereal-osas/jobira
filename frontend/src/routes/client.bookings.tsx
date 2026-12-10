@@ -1,422 +1,260 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  CalendarDays,
-  Check,
-  CheckCircle2,
-  Clock,
-  Loader2,
-  MapPin,
-  MessageCircle,
-  Play,
-  RotateCcw,
-  Star,
-  XCircle,
-} from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { AlertTriangle, CheckCircle2, Heart, Info, MessageCircle, RotateCcw, Star, XCircle } from "lucide-react";
 import { PortalTitle } from "@/components/jobira/portal-shell";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { bookingsApi, type Booking, ApiError } from "@/lib/api";
 import { ChatModal } from "@/components/jobira/chat-modal";
+import { Notice, type NoticeValue } from "@/components/jobira/dialog";
+import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
+import {
+  BookAgainDialog,
+  BookingCard,
+  BookingDetailsDialog,
+  CancelBookingDialog,
+  CloseBookingDialog,
+  FilterTabs,
+  ReportNoShowDialog,
+} from "@/components/jobira/bookings";
+import { Button } from "@/components/ui/button";
+import { preferredCleanersApi } from "@/lib/api";
+import { errorMessage } from "@/lib/api-errors";
+import { bookingTitle, canReportNoShow, scheduledTime, useInvalidateBookings, useMyBookings, type BookingItem } from "@/lib/bookings";
+import { useCleanerNames } from "@/lib/cleaner-names";
 
 export const Route = createFileRoute("/client/bookings")({
   head: () => ({
     meta: [
       { title: "My Bookings | Jobira" },
       { name: "description", content: "View, manage and track your cleaning bookings on Jobira." },
-      { property: "og:title", content: "My Bookings | Jobira" },
-      { property: "og:description", content: "View, manage and track your cleaning bookings on Jobira." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: BookingsPage,
+  component: ClientBookingsPage,
 });
 
-const fallbackBookings: Array<Booking & { cleaner_name?: string; job_title?: string; price?: number; location?: string }> = [
-  {
-    id: 101,
-    job_id: 1,
-    client_id: 1,
-    cleaner_id: 201,
-    cleaner_name: "Sarah M.",
-    job_title: "Regular Home Clean",
-    status: "completed",
-    price: 60,
-    location: "12 Maple Road, London E3",
-    scheduled_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-    created_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-    updated_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 102,
-    job_id: 2,
-    client_id: 1,
-    cleaner_id: 202,
-    cleaner_name: "Daniel K.",
-    job_title: "Deep End of Tenancy Clean",
-    status: "confirmed",
-    price: 180,
-    location: "21 Marsh Wall, Canary Wharf",
-    scheduled_at: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 103,
-    job_id: 3,
-    client_id: 1,
-    cleaner_id: 203,
-    cleaner_name: "CleanPro Services",
-    job_title: "Commercial Office Evening Clean",
-    status: "in_progress",
-    price: 120,
-    location: "12 Curtain Road, Shoreditch",
-    scheduled_at: new Date().toISOString(),
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-];
+const tabs = [
+  { value: "upcoming", label: "Upcoming", statuses: ["pending", "confirmed"] },
+  { value: "in_progress", label: "In progress", statuses: ["in_progress"] },
+  { value: "to_close", label: "To close out", statuses: ["completed"] },
+  { value: "history", label: "History", statuses: ["closed", "cancelled"] },
+  { value: "all", label: "All", statuses: [] },
+] as const;
 
-function BookingsPage() {
-  const queryClient = useQueryClient();
-  const [tab, setTab] = useState("All");
-  const [activeRebook, setActiveRebook] = useState<typeof fallbackBookings[0] | null>(null);
-  const [rebookStep, setRebookStep] = useState(0);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [chatBooking, setChatBooking] = useState<{ id: number; name?: string } | null>(null);
+type Tab = (typeof tabs)[number]["value"];
 
-  // Fetch client bookings from API
-  const { data: bookings, isLoading } = useQuery({
-    queryKey: ["client", "bookings"],
-    queryFn: async () => {
-      try {
-        const result = await bookingsApi.listMine();
-        if (result && result.length > 0) {
-          return result.map((b, idx) => ({
-            ...b,
-            cleaner_name: `Professional #${b.cleaner_id}`,
-            job_title: `Cleaning Booking #${b.id}`,
-            price: 60 + (idx % 3) * 40,
-            location: "Scheduled Location",
-          }));
-        }
-        return fallbackBookings;
-      } catch {
-        return fallbackBookings;
-      }
-    },
-  });
+type ActiveDialog = { kind: "details" | "cancel" | "close" | "no-show" | "book-again"; item: BookingItem } | null;
 
-  // Booking status mutations
-  const completeMutation = useMutation({
-    mutationFn: async (id: number) => {
-      return await bookingsApi.complete(id);
-    },
+function ClientBookingsPage() {
+  const [tab, setTab] = useState<Tab>("upcoming");
+  const [dialog, setDialog] = useState<ActiveDialog>(null);
+  const [chat, setChat] = useState<{ id: number; name: string } | null>(null);
+  const [notice, setNotice] = useState<NoticeValue | null>(null);
+  const { bookingsQuery, historyQuery, items } = useMyBookings();
+  const invalidate = useInvalidateBookings();
+
+  const preferredQuery = useQuery({ queryKey: ["preferred-cleaners", "mine"], queryFn: preferredCleanersApi.listMine });
+  const preferredIds = new Set((preferredQuery.data ?? []).map((p) => p.cleaner_id));
+
+  const preferMutation = useMutation({
+    mutationFn: (cleanerId: number) => preferredCleanersApi.add(cleanerId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["client", "bookings"] });
+      invalidate();
+      setNotice({ tone: "success", text: "Added to your preferred cleaners." });
     },
-    onError: (err: unknown) => {
-      if (err instanceof ApiError) setActionError(err.message);
-    },
+    onError: (err) => setNotice({ tone: "error", text: errorMessage(err, "Could not add this cleaner as preferred.") }),
   });
 
-  const cancelMutation = useMutation({
-    mutationFn: async (id: number) => {
-      return await bookingsApi.cancel(id, "Cancelled by client request.");
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["client", "bookings"] });
-    },
-    onError: (err: unknown) => {
-      if (err instanceof ApiError) setActionError(err.message);
-    },
-  });
+  const counts = Object.fromEntries(
+    tabs.map((t) => [t.value, t.statuses.length === 0 ? items.length : items.filter((i) => (t.statuses as readonly string[]).includes(i.booking.status)).length]),
+  ) as Record<Tab, number>;
 
-  const allBookings = bookings ?? fallbackBookings;
+  const current = tabs.find((t) => t.value === tab)!;
+  const visible = items
+    .filter((i) => current.statuses.length === 0 || (current.statuses as readonly string[]).includes(i.booking.status))
+    .sort((a, b) => (tab === "upcoming" ? scheduledTime(a.booking) - scheduledTime(b.booking) : scheduledTime(b.booking) - scheduledTime(a.booking)));
 
-  const filteredBookings = allBookings.filter((b) => {
-    if (tab === "All") return true;
-    if (tab === "Upcoming") return b.status === "confirmed" || b.status === "pending";
-    if (tab === "In progress") return b.status === "in_progress";
-    if (tab === "Completed") return b.status === "completed" || b.status === "closed";
-    if (tab === "Cancelled") return b.status === "cancelled";
-    return true;
-  });
+  // Older bookings may have no work history yet, so look those names up.
+  const lookUpName = useCleanerNames(items.filter((i) => !i.history?.cleaner_name).map((i) => i.booking.cleaner_id));
+  const cleanerName = (item: BookingItem) => item.history?.cleaner_name || lookUpName(item.booking.cleaner_id);
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "confirmed":
-        return <span className="rounded bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent">Confirmed</span>;
-      case "in_progress":
-        return <span className="rounded bg-warning/20 px-2 py-0.5 text-xs font-semibold text-warning">In Progress</span>;
-      case "completed":
-      case "closed":
-        return <span className="rounded bg-soft-green px-2 py-0.5 text-xs font-semibold text-brand-leaf">Completed</span>;
-      case "cancelled":
-        return <span className="rounded bg-destructive/15 px-2 py-0.5 text-xs font-semibold text-destructive">Cancelled</span>;
-      default:
-        return <span className="rounded bg-secondary px-2 py-0.5 text-xs capitalize">{status}</span>;
-    }
+  const finish = (text: string) => {
+    setDialog(null);
+    setNotice({ tone: "success", text });
   };
 
   return (
     <>
       <PortalTitle
-        title="My Bookings"
-        description="View, manage status transitions and rebook your trusted cleaning appointments."
+        title="My bookings"
+        description="Track each booking from request to close-out, and rebook the cleaners you trust."
+        action={
+          <Button variant="outline" asChild>
+            <Link to="/client/rebook">
+              <RotateCcw className="h-4 w-4" />
+              Rebook & preferred
+            </Link>
+          </Button>
+        }
       />
 
-      {actionError && (
-        <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-          {actionError}
-        </div>
-      )}
+      {notice && <Notice notice={notice} onDismiss={() => setNotice(null)} />}
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-border">
-        {["All", "Upcoming", "In progress", "Completed", "Cancelled"].map((item) => (
-          <Button
-            key={item}
-            variant="ghost"
-            onClick={() => setTab(item)}
-            className={
-              tab === item ? "border-b-2 border-accent text-accent font-semibold" : "text-muted-foreground"
-            }
-          >
-            {item}
-          </Button>
-        ))}
-      </div>
+      <section className="dashboard-card mt-4">
+        <header className="border-b border-border p-4">
+          <FilterTabs
+            label="Filter bookings"
+            value={tab}
+            onChange={setTab}
+            tabs={tabs.map((t) => ({ value: t.value, label: t.label, count: t.value === "to_close" ? counts[t.value] : undefined }))}
+          />
+        </header>
 
-      {/* Bookings Feed */}
-      <div className="mt-4 space-y-3">
-        {isLoading ? (
-          <div className="p-12 text-center text-sm text-muted-foreground">
-            <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
-            <p className="mt-2">Loading your bookings...</p>
-          </div>
-        ) : filteredBookings.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-10 text-center">
-            <CalendarDays className="mx-auto h-8 w-8 text-muted-foreground" />
-            <h3 className="mt-3 font-display font-semibold">No bookings in this tab</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Book a verified professional to schedule your next appointment.
-            </p>
-            <Button variant="outline" className="mt-4" asChild>
-              <Link to="/professionals">Browse professionals</Link>
-            </Button>
-          </div>
-        ) : (
-          filteredBookings.map((b) => (
-            <article
-              key={b.id}
-              className="dashboard-card grid gap-4 p-5 lg:grid-cols-[1fr_auto] lg:items-center"
-            >
-              <div className="flex items-start gap-4">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-soft-green">
-                  <CalendarDays className="h-6 w-6 text-brand-leaf" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    {getStatusBadge(b.status)}
-                    <span className="text-xs text-muted-foreground">Booking #{b.id}</span>
-                  </div>
-                  <h2 className="mt-1 font-display text-base font-semibold">{b.job_title}</h2>
-                  <p className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1">
-                      <Clock className="h-3 w-3" />
-                      {b.scheduled_at ? new Date(b.scheduled_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "Flexible"}
-                    </span>
-                    <span>•</span>
-                    <span className="flex items-center gap-1">
-                      <MapPin className="h-3 w-3" />
-                      {b.location}
-                    </span>
-                    <span>•</span>
-                    <span className="font-medium text-foreground">With {b.cleaner_name}</span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-3 lg:border-t-0 lg:pt-0">
-                <strong className="text-base font-bold text-foreground">£{b.price}</strong>
-
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setChatBooking({ id: b.id, name: b.cleaner_name })}
-                >
-                  <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
-                  Chat
+        <div className="space-y-3 p-4">
+          {bookingsQuery.isLoading ? (
+            <StatePanel kind="loading" title="Loading your bookings…" />
+          ) : bookingsQuery.isError ? (
+            <ErrorState error={bookingsQuery.error} onRetry={() => void bookingsQuery.refetch()} />
+          ) : items.length === 0 ? (
+            <StatePanel
+              kind="empty"
+              title="No bookings yet"
+              message="Accept an applicant on one of your jobs, then book them from the applicants list."
+              action={
+                <Button asChild size="sm">
+                  <Link to="/client/jobs">Go to my jobs</Link>
                 </Button>
+              }
+            />
+          ) : visible.length === 0 ? (
+            <StatePanel kind="empty" compact title="No bookings in this tab" />
+          ) : (
+            <>
+              {historyQuery.isError && (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                  Job titles and names are unavailable right now, so bookings show their IDs.
+                </p>
+              )}
+              {visible.map((item) => {
+                const { booking } = item;
+                const active = ["pending", "confirmed", "in_progress"].includes(booking.status);
+                const finished = booking.status === "completed" || booking.status === "closed";
 
-                {/* Status-driven actions */}
-                {b.status === "in_progress" && (
-                  <Button
-                    size="sm"
-                    disabled={completeMutation.isPending}
-                    onClick={() => completeMutation.mutate(b.id)}
+                return (
+                  <BookingCard
+                    key={booking.id}
+                    item={item}
+                    counterpart="cleaner"
+                    actions={
+                      <>
+                        {booking.status === "completed" && (
+                          <Button size="sm" onClick={() => setDialog({ kind: "close", item })}>
+                            <Star className="h-4 w-4" />
+                            Close out & rate
+                          </Button>
+                        )}
+                        {finished && (
+                          <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "book-again", item })}>
+                            <RotateCcw className="h-4 w-4" />
+                            Book again
+                          </Button>
+                        )}
+                        {finished &&
+                          (preferredIds.has(booking.cleaner_id) ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-leaf">
+                              <Heart className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                              Preferred
+                            </span>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={preferMutation.isPending || !preferredQuery.isSuccess}
+                              onClick={() => preferMutation.mutate(booking.cleaner_id)}
+                            >
+                              <Heart className="h-4 w-4" />
+                              Set as preferred
+                            </Button>
+                          ))}
+                        {canReportNoShow(booking) && (
+                          <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "no-show", item })}>
+                            <AlertTriangle className="h-4 w-4" />
+                            Report no-show
+                          </Button>
+                        )}
+                        {booking.status !== "cancelled" && (
+                          <Button size="sm" variant="outline" onClick={() => setChat({ id: booking.id, name: cleanerName(item) })}>
+                            <MessageCircle className="h-4 w-4" />
+                            Chat
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "details", item })}>
+                          <CheckCircle2 className="h-4 w-4" />
+                          Details
+                        </Button>
+                        {active && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => setDialog({ kind: "cancel", item })}
+                          >
+                            <XCircle className="h-4 w-4" />
+                            Cancel
+                          </Button>
+                        )}
+                      </>
+                    }
                   >
-                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
-                    Mark Completed
-                  </Button>
-                )}
+                    {booking.status === "pending" && (
+                      <p className="mt-2 text-xs text-muted-foreground">Waiting for {cleanerName(item)} to confirm.</p>
+                    )}
+                  </BookingCard>
+                );
+              })}
+            </>
+          )}
+        </div>
+      </section>
 
-                {(b.status === "confirmed" || b.status === "pending") && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-destructive hover:bg-destructive/10"
-                    disabled={cancelMutation.isPending}
-                    onClick={() => cancelMutation.mutate(b.id)}
-                  >
-                    Cancel
-                  </Button>
-                )}
-
-                {b.status === "completed" && (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      asChild
-                    >
-                      <Link to="/client/reviews">Leave Review</Link>
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setActiveRebook(b);
-                        setRebookStep(0);
-                      }}
-                    >
-                      <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                      Rebook
-                    </Button>
-                  </>
-                )}
-              </div>
-            </article>
-          ))
-        )}
-      </div>
-
-      {/* Interactive Rebooking Stepper Modal */}
-      {activeRebook && (
-        <section className="dashboard-card mt-6 p-6">
-          <div className="flex items-center justify-between border-b border-border pb-4">
-            <div>
-              <p className="section-kicker">Quick Rebook</p>
-              <h3 className="font-display text-xl font-bold">
-                Rebooking {activeRebook.job_title} with {activeRebook.cleaner_name}
-              </h3>
-            </div>
-            <Button variant="ghost" size="sm" onClick={() => setActiveRebook(null)}>
-              Done
-            </Button>
-          </div>
-
-          <div className="mt-6 grid gap-4 xl:grid-cols-4">
-            <article className={`dashboard-card p-5 ${rebookStep >= 0 ? "" : "opacity-55"}`}>
-              <span className="section-kicker">1 · Confirm details</span>
-              <h4 className="mt-2 font-display text-sm font-semibold">Check your booking</h4>
-              <div className="mt-4 space-y-2.5">
-                <Input value={activeRebook.job_title} readOnly />
-                <Input type="date" defaultValue={new Date(Date.now() + 3 * 86400000).toISOString().split("T")[0]} />
-                <Input value="10:00 – 12:00" readOnly />
-                <Input value={activeRebook.location} readOnly />
-                <Textarea defaultValue="Same requirements as last time please. Thank you!" />
-              </div>
-              <Button className="mt-4 w-full" size="sm" onClick={() => setRebookStep(1)}>
-                Continue <ArrowRight className="ml-1 h-3.5 w-3.5" />
-              </Button>
-            </article>
-
-            <article className={`dashboard-card p-5 ${rebookStep >= 1 ? "" : "opacity-55"}`}>
-              <span className="section-kicker">2 · Review & confirm</span>
-              <h4 className="mt-2 font-display text-sm font-semibold">Review your request</h4>
-              <div className="mt-5 space-y-3 text-xs leading-5">
-                <p className="flex items-center gap-2">
-                  <CalendarDays className="h-4 w-4 text-accent" /> {activeRebook.job_title}
-                </p>
-                <p className="flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-accent" /> 10:00–12:00
-                </p>
-                <p className="flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-accent" /> {activeRebook.location}
-                </p>
-                <p className="border-t border-border pt-3 font-semibold text-sm">
-                  Estimated fee <span className="float-right text-foreground">£{activeRebook.price}</span>
-                </p>
-              </div>
-              <Button
-                className="mt-6 w-full"
-                size="sm"
-                disabled={rebookStep < 1}
-                onClick={() => setRebookStep(2)}
-              >
-                Send request <ArrowRight className="ml-1 h-3.5 w-3.5" />
-              </Button>
-            </article>
-
-            <article className={`dashboard-card p-5 text-center ${rebookStep >= 2 ? "" : "opacity-55"}`}>
-              <span className="section-kicker">3 · Cleaner confirms</span>
-              <div className="mx-auto mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-accent/10">
-                <MessageCircle className="h-6 w-6 text-accent" />
-              </div>
-              <h4 className="mt-4 font-display text-sm font-semibold">
-                {rebookStep >= 2 ? "Request sent!" : "Ready to send"}
-              </h4>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {activeRebook.cleaner_name} will be notified immediately to confirm availability.
-              </p>
-              <Button
-                className="mt-6 w-full"
-                size="sm"
-                variant="outline"
-                disabled={rebookStep < 2}
-                onClick={() => setRebookStep(3)}
-              >
-                Cleaner confirms <ArrowRight className="ml-1 h-3.5 w-3.5" />
-              </Button>
-            </article>
-
-            <article className={`dashboard-card p-5 text-center ${rebookStep >= 3 ? "" : "opacity-55"}`}>
-              <span className="section-kicker">4 · Rebooking confirmed</span>
-              <div className="mx-auto mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-soft-green">
-                <Check className="h-6 w-6 text-brand-leaf" />
-              </div>
-              <h4 className="mt-4 font-display text-sm font-semibold">
-                {rebookStep >= 3 ? "Booking Confirmed!" : "Awaiting confirmation"}
-              </h4>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {activeRebook.cleaner_name} has accepted your rebooking slot.
-              </p>
-              <Button
-                className="mt-6 w-full"
-                size="sm"
-                disabled={rebookStep < 3}
-                onClick={() => setActiveRebook(null)}
-              >
-                Done
-              </Button>
-            </article>
-          </div>
-        </section>
+      {dialog?.kind === "details" && (
+        <BookingDetailsDialog booking={dialog.item.booking} title={bookingTitle(dialog.item)} onClose={() => setDialog(null)} />
       )}
-
-      {chatBooking && (
-        <ChatModal
-          isOpen={!!chatBooking}
-          onClose={() => setChatBooking(null)}
-          bookingId={chatBooking.id}
-          recipientName={chatBooking.name}
+      {dialog?.kind === "cancel" && (
+        <CancelBookingDialog
+          booking={dialog.item.booking}
+          title={bookingTitle(dialog.item)}
+          onClose={() => setDialog(null)}
+          onDone={() => finish("Booking cancelled. The cleaner has been notified.")}
         />
       )}
+      {dialog?.kind === "close" && (
+        <CloseBookingDialog
+          booking={dialog.item.booking}
+          title={bookingTitle(dialog.item)}
+          cleanerName={cleanerName(dialog.item)}
+          onClose={() => setDialog(null)}
+          onDone={() => finish("Booking closed. Thanks for rating your cleaner.")}
+        />
+      )}
+      {dialog?.kind === "no-show" && (
+        <ReportNoShowDialog
+          booking={dialog.item.booking}
+          title={bookingTitle(dialog.item)}
+          onClose={() => setDialog(null)}
+          onDone={() => finish("No-show reported. The cleaner can respond before the Jobira team reviews it.")}
+        />
+      )}
+      {dialog?.kind === "book-again" && (
+        <BookAgainDialog
+          booking={dialog.item.booking}
+          title={bookingTitle(dialog.item)}
+          cleanerName={cleanerName(dialog.item)}
+          onClose={() => setDialog(null)}
+          onDone={() => finish(`New booking requested with ${cleanerName(dialog.item)}.`)}
+        />
+      )}
+
+      {chat && <ChatModal isOpen onClose={() => setChat(null)} bookingId={chat.id} recipientName={chat.name} />}
     </>
   );
 }

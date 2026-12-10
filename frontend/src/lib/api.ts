@@ -5,6 +5,8 @@ export interface UserPayload {
   full_name: string;
   email: string;
   role: UserRole;
+  /** Short, memorable account ID, e.g. JB-7KQ4M. */
+  public_code?: string;
   account_status?: string;
   created_at?: string;
   updated_at?: string;
@@ -78,6 +80,9 @@ export interface Application {
   viewed_at?: string;
   created_at: string;
   updated_at?: string;
+  /** Sent when a client lists the applicants for their own job. */
+  cleaner_name?: string;
+  cleaner_code?: string;
   /** Not sent by the backend; remove when the applications page is rebuilt. */
   job?: Job;
 }
@@ -263,6 +268,9 @@ export interface CreateApplicationRequest {
 export interface CleanerProfile {
   id: number;
   user_id: number;
+  /** Only sent by GET /profiles/search and GET /profiles/{userID}. */
+  full_name?: string;
+  public_code?: string;
   bio: string;
   location: string;
   country: string;
@@ -381,51 +389,202 @@ export interface ClientDashboardData {
   upgrade_message: string;
 }
 
+// Statuses set by bookings.Service: pending -> confirmed -> in_progress ->
+// completed -> closed, or cancelled from any state before completed.
+export type BookingStatus = "pending" | "confirmed" | "in_progress" | "completed" | "closed" | "cancelled";
+
+// "" or "none" when nothing has been reported.
+export type NoShowStatus = "" | "none" | "reported" | "disputed" | "confirmed" | "rejected";
+
 // bookings.Booking
 export interface Booking {
   id: number;
   job_id: number;
-  application_id?: number | null;
+  application_id: number | null;
   client_id: number;
   cleaner_id: number;
-  status: string;
-  scheduled_at?: string | null;
-  scheduled_end_at?: string | null;
+  status: BookingStatus | string;
+  scheduled_at: string | null;
+  scheduled_end_at: string | null;
   reminder_24h_sent_at?: string;
   reminder_2h_sent_at?: string;
-  completed_at?: string | null;
-  cancelled_at?: string | null;
-  cancellation_reason?: string;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  cancellation_reason: string;
   cancelled_by?: number;
-  no_show_status?: string;
+  no_show_status: NoShowStatus | string;
   no_show_reported_by?: number;
   no_show_reported_at?: string;
-  no_show_reason?: string;
-  no_show_response?: string;
+  no_show_reason: string;
+  no_show_response: string;
   no_show_responded_at?: string;
   no_show_reviewed_by?: number;
   no_show_reviewed_at?: string;
-  no_show_review_note?: string;
+  no_show_review_note: string;
   created_at: string;
   updated_at: string;
-  closed_at?: string | null;
-  closure_status?: string;
-  closure_comment?: string;
-  client_confirmed_completion?: boolean;
-  client_would_hire_again?: boolean | null;
-  client_rating?: number | null;
-  /** Not sent by the backend; remove when the bookings pages are rebuilt. */
-  job?: Job;
-  /** Not sent by the backend; remove when the bookings pages are rebuilt. */
-  client?: UserPayload;
+  closed_at: string | null;
+  closure_status: string;
+  closure_comment: string;
+  client_confirmed_completion: boolean;
+  client_would_hire_again: boolean | null;
+  client_rating: number | null;
 }
 
+// bookings.CreateBookingRequest. Times are RFC 3339; send both or neither.
 export interface CreateBookingRequest {
   job_id: number;
   cleaner_id: number;
   application_id?: number;
   scheduled_at: string;
+  scheduled_end_at: string;
+}
+
+// bookingtimeline.StatusHistory
+export interface BookingStatusHistory {
+  id: number;
+  booking_id: number;
+  changed_by: number | null;
+  from_status: string;
+  to_status: string;
+  note: string;
+  created_at: string;
+}
+
+// bookingtimeline.BookingTimeline
+export interface BookingTimeline {
+  booking_id: number;
+  current_status: string;
+  history: BookingStatusHistory[] | null;
+}
+
+// workhistory.WorkProofSummary
+export interface WorkHistoryProofSummary {
+  before_count: number;
+  after_count: number;
+  has_before_proof: boolean;
+  has_after_proof: boolean;
+  is_verified_work: boolean;
+  last_uploaded_at?: string;
+}
+
+// workhistory.WorkHistoryEntry
+export interface WorkHistoryEntry {
+  booking_id: number;
+  job_id: number;
+  client_id: number;
+  client_name: string;
+  cleaner_id: number;
+  cleaner_name: string;
+  job_title: string;
+  job_type: string;
+  location: string;
+  budget: number;
+  status: string;
+  scheduled_at?: string;
   scheduled_end_at?: string;
+  completed_at?: string;
+  cancelled_at?: string;
+  cancellation_reason?: string;
+  cancelled_by?: number;
+  closed_at?: string;
+  closure_status?: string;
+  closure_comment?: string;
+  client_confirmed_completion: boolean;
+  client_would_hire_again?: boolean;
+  review: { rating?: number; comment?: string };
+  work_proof: WorkHistoryProofSummary;
+  is_repeat_client: boolean;
+  can_book_again: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// workhistory.WorkProofPhoto
+export interface WorkHistoryPhoto {
+  id: number;
+  proof_type: string;
+  photo_url: string;
+  caption: string;
+  created_at: string;
+}
+
+// workhistory.WorkHistoryDetail (entry fields are embedded)
+export interface WorkHistoryDetail extends WorkHistoryEntry {
+  before_photos: WorkHistoryPhoto[] | null;
+  after_photos: WorkHistoryPhoto[] | null;
+}
+
+// repeatbookings.RepeatBooking (POST /repeat-bookings/cleaners/{id}, GET /me)
+export interface RepeatBooking {
+  id: number;
+  client_id: number;
+  cleaner_id: number;
+  job_id: number;
+  message: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// repeatbookings.CreateRepeatBookingRequest. Creates a new job and invites
+// the cleaner to it. listing_type defaults to "shift" on the server.
+export interface CreateRepeatBookingRequest {
+  title: string;
+  description: string;
+  location: string;
+  job_type: string;
+  listing_type?: string;
+  budget: number;
+  message: string;
+}
+
+// repeatbookings.BookingAgainRequest. Both times are RFC 3339 and required.
+export interface BookAgainRequest {
+  scheduled_at: string;
+  scheduled_end_at: string;
+  message: string;
+}
+
+// repeatbookings.RepeatBookingRequest (POST .../book-again response)
+export interface RepeatBookingRequest {
+  id: number;
+  original_booking_id: number;
+  new_booking_id: number | null;
+  client_id: number;
+  cleaner_id: number;
+  job_id: number;
+  scheduled_at: string;
+  scheduled_end_at?: string;
+  status: string;
+  message: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// preferredcleaners.PreferredCleaners (POST response)
+export interface PreferredCleaner {
+  id: number;
+  client_id: number;
+  cleaner_id: number;
+  created_at: string;
+}
+
+// preferredcleaners.PreferredCleanerSummary (GET /me)
+export interface PreferredCleanerSummary {
+  id: number;
+  cleaner_id: number;
+  full_name: string;
+  city: string;
+  region: string;
+  availability_status: string;
+  years_experience: number;
+  services_offered: string;
+  jobs_completed: number;
+  reliability_score: number;
+  badge: string;
+  is_verified: boolean;
+  preferred_since: string;
 }
 
 export interface CloseBookingRequest {
@@ -532,27 +691,116 @@ export interface CleanerProgressionData {
   encouragement: string;
 }
 
+// Times are read back from Postgres as "HH:MM:SS" but must be sent as "HH:MM".
+export type AvailabilitySlotStatus = "available" | "busy" | "unavailable";
+
+// availability.CleanerAvailability
 export interface CleanerAvailability {
   id: number;
   cleaner_id: number;
   available_date: string;
   start_time: string;
   end_time: string;
-  status: string;
-  notes?: string;
-  created_at?: string;
-  updated_at?: string;
+  status: AvailabilitySlotStatus | string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
 }
 
+// availability.CleanerAvailabilityRequest / UpdateAvailabilityRequest.
+// status defaults to "available".
+export interface AvailabilitySlotRequest {
+  available_date: string;
+  start_time: string;
+  end_time: string;
+  status?: AvailabilitySlotStatus;
+  notes?: string;
+}
+
+// availability.RecurringAvailability
 export interface RecurringAvailability {
   id: number;
   cleaner_id: number;
   weekday: number; // 0 = Sunday, 1 = Monday, etc.
   start_time: string;
   end_time: string;
-  status: string;
-  created_at?: string;
-  updated_at?: string;
+  status: AvailabilitySlotStatus | string;
+  created_at: string;
+  updated_at: string;
+}
+
+// availability.CreateRecurringAvailabilityRequest
+export interface RecurringAvailabilityRequest {
+  weekday: number;
+  start_time: string;
+  end_time: string;
+  status?: AvailabilitySlotStatus;
+}
+
+// availability.AvailabilityOverride. Note the response says
+// "availability_date" while the request says "available_date".
+export interface AvailabilityOverride {
+  id: number;
+  cleaner_id: number;
+  availability_date: string;
+  start_time: string;
+  end_time: string;
+  status: AvailabilitySlotStatus | string;
+  reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// availability.CreateAvailabilityOverrideRequest. status defaults to "unavailable".
+export interface AvailabilityOverrideRequest {
+  available_date: string;
+  start_time: string;
+  end_time: string;
+  status?: AvailabilitySlotStatus;
+  reason?: string;
+}
+
+// availability.AvailabilityBlock
+export interface AvailabilityBlock {
+  id: number;
+  cleaner_id: number;
+  start_at: string;
+  end_at: string;
+  reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// availability.CreateAvailabilityBlockRequest. RFC 3339 times; reason is required.
+export interface AvailabilityBlockRequest {
+  start_at: string;
+  end_at: string;
+  reason: string;
+}
+
+// availability.AvailabilitySettings. Defaults when never saved: 120 / 60 / 480 / 30 / 90, Europe/London.
+export interface AvailabilitySettings {
+  cleaner_id: number;
+  min_notice_minutes: number;
+  min_booking_minutes: number;
+  max_booking_minutes: number;
+  buffer_minutes: number;
+  booking_horizon_days: number;
+  timezone: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AvailabilitySettingsRequest = Omit<AvailabilitySettings, "cleaner_id" | "created_at" | "updated_at">;
+
+// availability.CalendarSlot. Source is where the slot came from.
+export interface CalendarSlot {
+  date: string;
+  start_time: string;
+  end_time: string;
+  status: AvailabilitySlotStatus | string;
+  source: "recurring" | "specific" | "override" | "block" | string;
+  reason: string;
 }
 
 // POST /available-now/me response (availablenow.CleanerAvailableNow)
@@ -607,11 +855,9 @@ export interface JobInvitation {
   client_id: number;
   cleaner_id: number;
   status: string;
-  message?: string;
+  message: string;
   created_at: string;
-  updated_at?: string;
-  /** Not sent by the backend; remove when the applications page is rebuilt. */
-  job?: Job;
+  updated_at: string;
 }
 
 export interface WorkProof {
@@ -645,13 +891,253 @@ export interface VerifiedWorkSummary {
   total_photos: number;
 }
 
+// savedjobs.SavedJob
 export interface SavedJobItem {
+  id: number;
+  user_id: number;
+  job_id: number;
+  created_at: string;
+}
+
+// jobalerts.JobAlert
+export interface JobAlert {
+  id: number;
+  user_id: number;
+  location: string;
+  job_type: string;
+  minimum_budget: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateJobAlertRequest {
+  location: string;
+  job_type: string;
+  minimum_budget: number;
+}
+
+export interface UpdateJobAlertRequest extends CreateJobAlertRequest {
+  is_active: boolean;
+}
+
+// jobpulse.JobPulse
+export type JobPulseLevel = "quiet" | "active" | "heating_up" | "high_competition";
+
+export interface JobPulse {
+  job_id: number;
+  application_count: number;
+  recent_application_count: number;
+  job_age_hours: number;
+  has_booking: boolean;
+  is_filled: boolean;
+  pulse_level: JobPulseLevel;
+  pulse_score: number;
+  message: string;
+  updated_at: string;
+}
+
+// messages.Message (job messages, separate from booking chat)
+export interface JobMessage {
+  id: number;
+  job_id: number;
+  sender_id: number;
+  receiver_id: number;
+  content: string;
+  is_read: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// subscriptions.SubscriptionPlan
+export type PlanType = "household" | "solo" | "duo" | "small_team" | "company" | "recruiter" | "";
+export type BillingInterval = "monthly" | "annual";
+
+export interface SubscriptionPlan {
+  id: number;
+  name: string;
+  role_type: string;
+  plan_type: PlanType;
+  price_pence: number;
+  billing_interval: BillingInterval | string;
+  application_limit: number;
+  job_post_limit: number;
+  cleaner_seat_limit: number;
+  posting_included: boolean;
+  analytics_enabled: boolean;
+  team_management: boolean;
+  recruitment_tools: boolean;
+  domestic_only: boolean;
+  job_pulse_enabled: boolean;
+  rebooking_enabled: boolean;
+  my_cleaners_enabled: boolean;
+  company_profile: boolean;
+  shared_team_profile: boolean;
+  applicant_management: boolean;
+  included_permanent_seats: number;
+  extra_permanent_seat_price_pence: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// subscriptions.UserSubscription. Statuses come from Stripe reconciliation
+// as well as Jobira ("trial", "active", "past_due", "cancelled", "expired").
+export interface UserSubscription {
+  id: number;
+  user_id: number;
+  plan_id: number | null;
+  status: string;
+  trial_started_at: string;
+  trial_ends_at: string | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  cancel_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// subscriptionaccess.CleanerAccessStatus
+export interface CleanerAccessStatus {
+  user_id: number;
+  subscription_status: string;
+  trial_active: boolean;
+  launch_grace_active: boolean;
+  premium: boolean;
+  can_view_jobs: boolean;
+  can_apply: boolean;
+  can_view_client_details: boolean;
+  has_instant_alerts: boolean;
+  has_priority_placement: boolean;
+  has_premium_profile: boolean;
+  has_early_job_access: boolean;
+  application_count: number;
+  free_application_limit: number;
+  applications_today: number;
+  daily_application_limit: number;
+  free_job_visibility_delay_minutes: number;
+  upgrade_message: string;
+}
+
+// subscriptionaccess.ClientAccessStatus
+export interface ClientAccessStatus {
+  user_id: number;
+  subscription_status: string;
+  launch_grace_active: boolean;
+  premium: boolean;
+  can_post_job: boolean;
+  can_view_applicants: boolean;
+  can_contact_cleaners: boolean;
+  can_use_repeat_booking: boolean;
+  jobs_posted_today: number;
+  daily_job_post_limit: number;
+  free_job_post_limit: number;
+  job_post_count: number;
+  upgrade_message: string;
+}
+
+// payg.Postingfee. The amount tag really is "amount_price".
+export type PaygJobType = "domestic" | "deep_clean" | "end_of_tenancy" | "airbnb" | "commercial";
+
+export interface PostingFee {
+  job_type: PaygJobType;
+  amount_price: number;
+  currency: string;
+}
+
+// payg.PostingPayment
+export interface PostingPayment {
   id: number;
   job_id: number;
   user_id: number;
+  job_type: string;
+  amount_pence: number;
+  currency: string;
+  stripe_checkout_session_id?: string;
+  stripe_payment_intent_id: string;
+  status: "pending" | "paid" | "failed" | "cancelled" | "expired";
   created_at: string;
-  /** Not sent by the backend; remove when saved jobs is built (Sprint 3). */
-  job?: Job;
+  updated_at: string;
+}
+
+// companyaccounts
+export type CompanyRole = "owner" | "admin" | "cleaner";
+export type CompanyMemberStatus = "active" | "inactive";
+
+export interface Company {
+  id: number;
+  owner_id: number;
+  name: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CompanyMembership {
+  company: Company;
+  role: CompanyRole;
+  status: CompanyMemberStatus;
+}
+
+export interface CompanyMember {
+  id: number;
+  company_id: number;
+  user_id: number;
+  full_name: string;
+  role: CompanyRole;
+  status: CompanyMemberStatus;
+  is_verified: boolean;
+  reliability_score: number;
+  badge: string;
+  created_at: string;
+}
+
+export interface CompanySeatUsage {
+  company_id: number;
+  seat_limit: number;
+  seats_used: number;
+  seats_remaining: number;
+}
+
+export interface CompanyDashboard {
+  company: Company;
+  total_members: number;
+  active_cleaners: number;
+  inactive_cleaners: number;
+  admin_count: number;
+  seat_usage: CompanySeatUsage;
+}
+
+// cleaningteam
+export interface CleaningTeamMember {
+  cleaner_id: number;
+  cleaner_name: string;
+  service_role: string;
+  services: string[] | null;
+  location: string;
+  availability_status: string;
+  is_verified: boolean;
+  is_favorite: boolean;
+  is_preferred: boolean;
+  relationship_type: string;
+  private_note: string;
+  completed_jobs_together: number;
+  last_booking_id: number | null;
+  last_booked_at: string | null;
+  can_rebook: boolean;
+  average_rating: number;
+  total_reviews: number;
+  reliability_score: number;
+  badge: string;
+}
+
+export interface CleaningTeam {
+  client_id: number;
+  total_members: number;
+  preferred_count: number;
+  favorite_count: number;
+  housekeeper_count: number;
+  members: CleaningTeamMember[] | null;
 }
 
 export interface BillingPlan {
@@ -770,7 +1256,7 @@ export interface ReportItem {
   report_type: string;
   reason: string;
   details: string;
-  status: "open" | "resolved" | "dismissed";
+  status: ReportStatus;
   admin_notes: string;
   reviewed_by: number | null;
   reviewed_at: string | null;
@@ -869,22 +1355,20 @@ export async function request<T>(
   const contentType = response.headers.get("content-type") || "";
   const isJson = contentType.includes("application/json");
 
-  let payload: any = null;
-  if (isJson) {
-    try {
-      payload = await response.json();
-    } catch {
-      payload = null;
-    }
-  } else {
-    payload = await response.text();
-  }
+  const payload: unknown = isJson ? await response.json().catch(() => null) : await response.text();
 
   if (!response.ok) {
     const errorMessage =
       payload && typeof payload === "object" && "error" in payload
         ? String(payload.error)
         : `Request failed with status ${response.status}`;
+
+    // A suspended account gets 403 on every request; end the session so the
+    // person lands on the login page, which explains the suspension.
+    if (response.status === 403 && errorMessage === "account is suspended") {
+      removeStoredToken();
+      onUnauthorizedCallback?.();
+    }
     throw new ApiError(errorMessage, response.status, payload);
   }
 
@@ -926,7 +1410,9 @@ export const authApi = {
 };
 
 export const jobsApi = {
-  list: async (params?: SearchJobParams): Promise<Job[]> => {
+  // Open jobs, newest first. Without filters this is GET /jobs, which is
+  // paged (limit defaults to 50, max 100). /jobs/search is not paged.
+  list: async (params?: SearchJobParams, page?: { limit?: number; offset?: number }): Promise<Job[]> => {
     const query = new URLSearchParams();
     if (params?.location) query.set("location", params.location);
     if (params?.job_type) query.set("job_type", params.job_type);
@@ -934,8 +1420,15 @@ export const jobsApi = {
     if (params?.min_budget) query.set("min_budget", String(params.min_budget));
 
     const qs = query.toString();
-    const endpoint = qs ? `/jobs/search?${qs}` : "/jobs";
-    return request<Job[]>(endpoint, { method: "GET" });
+    if (qs) {
+      return (await request<Job[] | null>(`/jobs/search?${qs}`, { method: "GET" })) ?? [];
+    }
+
+    const paging = new URLSearchParams();
+    if (page?.limit) paging.set("limit", String(page.limit));
+    if (page?.offset) paging.set("offset", String(page.offset));
+    const pagingQs = paging.toString();
+    return (await request<Job[] | null>(pagingQs ? `/jobs?${pagingQs}` : "/jobs", { method: "GET" })) ?? [];
   },
 
   getById: async (id: number): Promise<Job> => {
@@ -946,6 +1439,7 @@ export const jobsApi = {
     return request<Job>("/jobs", {
       method: "POST",
       body: JSON.stringify({
+        ...(jobData.company_id ? { company_id: jobData.company_id } : {}),
         title: jobData.title,
         description: jobData.description,
         location: jobData.location,
@@ -1140,14 +1634,32 @@ export const cleanerProgressionApi = {
   },
 };
 
-export const availabilityApi = {
-  listMine: async (): Promise<CleanerAvailability[]> => {
-    return request<CleanerAvailability[]>("/availability/me", { method: "GET" });
-  },
+// Several list endpoints encode an empty Go slice as null.
+async function requestList<T>(endpoint: string): Promise<T[]> {
+  return (await request<T[] | null>(endpoint, { method: "GET" })) ?? [];
+}
 
-  create: async (data: { available_date: string; start_time: string; end_time: string; notes?: string }): Promise<CleanerAvailability> => {
+export const availabilityApi = {
+  listMine: () => requestList<CleanerAvailability>("/availability/me"),
+
+  create: async (data: AvailabilitySlotRequest): Promise<CleanerAvailability> => {
     return request<CleanerAvailability>("/availability", {
       method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // All-or-nothing: one invalid or conflicting slot rejects the whole batch.
+  createBulk: async (slots: AvailabilitySlotRequest[]): Promise<CleanerAvailability[]> => {
+    return request<CleanerAvailability[]>("/availability/bulk", {
+      method: "POST",
+      body: JSON.stringify({ slots }),
+    });
+  },
+
+  update: async (id: number, data: AvailabilitySlotRequest): Promise<CleanerAvailability> => {
+    return request<CleanerAvailability>(`/availability/${id}`, {
+      method: "PUT",
       body: JSON.stringify(data),
     });
   },
@@ -1156,19 +1668,78 @@ export const availabilityApi = {
     return request<{ message: string }>(`/availability/${id}`, { method: "DELETE" });
   },
 
-  listRecurring: async (): Promise<RecurringAvailability[]> => {
-    return request<RecurringAvailability[]>("/availability/recurring/me", { method: "GET" });
-  },
+  listRecurring: () => requestList<RecurringAvailability>("/availability/recurring/me"),
 
-  createRecurring: async (data: { weekday: number; start_time: string; end_time: string }): Promise<RecurringAvailability> => {
+  createRecurring: async (data: RecurringAvailabilityRequest): Promise<RecurringAvailability> => {
     return request<RecurringAvailability>("/availability/recurring", {
       method: "POST",
       body: JSON.stringify(data),
     });
   },
 
+  createRecurringBulk: async (slots: RecurringAvailabilityRequest[]): Promise<RecurringAvailability[]> => {
+    return request<RecurringAvailability[]>("/availability/recurring/bulk", {
+      method: "POST",
+      body: JSON.stringify({ slots }),
+    });
+  },
+
+  updateRecurring: async (id: number, data: RecurringAvailabilityRequest): Promise<RecurringAvailability> => {
+    return request<RecurringAvailability>(`/availability/recurring/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
   deleteRecurring: async (id: number): Promise<{ message: string }> => {
     return request<{ message: string }>(`/availability/recurring/${id}`, { method: "DELETE" });
+  },
+
+  // Upcoming overrides only (today to one year ahead).
+  listOverrides: () => requestList<AvailabilityOverride>("/availability/overrides/me"),
+
+  createOverride: async (data: AvailabilityOverrideRequest): Promise<AvailabilityOverride> => {
+    return request<AvailabilityOverride>("/availability/overrides", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  deleteOverride: async (id: number): Promise<{ message: string }> => {
+    return request<{ message: string }>(`/availability/overrides/${id}`, { method: "DELETE" });
+  },
+
+  listBlocks: () => requestList<AvailabilityBlock>("/availability/blocks/me"),
+
+  createBlock: async (data: AvailabilityBlockRequest): Promise<AvailabilityBlock> => {
+    return request<AvailabilityBlock>("/availability/blocks", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  deleteBlock: async (id: number): Promise<{ message: string }> => {
+    return request<{ message: string }>(`/availability/blocks/${id}`, { method: "DELETE" });
+  },
+
+  getSettings: async (): Promise<AvailabilitySettings> => {
+    return request<AvailabilitySettings>("/availability/settings/me", { method: "GET" });
+  },
+
+  updateSettings: async (data: AvailabilitySettingsRequest): Promise<AvailabilitySettings> => {
+    return request<AvailabilitySettings>("/availability/settings/me", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // Public. from/to are YYYY-MM-DD, at most 366 days apart.
+  getCalendar: (cleanerId: number, from: string, to: string) =>
+    requestList<CalendarSlot>(`/availability/cleaners/${cleanerId}/calendar?from=${from}&to=${to}`),
+
+  // Public. Returns 404 when nothing is free within `days` (max 90).
+  getNextAvailable: async (cleanerId: number, days = 30): Promise<CalendarSlot> => {
+    return request<CalendarSlot>(`/availability/cleaners/${cleanerId}/next-available?days=${days}`, { method: "GET" });
   },
 };
 
@@ -1201,14 +1772,11 @@ export const availableNowApi = {
 };
 
 export const jobInvitationsApi = {
-  listReceived: async (): Promise<JobInvitation[]> => {
-    return request<JobInvitation[]>("/job-invitations/me", { method: "GET" });
-  },
+  listReceived: () => requestList<JobInvitation>("/job-invitations/me"),
 
-  listSent: async (): Promise<JobInvitation[]> => {
-    return request<JobInvitation[]>("/job-invitations/sent", { method: "GET" });
-  },
+  listSent: () => requestList<JobInvitation>("/job-invitations/sent"),
 
+  // 409 when the cleaner was already invited; 403 unless the caller owns the job.
   create: async (jobId: number, data: { cleaner_id: number; message?: string }): Promise<JobInvitation> => {
     return request<JobInvitation>(`/job-invitations/jobs/${jobId}`, {
       method: "POST",
@@ -1239,10 +1807,9 @@ export const workProofApi = {
 };
 
 export const savedJobsApi = {
-  listMine: async (): Promise<SavedJobItem[]> => {
-    return request<SavedJobItem[]>("/saved-jobs/me", { method: "GET" });
-  },
+  listMine: () => requestList<SavedJobItem>("/saved-jobs/me"),
 
+  // 409 when the job is already saved.
   save: async (jobId: number): Promise<SavedJobItem> => {
     return request<SavedJobItem>("/saved-jobs", {
       method: "POST",
@@ -1263,14 +1830,13 @@ export const bookingsApi = {
     });
   },
 
-  listMine: async (): Promise<Booking[]> => {
-    return request<Booking[]>("/bookings/me", { method: "GET" });
-  },
+  listMine: () => requestList<Booking>("/bookings/me"),
 
   getById: async (id: number): Promise<Booking> => {
     return request<Booking>(`/bookings/${id}`, { method: "GET" });
   },
 
+  // Cleaner (or admin) only, while pending.
   confirm: async (id: number): Promise<Booking> => {
     return request<Booking>(`/bookings/${id}/confirm`, { method: "PATCH" });
   },
@@ -1290,11 +1856,87 @@ export const bookingsApi = {
     });
   },
 
+  // Client (or admin) only, once completed. Rating 1–5 and a comment are required.
   close: async (id: number, data: CloseBookingRequest): Promise<Booking> => {
     return request<Booking>(`/bookings/${id}/close`, {
       method: "PATCH",
       body: JSON.stringify(data),
     });
+  },
+
+  // Client only, on a confirmed booking from 15 minutes after its start.
+  reportNoShow: async (id: number, reason: string): Promise<Booking> => {
+    return request<Booking>(`/bookings/${id}/no-show`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  // Cleaner only, once, while the report is "reported".
+  respondToNoShow: async (id: number, response: string): Promise<Booking> => {
+    return request<Booking>(`/bookings/${id}/no-show/respond`, {
+      method: "POST",
+      body: JSON.stringify({ response }),
+    });
+  },
+
+  // Admin only. "confirmed" also cancels the booking.
+  reviewNoShow: async (id: number, decision: "confirmed" | "rejected", note: string): Promise<Booking> => {
+    return request<Booking>(`/bookings/${id}/no-show/review`, {
+      method: "PATCH",
+      body: JSON.stringify({ decision, note }),
+    });
+  },
+};
+
+export const bookingTimelineApi = {
+  get: async (bookingId: number): Promise<BookingTimeline> => {
+    return request<BookingTimeline>(`/booking-timeline/${bookingId}`, { method: "GET" });
+  },
+};
+
+export const workHistoryApi = {
+  // Client or cleaner only; admins get 403.
+  listMine: () => requestList<WorkHistoryEntry>("/work-history/me"),
+
+  getForBooking: async (bookingId: number): Promise<WorkHistoryDetail> => {
+    return request<WorkHistoryDetail>(`/work-history/bookings/${bookingId}`, { method: "GET" });
+  },
+};
+
+export const repeatBookingsApi = {
+  // Posts a new job and invites the cleaner to it.
+  requestCleaner: async (cleanerId: number, data: CreateRepeatBookingRequest): Promise<RepeatBooking> => {
+    return request<RepeatBooking>(`/repeat-bookings/cleaners/${cleanerId}`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  listMine: () => requestList<RepeatBooking>("/repeat-bookings/me"),
+
+  // Only for completed or closed bookings. 409 when the cleaner has no
+  // matching date-specific availability for the requested time.
+  bookAgain: async (bookingId: number, data: BookAgainRequest): Promise<RepeatBookingRequest> => {
+    return request<RepeatBookingRequest>(`/repeat-bookings/bookings/${bookingId}/book-again`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+};
+
+export const preferredCleanersApi = {
+  listMine: () => requestList<PreferredCleanerSummary>("/preferred-cleaners/me"),
+
+  add: async (cleanerId: number): Promise<PreferredCleaner> => {
+    return request<PreferredCleaner>("/preferred-cleaners", {
+      method: "POST",
+      body: JSON.stringify({ cleaner_id: cleanerId }),
+    });
+  },
+
+  remove: async (cleanerId: number): Promise<{ message: string }> => {
+    return request<{ message: string }>(`/preferred-cleaners/${cleanerId}`, { method: "DELETE" });
   },
 };
 
@@ -1392,61 +2034,628 @@ export const chatApi = {
     return res.message;
   },
 
-  markAsRead: async (conversationId: number): Promise<{ success: boolean }> => {
-    return request<{ success: boolean }>(`/chat/conversations/${conversationId}/read`, {
+  markAsRead: async (conversationId: number): Promise<{ message: string }> => {
+    return request<{ message: string }>(`/chat/conversations/${conversationId}/read`, {
       method: "POST",
     });
   },
 };
 
-export const notificationsApi = {
-  listMine: async (): Promise<NotificationItem[]> => {
-    return request<NotificationItem[]>("/notifications", { method: "GET" });
-  },
+// Job messages run between a job's client and one applicant. They are kept
+// separate from booking chat (/chat) until that workflow is verified.
+export const jobMessagesApi = {
+  // Only the messages the caller sent or received on this job.
+  list: (jobId: number) => requestList<JobMessage>(`/messages/jobs/${jobId}`),
 
-  listUnread: async (): Promise<NotificationItem[]> => {
-    return request<NotificationItem[]>("/notifications/unread", { method: "GET" });
-  },
-
-  countUnread: async (): Promise<{ count: number }> => {
-    return request<{ count: number }>("/notifications/count", { method: "GET" });
-  },
-
-  markAsRead: async (id: number): Promise<NotificationItem> => {
-    return request<NotificationItem>(`/notifications/${id}/read`, { method: "PATCH" });
-  },
-
-  markAllAsRead: async (): Promise<{ success: boolean }> => {
-    return request<{ success: boolean }>("/notifications/read-all", { method: "PATCH" });
+  send: async (jobId: number, data: { receiver_id: number; content: string }): Promise<JobMessage> => {
+    return request<JobMessage>(`/messages/jobs/${jobId}`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
   },
 };
 
+export const jobAlertsApi = {
+  listMine: () => requestList<JobAlert>("/job-alerts/me"),
+
+  create: async (data: CreateJobAlertRequest): Promise<JobAlert> => {
+    return request<JobAlert>("/job-alerts", { method: "POST", body: JSON.stringify(data) });
+  },
+
+  // PUT replaces every field, so always send the full alert.
+  update: async (id: number, data: UpdateJobAlertRequest): Promise<JobAlert> => {
+    return request<JobAlert>(`/job-alerts/${id}`, { method: "PUT", body: JSON.stringify(data) });
+  },
+
+  delete: async (id: number): Promise<{ message: string }> => {
+    return request<{ message: string }>(`/job-alerts/${id}`, { method: "DELETE" });
+  },
+};
+
+// Public: no login needed.
+export const jobPulseApi = {
+  get: async (jobId: number): Promise<JobPulse> => {
+    return request<JobPulse>(`/job-pulse/jobs/${jobId}`, { method: "GET" });
+  },
+};
+
+export const subscriptionsApi = {
+  // Public; active plans only, cheapest first.
+  listPlans: () => requestList<SubscriptionPlan>("/subscriptions/plans"),
+
+  // Resolves to null when the user has never had a subscription (404).
+  getMine: async (): Promise<UserSubscription | null> => {
+    try {
+      return await request<UserSubscription>("/subscriptions/me", { method: "GET" });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
+};
+
+export const subscriptionAccessApi = {
+  cleanerMe: async (): Promise<CleanerAccessStatus> => {
+    return request<CleanerAccessStatus>("/subscription-access/me", { method: "GET" });
+  },
+
+  clientMe: async (): Promise<ClientAccessStatus> => {
+    return request<ClientAccessStatus>("/subscription-access/client/me", { method: "GET" });
+  },
+};
+
+// Pay-as-you-go job posting fees. Only for publishing jobs on Jobira,
+// never for the cleaning work itself.
+export const paygApi = {
+  // Public. 400 for a job type that has no posting fee.
+  getFee: async (jobType: PaygJobType): Promise<PostingFee> => {
+    return request<PostingFee>(`/payg/fee?job_type=${encodeURIComponent(jobType)}`, { method: "GET" });
+  },
+
+  createPayment: async (data: { job_id: number; job_type: PaygJobType }): Promise<PostingPayment> => {
+    return request<PostingPayment>("/payg/payment", { method: "POST", body: JSON.stringify(data) });
+  },
+
+  createCheckout: async (data: { payment_id: number; job_id: number; job_type: PaygJobType }): Promise<CheckoutSessionResponse> => {
+    return request<CheckoutSessionResponse>("/payg/checkout", { method: "POST", body: JSON.stringify(data) });
+  },
+
+  listMine: () => requestList<PostingPayment>("/payg/payments/me"),
+};
+
+export const companiesApi = {
+  listMine: () => requestList<CompanyMembership>("/companies/me"),
+
+  create: async (data: { name: string; description: string }): Promise<Company> => {
+    return request<Company>("/companies", { method: "POST", body: JSON.stringify(data) });
+  },
+
+  // Owners and admins only (403 otherwise).
+  getDashboard: async (companyId: number): Promise<CompanyDashboard> => {
+    return request<CompanyDashboard>(`/companies/${companyId}/dashboard`, { method: "GET" });
+  },
+
+  listMembers: (companyId: number) => requestList<CompanyMember>(`/companies/${companyId}/members`),
+
+  // 402 when the seat limit is reached; 409 when the user is already a member.
+  addMember: async (companyId: number, data: { user_id: number; role: "admin" | "cleaner" }): Promise<unknown> => {
+    return request<unknown>(`/companies/${companyId}/members`, { method: "POST", body: JSON.stringify(data) });
+  },
+
+  removeMember: async (companyId: number, userId: number): Promise<unknown> => {
+    return request<unknown>(`/companies/${companyId}/members/${userId}`, { method: "DELETE" });
+  },
+
+  updateMemberStatus: async (companyId: number, userId: number, status: CompanyMemberStatus): Promise<unknown> => {
+    return request<unknown>(`/companies/${companyId}/members/${userId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  // Owner only.
+  updateMemberRole: async (companyId: number, userId: number, role: "admin" | "cleaner"): Promise<unknown> => {
+    return request<unknown>(`/companies/${companyId}/members/${userId}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    });
+  },
+};
+
+export const cleaningTeamApi = {
+  getMine: async (): Promise<CleaningTeam> => {
+    return request<CleaningTeam>("/cleaning-team/me", { method: "GET" });
+  },
+};
+
+export const notificationsApi = {
+  listMine: () => requestList<NotificationItem>("/notifications"),
+
+  listUnread: () => requestList<NotificationItem>("/notifications/unread"),
+
+  countUnread: async (): Promise<number> => {
+    const res = await request<{ unread_count: number }>("/notifications/count", { method: "GET" });
+    return res.unread_count;
+  },
+
+  markAsRead: async (id: number): Promise<{ message: string }> => {
+    return request<{ message: string }>(`/notifications/${id}/read`, { method: "PATCH" });
+  },
+
+  markAllAsRead: async (): Promise<{ message: string }> => {
+    return request<{ message: string }>("/notifications/read-all", { method: "PATCH" });
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Sprint 4: trust & safety, admin, reputation, waitlist.
+// ---------------------------------------------------------------------------
+
+// Allowed values from verifications.isAllowedVerficationType. What each type
+// requires (documents, expiry, audit) is pending decision #9, so the UI
+// treats them all the same way.
+export const VERIFICATION_TYPES = ["id_check", "dbs_check", "insurance"] as const;
+export type VerificationType = (typeof VERIFICATION_TYPES)[number];
+export type VerificationStatus = VerificationRequest["status"];
+
+// reports.isAllowedReportType / isAllowedReportStatus
+export const REPORT_TYPES = ["user", "job", "booking", "message", "abuse", "no_show", "spam"] as const;
+export type ReportType = (typeof REPORT_TYPES)[number];
+export type ReportStatus = "open" | "reviewing" | "resolved" | "dismissed";
+
+// reports.CreateReportRequest
+export interface CreateReportRequest {
+  reported_user_id?: number | null;
+  job_id?: number | null;
+  booking_id?: number | null;
+  report_type: ReportType;
+  reason: string;
+  details: string;
+}
+
+// cleanerreports.CleanerReport (a client reporting a cleaner)
+export interface CleanerReport {
+  id: number;
+  client_id: number;
+  cleaner_id: number;
+  reason: string;
+  details: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// adminmoderation.CleanerReportAdminView
+export interface CleanerReportAdminView extends CleanerReport {
+  admin_notes: string;
+  resolved_by: number | null;
+  resolved_at: string | null;
+}
+
+// adminmoderation.isAllowedReportStatus
+export type ModerationStatus = "open" | "resolved" | "dismissed";
+
+// adminmoderation.BlockedCleanerAdminView / blockedcleaners.BlockedCleaner
+export interface BlockedCleaner {
+  id: number;
+  client_id: number;
+  cleaner_id: number;
+  reason: string;
+  created_at: string;
+}
+
+// users.User as returned to admins. suspended_at is a Postgres timestamp
+// string without a "T" (e.g. "2026-10-30 12:13:20.04"); use parseApiDate.
+export interface AdminUser {
+  id: number;
+  full_name: string;
+  email: string;
+  role: UserRole;
+  account_status: string;
+  suspension_reason?: string;
+  suspended_by?: number;
+  suspended_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminUserList {
+  users: AdminUser[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminUserFilters {
+  search?: string;
+  role?: string;
+  account_status?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface AdminJobList {
+  jobs: Job[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminJobFilters {
+  search?: string;
+  status?: string;
+  job_type?: string;
+  listing_type?: string;
+  client_id?: number;
+  limit?: number;
+  offset?: number;
+}
+
+// reputation.Achievement. Note the backend sends category "reliabilty".
+export interface Achievement {
+  code: string;
+  name: string;
+  description: string;
+  category: string;
+  earned: boolean;
+  current: number;
+  target: number;
+  earned_at: string | null;
+}
+
+// reputation.CleanerReputation
+export interface CleanerReputation {
+  cleaner_id: number;
+  average_rating: number;
+  total_reviews: number;
+  completed_jobs: number;
+  repeat_clients: number;
+  would_hire_again_count: number;
+  recommendation_percentage: number;
+  total_bookings: number;
+  cleaner_cancellations: number;
+  completion_rate: number;
+  cancellation_rate: number;
+  reliability_score: number;
+  eligible_response_messages: number;
+  responded_messages: number;
+  average_response_minutes: number;
+  response_rate: number;
+  badge: string;
+  achievements: Achievement[] | null;
+  current_milestone: number;
+  next_milestone: number;
+  jobs_until_next_milestone: number;
+  milestone_progress: number;
+  reliability_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// reputation.LeaderboardEntry
+export interface LeaderboardEntry {
+  rank: number;
+  cleaner_id: number;
+  full_name: string;
+  location: string;
+  country: string;
+  city: string;
+  region: string;
+  postcode_area: string;
+  is_verified: boolean;
+  verification_status: string;
+  company_id?: number;
+  company_name?: string;
+  company_role?: string;
+  average_rating: number;
+  total_reviews: number;
+  completed_jobs: number;
+  repeat_clients: number;
+  would_hire_again_count: number;
+  recommendation_percentage: number;
+  total_bookings: number;
+  cleaner_cancellations: number;
+  completion_rate: number;
+  cancellation_rate: number;
+  reliability_score: number;
+  eligible_response_messages: number;
+  responded_messages: number;
+  average_response_minutes: number;
+  response_rate: number;
+  badge: string;
+  reliability_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaderboardResponse {
+  items: LeaderboardEntry[] | null;
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface LeaderboardFilters {
+  search?: string;
+  location?: string;
+  verified?: boolean;
+  sort_by?: string;
+  sort_order?: "asc" | "desc";
+  limit?: number;
+  offset?: number;
+}
+
+// adminsubscriptions.AdminSubscriptionPlan
+export interface AdminSubscriptionPlan {
+  id: number;
+  name: string;
+  role_type: string;
+  price_pence: number;
+  billing_interval: string;
+  application_limit: number;
+  job_post_limit: number;
+  cleaner_seat_limit: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// adminsubscriptions.CreatePlanRequest
+export interface CreatePlanRequest {
+  name: string;
+  role_type: string;
+  price_pence: number;
+  billing_interval: string;
+  application_limit: number;
+  job_post_limit: number;
+  cleaner_seat_limit: number;
+}
+
+// adminsubscriptions.UpdatePlanRequest (PUT replaces every field)
+export interface UpdatePlanRequest extends CreatePlanRequest {
+  stripe_price_id: string;
+  is_active: boolean;
+}
+
+// adminsubscriptions.AdminUserSubscription
+export interface AdminUserSubscription {
+  id: number;
+  user_id: number;
+  user_email: string;
+  user_full_name: string;
+  plan_id: number | null;
+  plan_name: string | null;
+  status: string;
+  trial_started_at: string;
+  trial_ends_at: string | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// recentviews.RecentlyViewedCleaner
+export interface RecentlyViewedCleaner {
+  id: number;
+  client_id: number;
+  cleaner_id: number;
+  viewed_at: string;
+}
+
+// recentviews.ProfileViewAnalytics. "weekly_change_precent" is misspelled
+// in the Go JSON tag; keep it until the backend renames it.
+export interface ProfileViewAnalytics {
+  cleaner_id: number;
+  total_views: number;
+  unique_viewers: number;
+  views_today: number;
+  views_this_week: number;
+  views_last_week: number;
+  weekly_change_precent: number;
+  has_weekly_growth: boolean;
+}
+
+// clientnotes.ClientCleanerNote (private to the client who wrote it)
+export interface ClientCleanerNote {
+  id: number;
+  client_id: number;
+  cleaner_id: number;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// waitlist.Status / waitlist.Signup / waitlist.Stats
+// "cleaner" is anyone who offers a service (cleaner, housekeeper, agent...):
+// it maps to the provider account. `service` says what they do or need.
+export type WaitlistRole = "client" | "cleaner" | "company";
+
+export interface WaitlistStatus {
+  referral_code: string;
+  role: WaitlistRole;
+  service: string;
+  position: number;
+  total: number;
+  referral_count: number;
+  already_joined: boolean;
+}
+
+export interface JoinWaitlistRequest {
+  email: string;
+  full_name: string;
+  role: WaitlistRole;
+  service: string;
+  postcode: string;
+  referral_code: string;
+  source: string;
+  marketing_consent: boolean;
+}
+
+export interface WaitlistSignup {
+  id: number;
+  email: string;
+  full_name: string;
+  role: WaitlistRole;
+  service: string;
+  postcode: string;
+  referral_code: string;
+  referred_by_id: number | null;
+  source: string;
+  marketing_consent: boolean;
+  referral_count: number;
+  registered: boolean;
+  created_at: string;
+}
+
+export interface WaitlistStats {
+  total: number;
+  clients: number;
+  cleaners: number;
+  companies: number;
+  registered: number;
+  marketing_consent: number;
+  referred: number;
+  joined_last_7_days: number;
+  top_areas: { postcode: string; count: number }[];
+  top_services: { service: string; count: number }[];
+}
+
+export interface WaitlistList {
+  signups: WaitlistSignup[];
+  total: number;
+  limit: number;
+  offset: number;
+  stats: WaitlistStats;
+}
+
+type MessageResponse = { message: string };
+
+function toQuery(params?: object): string {
+  const query = new URLSearchParams();
+  Object.entries(params ?? {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  });
+  const qs = query.toString();
+  return qs ? `?${qs}` : "";
+}
+
+const jsonBody = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
+
+// Postgres timestamps sometimes arrive without a "T" ("2026-10-30 12:13:20"),
+// which Safari can't parse. Treat those as UTC.
+export function parseApiDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const normalised = /^\d{4}-\d{2}-\d{2} \d/.test(value) ? `${value.replace(" ", "T")}Z` : value;
+  const date = new Date(normalised);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export const verificationsApi = {
+  create: (data: { verification_type: VerificationType; document_url: string }) =>
+    request<VerificationRequest>("/verifications", jsonBody("POST", data)),
+  listMine: () => requestList<VerificationRequest>("/verifications/me"),
+  get: (id: number) => request<VerificationRequest>(`/verifications/${id}`, { method: "GET" }),
+};
+
+export const reportsApi = {
+  create: (data: CreateReportRequest) => request<ReportItem>("/reports", jsonBody("POST", data)),
+  listMine: () => requestList<ReportItem>("/reports/me"),
+};
+
+// Client only (403 for other roles).
+export const cleanerReportsApi = {
+  create: (cleanerId: number, data: { reason: string; details: string }) =>
+    request<CleanerReport>(`/cleaner-reports/${cleanerId}`, jsonBody("POST", data)),
+  listMine: () => requestList<CleanerReport>("/cleaner-reports/me"),
+};
+
+export const blockedCleanersApi = {
+  block: (cleanerId: number, reason: string) => request<BlockedCleaner>(`/block-cleaners/${cleanerId}`, jsonBody("POST", { reason })),
+  unblock: (cleanerId: number) => request<MessageResponse>(`/block-cleaners/${cleanerId}`, { method: "DELETE" }),
+  listMine: () => requestList<BlockedCleaner>("/block-cleaners/me"),
+};
+
+// Public (no login needed).
+export const reputationApi = {
+  get: (cleanerId: number) => request<CleanerReputation>(`/reputation/${cleanerId}`, { method: "GET" }),
+  leaderboard: (filters?: LeaderboardFilters) => request<LeaderboardResponse>(`/reputation/leaderboard${toQuery(filters)}`, { method: "GET" }),
+};
+
+export const publicProfilesApi = {
+  // Signed-in users only. 404 when there is no profile or the account is suspended.
+  get: (userId: number) => request<CleanerProfile>(`/profiles/${userId}`, { method: "GET" }),
+};
+
+export const recentViewsApi = {
+  // Clients only.
+  record: (cleanerId: number) => request<MessageResponse>(`/recent-views/cleaners/${cleanerId}`, { method: "POST" }),
+  listMine: () => requestList<RecentlyViewedCleaner>("/recent-views/me"),
+  // Cleaners only.
+  myAnalytics: () => request<ProfileViewAnalytics>("/recent-views/me/analytics", { method: "GET" }),
+};
+
+// Clients only. Notes are private to the client who wrote them.
+export const clientNotesApi = {
+  list: (cleanerId: number) => requestList<ClientCleanerNote>(`/cleaners/${cleanerId}/notes`),
+  create: (cleanerId: number, note: string) => request<ClientCleanerNote>(`/cleaners/${cleanerId}/notes`, jsonBody("POST", { note })),
+  update: (noteId: number, note: string) => request<MessageResponse>(`/notes/${noteId}`, jsonBody("PUT", { note })),
+  remove: (noteId: number) => request<MessageResponse>(`/notes/${noteId}`, { method: "DELETE" }),
+};
+
+export const waitlistApi = {
+  join: (data: JoinWaitlistRequest) => request<WaitlistStatus>("/waitlist", jsonBody("POST", data)),
+  status: (code: string) => request<WaitlistStatus>(`/waitlist/${encodeURIComponent(code)}`, { method: "GET" }),
+};
+
 export const adminApi = {
-  getDashboardAnalytics: async (): Promise<AdminDashboardStatus> => {
-    return request<AdminDashboardStatus>("/admin/analytics/dashboard", { method: "GET" });
-  },
+  getDashboardAnalytics: () => request<AdminDashboardStatus>("/admin/analytics/dashboard", { method: "GET" }),
 
-  listVerifications: async (status?: string): Promise<VerificationRequest[]> => {
-    const endpoint = status === "pending" ? "/admin/verifications/pending" : "/admin/verifications";
-    return request<VerificationRequest[]>(endpoint, { method: "GET" });
-  },
+  listUsers: (filters?: AdminUserFilters) => request<AdminUserList>(`/admin/users${toQuery(filters)}`, { method: "GET" }),
+  suspendUser: (userId: number, reason: string) => request<AdminUser>(`/admin/users/${userId}/suspend`, jsonBody("POST", { reason })),
+  reactivateUser: (userId: number) => request<AdminUser>(`/admin/users/${userId}/reactivate`, { method: "PATCH" }),
 
-  reviewVerification: async (id: number, status: string, notes?: string): Promise<VerificationRequest> => {
-    return request<VerificationRequest>(`/admin/verifications/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ status, admin_notes: notes }),
+  listJobs: (filters?: AdminJobFilters) => request<AdminJobList>(`/admin/jobs${toQuery(filters)}`, { method: "GET" }),
+
+  leaderboard: (filters?: LeaderboardFilters) => request<LeaderboardResponse>(`/admin/reputation/leaderboard${toQuery(filters)}`, { method: "GET" }),
+
+  listVerifications: (status?: "pending") =>
+    requestList<VerificationRequest>(status === "pending" ? "/admin/verifications/pending" : "/admin/verifications"),
+  reviewVerification: (id: number, status: VerificationStatus, adminNotes: string) =>
+    request<VerificationRequest>(`/admin/verifications/${id}`, jsonBody("PATCH", { status, admin_notes: adminNotes })),
+  // Sets the badge clients see on the cleaner's profile. Approving a
+  // verification request does not do this by itself (decision #9).
+  setProfileVerification: (userId: number, verificationStatus: "pending" | "verified" | "rejected") =>
+    request<CleanerProfile>(`/profiles/${userId}/verification`, jsonBody("PATCH", { verification_status: verificationStatus })),
+
+  listReports: (status?: "open") => requestList<ReportItem>(status === "open" ? "/admin/reports/open" : "/admin/reports"),
+  reviewReport: (id: number, status: ReportStatus, adminNotes: string) =>
+    request<ReportItem>(`/admin/reports/${id}`, jsonBody("PATCH", { status, admin_notes: adminNotes })),
+
+  listCleanerReports: (status?: "open") =>
+    requestList<CleanerReportAdminView>(status === "open" ? "/admin/moderation/reports/open" : "/admin/moderation/reports"),
+  updateCleanerReport: (id: number, status: ModerationStatus, adminNotes: string) =>
+    request<MessageResponse>(`/admin/moderation/reports/${id}`, jsonBody("PATCH", { status, admin_notes: adminNotes })),
+  listBlockedCleaners: () => requestList<BlockedCleaner>("/admin/moderation/blocked-cleaners"),
+
+  listPlans: () => requestList<AdminSubscriptionPlan>("/admin/subscriptions/plans"),
+  createPlan: (data: CreatePlanRequest) => request<AdminSubscriptionPlan>("/admin/subscriptions/plans", jsonBody("POST", data)),
+  updatePlan: (id: number, data: UpdatePlanRequest) => request<MessageResponse>(`/admin/subscriptions/plans/${id}`, jsonBody("PUT", data)),
+  disablePlan: (id: number) => request<MessageResponse>(`/admin/subscriptions/plans/${id}`, { method: "DELETE" }),
+  listUserSubscriptions: () => requestList<AdminUserSubscription>("/admin/subscriptions/users"),
+  updateUserSubscription: (userId: number, data: { plan_id: number; status: string }) =>
+    request<MessageResponse>(`/admin/subscriptions/users/${userId}`, jsonBody("PATCH", data)),
+
+  listWaitlist: (filters?: { role?: string; service?: string; search?: string; limit?: number; offset?: number }) =>
+    request<WaitlistList>(`/admin/waitlist${toQuery(filters)}`, { method: "GET" }),
+  // Returns CSV, so this uses fetch directly to keep the body as a Blob.
+  exportWaitlist: async (): Promise<Blob> => {
+    const response = await fetch(`${API_BASE_URL}/admin/waitlist/export`, {
+      headers: { Authorization: `Bearer ${getStoredToken() ?? ""}` },
     });
-  },
-
-  listReports: async (status?: string): Promise<ReportItem[]> => {
-    const endpoint = status === "open" ? "/admin/reports/open" : "/admin/reports";
-    return request<ReportItem[]>(endpoint, { method: "GET" });
-  },
-
-  reviewReport: async (id: number, status: string, notes?: string): Promise<ReportItem> => {
-    return request<ReportItem>(`/admin/reports/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ status, admin_notes: notes }),
-    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new ApiError(payload?.error ?? `Request failed with status ${response.status}`, response.status, payload);
+    }
+    return response.blob();
   },
 };

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
+  CreditCard,
   Loader2,
   MapPin,
+  MessageSquare,
   Pause,
   Pencil,
   Play,
@@ -16,14 +18,19 @@ import {
   Search,
   Trash2,
   Users,
-  X,
   XCircle,
 } from "lucide-react";
 import { MetricGrid, PortalTitle } from "./portal-shell";
 import { ApplicationTimelineList } from "./application-timeline";
+import { NextAvailableSummary } from "./availability";
+import { CreateBookingDialog } from "./bookings";
+import { PaygCheckoutDialog } from "./billing";
+import { JobMessagesDialog, JobPulseBadge } from "./engagement";
+import { Dialog, FormField, Notice } from "./dialog";
 import { ErrorState, StatePanel } from "./state-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   applicationsApi,
@@ -38,6 +45,7 @@ import {
 } from "@/lib/api";
 import { errorMessage } from "@/lib/api-errors";
 import { cn } from "@/lib/utils";
+import { CleanerCode } from "@/components/jobira/cleaner-name";
 
 const jobStatusLabels: Record<string, { label: string; tone: string }> = {
   open: { label: "Open", tone: "bg-soft-green text-brand-leaf" },
@@ -62,6 +70,7 @@ export function ClientJobsPage() {
   const [search, setSearch] = useState("");
   const [applicantsJob, setApplicantsJob] = useState<Job | null>(null);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
+  const [payingJob, setPayingJob] = useState<Job | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   const jobsQuery = useQuery({
@@ -143,22 +152,7 @@ export function ClientJobsPage() {
         />
       )}
 
-      {notice && (
-        <div
-          role={notice.tone === "error" ? "alert" : "status"}
-          className={cn(
-            "mt-4 flex items-start justify-between gap-3 rounded-lg border p-4 text-sm font-medium",
-            notice.tone === "error"
-              ? "border-destructive/30 bg-destructive/10 text-destructive"
-              : "border-primary/20 bg-primary/10 text-primary",
-          )}
-        >
-          <span>{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
+      {notice && <Notice notice={notice} onDismiss={() => setNotice(null)} />}
 
       <section className="dashboard-card mt-4">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
@@ -213,6 +207,7 @@ export function ClientJobsPage() {
                   onStatus={(status) => statusMutation.mutate({ id: job.id, status })}
                   onDuplicate={() => duplicateMutation.mutate(job.id)}
                   onDelete={() => handleDelete(job)}
+                  onPay={() => setPayingJob(job)}
                 />
               ))}
             </ul>
@@ -221,6 +216,7 @@ export function ClientJobsPage() {
       </section>
 
       {applicantsJob && <ApplicantsDialog job={applicantsJob} onClose={() => setApplicantsJob(null)} />}
+      {payingJob && <PaygCheckoutDialog job={payingJob} onClose={() => setPayingJob(null)} />}
       {editingJob && (
         <EditJobDialog
           job={editingJob}
@@ -244,9 +240,11 @@ function JobRow({
   onStatus,
   onDuplicate,
   onDelete,
+  onPay,
 }: {
   job: Job;
   busy: boolean;
+  onPay: () => void;
   onApplicants: () => void;
   onEdit: () => void;
   onStatus: (status: "open" | "paused" | "closed") => void;
@@ -270,9 +268,20 @@ function JobRow({
         {job.status === "pending_payment" && (
           <p className="mt-1 text-xs text-warning">Not published yet. It goes live once the posting fee is paid.</p>
         )}
+        {job.status === "open" && (
+          <div className="mt-1.5">
+            <JobPulseBadge jobId={job.id} />
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        {job.status === "pending_payment" && (
+          <Button size="sm" onClick={onPay}>
+            <CreditCard className="h-4 w-4" />
+            Pay to publish
+          </Button>
+        )}
         <Button size="sm" variant="outline" onClick={onApplicants} disabled={job.status === "pending_payment"}>
           <Users className="h-4 w-4" />
           Applicants
@@ -314,48 +323,6 @@ function JobRow({
         </Button>
       </div>
     </li>
-  );
-}
-
-function Dialog({ title, kicker, onClose, children, footer }: { title: string; kicker?: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
-  const titleId = useId();
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-card shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-border p-5 sm:p-6">
-          <div className="min-w-0">
-            {kicker && <p className="section-kicker">{kicker}</p>}
-            <h3 id={titleId} className="mt-1 font-display text-xl font-bold">
-              {title}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Close dialog"
-            autoFocus
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-border p-4">{footer}</div>}
-      </div>
-    </div>
   );
 }
 
@@ -431,23 +398,11 @@ function EditJobDialog({ job, onClose, onSaved }: { job: Job; onClose: () => voi
             <Input id="edit-type" value={jobType} onChange={(e) => setJobType(e.target.value)} />
           </FormField>
           <FormField id="edit-budget" label="Budget (£, whole pounds)">
-            <Input id="edit-budget" type="number" min={0} step={1} value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
+            <NumberInput id="edit-budget" min={0} step={1} value={budget} onValueChange={setBudget} />
           </FormField>
         </div>
       </div>
     </Dialog>
-  );
-}
-
-function FormField({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div>
-      <label htmlFor={id} className="text-xs font-semibold text-muted-foreground">
-        {label}
-      </label>
-      <div className="mt-1.5">{children}</div>
-      {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
-    </div>
   );
 }
 
@@ -466,6 +421,9 @@ const openStatuses = new Set(["pending", "shortlisted", "invited"]);
 function ApplicantsDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [booking, setBooking] = useState<{ application: Application; name: string } | null>(null);
+  const [messaging, setMessaging] = useState<{ cleanerId: number; name: string } | null>(null);
 
   const applicationsQuery = useQuery({
     queryKey: ["applications", "job", job.id],
@@ -502,6 +460,42 @@ function ApplicantsDialog({ job, onClose }: { job: Job; onClose: () => void }) {
     (a, b) => (matchesByApplication.get(a.id)?.rank ?? Infinity) - (matchesByApplication.get(b.id)?.rank ?? Infinity),
   );
 
+  const nameFor = (application: Application) =>
+    application.cleaner_name ||
+    matchesByApplication.get(application.id)?.cleaner_name ||
+    offersByApplication.get(application.id)?.cleaner_name ||
+    application.cleaner_code ||
+    "Cleaner";
+
+  if (messaging) {
+    return (
+      <JobMessagesDialog
+        jobId={job.id}
+        jobTitle={job.title}
+        counterpartId={messaging.cleanerId}
+        counterpartName={messaging.name}
+        onClose={() => setMessaging(null)}
+      />
+    );
+  }
+
+  if (booking) {
+    return (
+      <CreateBookingDialog
+        jobId={job.id}
+        jobTitle={job.title}
+        cleanerId={booking.application.cleaner_id}
+        cleanerName={booking.name}
+        applicationId={booking.application.id}
+        onClose={() => setBooking(null)}
+        onCreated={() => {
+          setNotice(`Booking request sent to ${booking.name}. It appears in My bookings once created.`);
+          setBooking(null);
+        }}
+      />
+    );
+  }
+
   return (
     <Dialog
       kicker="Review applicants"
@@ -521,6 +515,15 @@ function ApplicantsDialog({ job, onClose }: { job: Job; onClose: () => void }) {
       {actionError && (
         <p role="alert" className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs font-medium text-destructive">
           {actionError}
+        </p>
+      )}
+
+      {notice && (
+        <p role="status" className="mt-3 rounded-md border border-primary/20 bg-primary/10 p-3 text-xs font-medium text-primary">
+          {notice}{" "}
+          <Link to="/client/bookings" className="underline">
+            View bookings
+          </Link>
         </p>
       )}
 
@@ -544,6 +547,8 @@ function ApplicantsDialog({ job, onClose }: { job: Job; onClose: () => void }) {
               offer={offersByApplication.get(application.id)}
               busy={statusMutation.isPending}
               onStatus={(status) => statusMutation.mutate({ id: application.id, status })}
+              onBook={() => setBooking({ application, name: nameFor(application) })}
+              onMessage={() => setMessaging({ cleanerId: application.cleaner_id, name: nameFor(application) })}
             />
           ))
         )}
@@ -585,16 +590,20 @@ function ApplicantCard({
   offer,
   busy,
   onStatus,
+  onBook,
+  onMessage,
 }: {
   application: Application;
   match?: CleanerMatch;
   offer?: RankedOffer;
   busy: boolean;
   onStatus: (status: ApplicationStatus) => void;
+  onBook: () => void;
+  onMessage: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
-  const name = match?.cleaner_name || offer?.cleaner_name || `Cleaner #${application.cleaner_id}`;
+  const name = application.cleaner_name || match?.cleaner_name || offer?.cleaner_name || application.cleaner_code || "Cleaner";
   const isTopOffer = Boolean(match?.is_top_offer || offer?.is_top_offer);
   const isOpen = openStatuses.has(application.status);
 
@@ -605,6 +614,7 @@ function ApplicantCard({
           <div className="flex flex-wrap items-center gap-2">
             {match && <span className="text-xs font-bold text-muted-foreground">#{match.rank}</span>}
             <strong className="text-sm font-semibold">{name}</strong>
+            <CleanerCode code={application.cleaner_code} />
             <span className={cn("rounded px-2 py-0.5 text-[0.68rem] font-medium capitalize", applicationStatusTone[application.status] ?? applicationStatusTone.pending)}>
               {application.status}
             </span>
@@ -644,6 +654,19 @@ function ApplicantCard({
             </Button>
           </div>
         )}
+
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {application.status === "accepted" && (
+            <Button size="sm" onClick={onBook}>
+              <CalendarDays className="h-4 w-4" />
+              Book
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={onMessage}>
+            <MessageSquare className="h-4 w-4" />
+            Message
+          </Button>
+        </div>
       </div>
 
       <button
@@ -698,7 +721,10 @@ function ApplicantCard({
               </>
             )}
           </div>
-          <ApplicationTimelineList applicationId={application.id} />
+          <div className="space-y-3">
+            <NextAvailableSummary cleanerId={application.cleaner_id} />
+            <ApplicationTimelineList applicationId={application.id} />
+          </div>
         </div>
       )}
     </article>

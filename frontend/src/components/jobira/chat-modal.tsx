@@ -5,7 +5,6 @@ import {
   Send,
   X,
   Loader2,
-  User,
   Clock,
   CheckCheck,
   Calendar,
@@ -16,10 +15,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   chatApi,
-  type ConversationSummary,
   type Message,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { errorMessage } from "@/lib/api-errors";
+import { ErrorState } from "./state-panel";
+
+const conversationPollMs = 30_000;
+const messagePollMs = 15_000;
+// chat.ErrMessageTooLong
+const maxMessageLength = 4000;
 
 interface ChatModalProps {
   isOpen: boolean;
@@ -38,58 +43,69 @@ export function ChatModal({
 }: ChatModalProps) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [selectedConversationId, setSelectedConversationId] = useState<number | null>(
+  // The conversation the user picked (or the parent passed in). When there
+  // is none, the booking's conversation or the first one is shown.
+  const [chosenConversationId, setSelectedConversationId] = useState<number | null>(
     initialConversationId ?? null
   );
   const [messageText, setMessageText] = useState("");
-  const [isInitializing, setIsInitializing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Load user conversations
-  const { data: conversations = [], isLoading: loadingConversations } = useQuery({
+  // Follow a new initialConversationId from the parent without an effect.
+  const [lastInitialId, setLastInitialId] = useState(initialConversationId);
+  if (initialConversationId !== lastInitialId) {
+    setLastInitialId(initialConversationId);
+    if (initialConversationId) setSelectedConversationId(initialConversationId);
+  }
+
+  // Polling is deliberately slow: the API is rate limited per IP and chat
+  // has no push channel yet. React Query pauses it while the tab is hidden.
+  const {
+    data: conversations = [],
+    isLoading: loadingConversations,
+    error: conversationsError,
+    refetch: refetchConversations,
+  } = useQuery({
     queryKey: ["chat", "conversations"],
     queryFn: () => chatApi.listConversations(),
     enabled: isOpen && !!user,
-    refetchInterval: isOpen ? 5000 : false,
+    refetchInterval: isOpen ? conversationPollMs : false,
   });
 
-  // Handle auto-selection or creation when bookingId is passed
   useEffect(() => {
     if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
 
-    if (initialConversationId) {
-      setSelectedConversationId(initialConversationId);
-      return;
-    }
+  const bookingConversation = bookingId ? conversations.find((c) => c.booking_id === bookingId) : undefined;
+  const selectedConversationId =
+    chosenConversationId ?? bookingConversation?.id ?? (bookingId ? null : (conversations[0]?.id ?? null));
 
-    if (bookingId) {
-      // Find matching conversation
-      const existing = conversations.find((c) => c.booking_id === bookingId);
-      if (existing) {
-        setSelectedConversationId(existing.id);
-      } else if (!selectedConversationId && !isInitializing) {
-        // Create or fetch conversation from backend
-        setIsInitializing(true);
-        chatApi
-          .createConversation(bookingId)
-          .then((conv) => {
-            setSelectedConversationId(conv.id);
-            void queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
-          })
-          .catch((err) => {
-            console.error("Failed to initialize conversation", err);
-            setErrorMsg("Could not load or start conversation for this booking.");
-          })
-          .finally(() => {
-            setIsInitializing(false);
-          });
-      }
-    } else if (!selectedConversationId && conversations.length > 0) {
-      // Default to first conversation if none selected
-      setSelectedConversationId(conversations[0]?.id ?? null);
+  // Start the booking's conversation if it doesn't exist yet.
+  const startConversation = useMutation({
+    mutationFn: (id: number) => chatApi.createConversation(id),
+    onSuccess: (conv) => {
+      setSelectedConversationId(conv.id);
+      void queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
+    },
+    onError: (err) => {
+      console.error("Failed to initialize conversation", err);
+      setErrorMsg("Could not load or start conversation for this booking.");
+    },
+  });
+  const isInitializing = startConversation.isPending;
+  const { mutate: startConversationFor } = startConversation;
+
+  useEffect(() => {
+    if (!isOpen || initialConversationId || !bookingId || loadingConversations) return;
+    // errorMsg stops a failed create (e.g. a 403) from retrying in a loop.
+    if (!bookingConversation && !chosenConversationId && !isInitializing && !errorMsg) {
+      startConversationFor(bookingId);
     }
-  }, [isOpen, bookingId, initialConversationId, conversations, selectedConversationId, isInitializing, queryClient]);
+  }, [isOpen, initialConversationId, bookingId, loadingConversations, bookingConversation, chosenConversationId, isInitializing, errorMsg, startConversationFor]);
 
   // Load messages for the active conversation
   const { data: messages = [], isLoading: loadingMessages } = useQuery({
@@ -97,7 +113,7 @@ export function ChatModal({
     queryFn: () =>
       selectedConversationId ? chatApi.listMessages(selectedConversationId) : Promise.resolve([]),
     enabled: isOpen && !!selectedConversationId,
-    refetchInterval: isOpen && !!selectedConversationId ? 3000 : false,
+    refetchInterval: isOpen && !!selectedConversationId ? messagePollMs : false,
   });
 
   // Scroll to bottom whenever messages update
@@ -105,12 +121,16 @@ export function ChatModal({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Mark conversation as read
+  // Mark the open conversation as read only when it has unread messages,
+  // then refresh the list so the unread badges clear.
+  const activeUnread = conversations.find((c) => c.id === selectedConversationId)?.unread_count ?? 0;
   useEffect(() => {
-    if (isOpen && selectedConversationId) {
-      chatApi.markAsRead(selectedConversationId).catch(() => {});
-    }
-  }, [isOpen, selectedConversationId, messages.length]);
+    if (!isOpen || !selectedConversationId || activeUnread === 0) return;
+    chatApi
+      .markAsRead(selectedConversationId)
+      .then(() => queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] }))
+      .catch(() => {});
+  }, [isOpen, selectedConversationId, activeUnread, queryClient]);
 
   // Send message mutation
   const sendMutation = useMutation({
@@ -125,8 +145,8 @@ export function ChatModal({
       );
       void queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
     },
-    onError: (err: any) => {
-      setErrorMsg(err?.message || "Failed to send message. Please try again.");
+    onError: (err) => {
+      setErrorMsg(errorMessage(err, "Failed to send message. Please try again."));
     },
   });
 
@@ -154,7 +174,12 @@ export function ChatModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative flex h-[85vh] max-h-[700px] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Booking messages"
+        className="relative flex h-[85vh] max-h-[700px] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+      >
         {/* Top Header */}
         <header className="flex h-16 items-center justify-between border-b border-border bg-card px-4 sm:px-6">
           <div className="flex items-center gap-3">
@@ -211,6 +236,10 @@ export function ChatModal({
                 <div className="flex flex-col items-center justify-center p-8 text-center text-xs text-muted-foreground">
                   <Loader2 className="mb-2 h-5 w-5 animate-spin text-primary" />
                   Loading conversations...
+                </div>
+              ) : conversationsError ? (
+                <div className="p-3">
+                  <ErrorState error={conversationsError} onRetry={() => void refetchConversations()} compact />
                 </div>
               ) : conversations.length === 0 ? (
                 <div className="p-6 text-center text-xs text-muted-foreground">
@@ -285,6 +314,11 @@ export function ChatModal({
                 </div>
                 <h3 className="mt-3 font-display font-semibold text-foreground">Select a Conversation</h3>
                 <p className="mt-1 text-xs">Choose a conversation from the sidebar to view messages.</p>
+                {errorMsg && (
+                  <p role="alert" className="mt-3 text-xs font-medium text-destructive">
+                    {errorMsg}
+                  </p>
+                )}
               </div>
             ) : (
               <>
@@ -375,6 +409,8 @@ export function ChatModal({
                     onChange={(e) => setMessageText(e.target.value)}
                     onKeyDown={handleKeyDown}
                     placeholder="Type a message... (Press Enter to send)"
+                    aria-label="Message"
+                    maxLength={maxMessageLength}
                     disabled={sendMutation.isPending}
                     className="flex-1 text-xs sm:text-sm"
                   />

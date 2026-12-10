@@ -1,9 +1,11 @@
 import { useId, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Award, BriefcaseBusiness, ChevronDown, Mail, MapPin, Send, Undo2 } from "lucide-react";
+import { Award, BriefcaseBusiness, ChevronDown, Mail, MapPin, MessageSquare, Send, Undo2 } from "lucide-react";
 import { ApplicationTimelineList } from "@/components/jobira/application-timeline";
 import { ApplyForm } from "@/components/jobira/apply-form";
+import { Dialog } from "@/components/jobira/dialog";
+import { JobMessagesDialog } from "@/components/jobira/engagement";
 import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 import { Button } from "@/components/ui/button";
 import {
@@ -164,6 +166,7 @@ function CleanerApplicationsPage() {
 function ApplicationCard({ application, history }: { application: Application; history?: JobHistoryItem }) {
   const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState(false);
+  const [messaging, setMessaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const detailsId = useId();
   const badge = statusBadges[application.status] ?? { label: application.status, tone: "bg-secondary text-muted-foreground" };
@@ -238,7 +241,13 @@ function ApplicationCard({ application, history }: { application: Application; h
           <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-180")} aria-hidden="true" />
           {expanded ? "Hide details" : "Ranking & timeline"}
         </button>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {application.status !== "withdrawn" && (
+            <Button variant="outline" size="sm" onClick={() => setMessaging(true)}>
+              <MessageSquare className="h-4 w-4" />
+              Message client
+            </Button>
+          )}
           {application.status === "accepted" && (
             <Button variant="outline" size="sm" asChild>
               <Link to="/cleaner/bookings">View bookings</Link>
@@ -287,7 +296,30 @@ function ApplicationCard({ application, history }: { application: Application; h
           <ApplicationTimelineList applicationId={application.id} />
         </div>
       )}
+
+      {messaging && (
+        <MessageClientDialog jobId={application.job_id} jobTitle={history?.job_title || `Job #${application.job_id}`} onClose={() => setMessaging(false)} />
+      )}
     </article>
+  );
+}
+
+// Job messages need the client's user ID, which comes from the job.
+function MessageClientDialog({ jobId, jobTitle, onClose }: { jobId: number; jobTitle: string; onClose: () => void }) {
+  const jobQuery = useQuery({ queryKey: ["jobs", jobId], queryFn: () => jobsApi.getById(jobId) });
+
+  if (jobQuery.data) {
+    return <JobMessagesDialog jobId={jobId} jobTitle={jobTitle} counterpartId={jobQuery.data.client_id} counterpartName="The client" onClose={onClose} />;
+  }
+
+  return (
+    <Dialog kicker="Job messages" title={jobTitle} onClose={onClose} size="md">
+      {jobQuery.isError ? (
+        <ErrorState error={jobQuery.error} onRetry={() => void jobQuery.refetch()} compact />
+      ) : (
+        <StatePanel kind="loading" title="Loading…" compact />
+      )}
+    </Dialog>
   );
 }
 

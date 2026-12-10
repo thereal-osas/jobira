@@ -12,7 +12,7 @@ export function SearchBar({ placeholder, buttonText = "Search", value, onChange,
 }
 
 export function JobCard({ title, company, location, pay, selected, onClick }: { title: string; company: string; location: string; pay: string; selected?: boolean; onClick?: () => void }) {
-  return <button onClick={onClick} className={cn("w-full rounded-md border bg-card p-5 text-left transition-colors hover:border-primary", selected ? "border-primary" : "border-border")}><div className="flex items-start justify-between gap-4"><div><h3 className="font-display text-base font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{company}</p></div><span className="rounded-sm bg-secondary px-2 py-1 text-[0.67rem] font-bold uppercase tracking-wider text-secondary-foreground">New</span></div><div className="mt-5 flex flex-wrap gap-4 text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" />{location}</span><strong className="text-foreground">{pay}</strong></div></button>;
+  return <button onClick={onClick} className={cn("w-full rounded-xl border bg-card p-5 text-left shadow-sm transition-colors hover:border-primary", selected ? "border-primary ring-1 ring-primary/30" : "border-border")}><div className="flex items-start justify-between gap-4"><div><h3 className="font-display text-base font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{company}</p></div><span className="rounded-sm bg-accent/10 px-2 py-1 text-[0.67rem] font-bold uppercase tracking-wider text-accent">New</span></div><div className="mt-5 flex flex-wrap gap-4 text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-accent" aria-hidden="true" />{location}</span><strong className="text-foreground">{pay}</strong></div></button>;
 }
 
 export function ProfessionalCard({ initials, name, role, location, rating, skills, hourlyRate, isVerified, onClick }: { initials: string; name: string; role: string; location: string; rating: string; skills: string[]; hourlyRate?: string; isVerified?: boolean; onClick?: () => void }) {
@@ -68,39 +68,49 @@ export function PricingCard({
   description,
   features,
   popular,
+  badge,
   onSelect,
   loading,
   buttonLabel,
+  period = "month",
+  note,
+  disabled,
 }: {
   name: string;
   price: string;
   description: string;
   features: string[];
   popular?: boolean | undefined;
+  // Short label in the corner, e.g. "Your plan". Highlights the card like `popular`.
+  badge?: string;
   onSelect?: () => void;
   loading?: boolean;
   buttonLabel?: string;
+  period?: string;
+  note?: string;
+  disabled?: boolean;
 }) {
   return (
     <article
       className={cn(
         "relative flex min-h-[460px] flex-col rounded-xl border bg-card p-6 shadow-sm transition-all hover:shadow-md",
-        popular ? "border-primary ring-1 ring-primary/30" : "border-border"
+        popular || badge ? "border-primary ring-1 ring-primary/30" : "border-border"
       )}
     >
-      {popular && (
+      {(popular || badge) && (
         <span className="absolute right-0 top-0 rounded-bl-lg rounded-tr-xl bg-primary px-3 py-1.5 text-[0.65rem] font-extrabold uppercase tracking-wider text-primary-foreground">
-          Most Popular
+          {badge ?? "Most Popular"}
         </span>
       )}
       <p className="section-kicker">{name}</p>
       <div className="mt-6 flex items-end gap-1">
         <span className="font-display text-4xl font-semibold">{price}</span>
-        <span className="pb-1 text-sm text-muted-foreground">/month</span>
+        <span className="pb-1 text-sm text-muted-foreground">/{period}</span>
       </div>
+      {note && <p className="mt-1 text-xs font-semibold text-brand-leaf">{note}</p>}
       <p className="mt-4 min-h-12 text-sm leading-6 text-muted-foreground">{description}</p>
       <div className="editorial-rule my-6" />
-      <ul className="space-y-3">
+      <ul className="mb-6 space-y-3">
         {features.map((item) => (
           <li key={item} className="flex gap-2.5 text-sm">
             <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-leaf" />
@@ -112,7 +122,7 @@ export function PricingCard({
         className="mt-auto"
         variant={popular ? "default" : "outline"}
         onClick={onSelect}
-        disabled={loading}
+        disabled={loading || disabled}
       >
         {loading
           ? "Redirecting..."

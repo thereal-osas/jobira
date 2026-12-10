@@ -30,3 +30,9 @@ export function requireRole(role: UserRole) {
     }
   };
 }
+
+export function requireAuth({ location }: { location: ParsedLocation }) {
+  if (!getStoredToken() || !getStoredUser()) {
+    throw redirect({ to: "/login", search: { redirect: location.href } });
+  }
+}

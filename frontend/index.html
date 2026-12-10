@@ -2,9 +2,32 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <title>Jobira | Work Meets Opportunity</title>
+    <meta name="description" content="Jobira connects people and businesses with trusted local cleaners, housekeepers, agents and other professionals." />
+    <meta name="theme-color" content="#0f172a" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      // Pick the theme before the first paint so the page doesn't flash.
+      // Same rule as src/lib/theme.ts: light 06:00-18:00 local time, dark
+      // otherwise, unless a manual switch is still in effect.
+      (function () {
+        var dark;
+        try {
+          var override = JSON.parse(localStorage.getItem("jobira-theme-override") || "null");
+          if (override && override.until > Date.now()) dark = override.theme === "dark";
+        } catch (e) {}
+        if (dark === undefined) {
+          var hour = new Date().getHours();
+          dark = hour < 6 || hour >= 18;
+        }
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Sora:wght@400;500;600;700&display=swap" />
   </head>
   <body>
     <div id="root"></div>

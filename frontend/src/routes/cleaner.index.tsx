@@ -1,63 +1,229 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  Award,
-  BriefcaseBusiness,
-  CalendarClock,
-  CalendarDays,
-  Camera,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Flame,
-  Heart,
-  Loader2,
-  Repeat,
-  ShieldCheck,
-  Sparkles,
-  Star,
-  Zap,
-} from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Activity, ArrowRight, CalendarDays, CheckCircle2, Circle, ClipboardList, Clock, Crown, Eye, Loader2, MapPin, Repeat, Sparkles, Star, Zap } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
-  cleanerDashboardApi,
+  applicationsApi,
   availableNowApi,
-  type CleanerDashboardData,
-  type AvailableNowStatus,
+  cleanerDashboardApi,
+  matchScoreApi,
   profilesApi,
+  recentViewsApi,
+  workHistoryApi,
+  type AvailableNowStatus,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
+import { MyJobiraId } from "@/components/jobira/cleaner-name";
+import { DateTile, InsightCard, PortalHero, StatGrid, StatTile, ViewAll } from "@/components/jobira/insights";
+import { firstName, greeting } from "@/lib/insights";
+import { ProgressRing } from "@/components/jobira/charts";
+import { fetchOpenJobs, summariseMarket } from "@/lib/job-pulse";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cleaner/")({
   head: () => ({
     meta: [
       { title: "Professional Dashboard | Jobira" },
-      { name: "description", content: "Overview of your bookings, applications, rating, and availability." },
+      { name: "description", content: "Your jobs, bookings, rating and availability at a glance." },
     ],
   }),
   component: CleanerDashboardPage,
 });
 
+// Applications that are still in play (not withdrawn, rejected or done).
+const liveApplicationStatuses = new Set(["pending", "shortlisted", "invited"]);
+
 function CleanerDashboardPage() {
   const { user } = useAuth();
+
+  const dashboardQuery = useQuery({ queryKey: ["cleaner-dashboard-me"], queryFn: () => cleanerDashboardApi.getMine() });
+  const matchesQuery = useQuery({ queryKey: ["match-score", "mine"], queryFn: () => matchScoreApi.getMyJobMatches(), retry: false });
+  const applicationsQuery = useQuery({ queryKey: ["applications", "mine"], queryFn: async () => (await applicationsApi.listMine()) ?? [] });
+  const historyQuery = useQuery({ queryKey: ["work-history", "mine"], queryFn: workHistoryApi.listMine, retry: false });
+  const viewsQuery = useQuery({ queryKey: ["profile-views", "mine"], queryFn: recentViewsApi.myAnalytics, retry: false });
+
+  if (dashboardQuery.isLoading) return <StatePanel kind="loading" title="Loading your dashboard…" />;
+  if (dashboardQuery.isError || !dashboardQuery.data) return <ErrorState error={dashboardQuery.error} onRetry={() => void dashboardQuery.refetch()} />;
+
+  const d = dashboardQuery.data;
+  const liveApplications = (applicationsQuery.data ?? []).filter((a) => liveApplicationStatuses.has(a.status)).length;
+  const views = viewsQuery.data;
+  const historyByBooking = new Map((historyQuery.data ?? []).map((entry) => [entry.booking_id, entry]));
+
+  return (
+    <>
+      <PortalHero
+        kicker={`${greeting()}${user?.full_name ? `, ${firstName(user.full_name)}` : ""}`}
+        title="New opportunities are waiting."
+        copy={
+          <>
+            Find work, build your reputation and grow on your own terms.
+            <span className="mt-2 block">
+              <MyJobiraId code={user?.public_code} />
+            </span>
+          </>
+        }
+        actions={
+          <>
+            <Button asChild>
+              <Link to="/cleaner/matches">
+                Find jobs <ArrowRight />
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/cleaner/availability">Update availability</Link>
+            </Button>
+            <AvailableNowSwitch />
+          </>
+        }
+        quote="Good work opens more doors."
+      />
+
+      <StatGrid>
+        <StatTile
+          icon={ClipboardList}
+          value={liveApplications}
+          label="Active applications"
+          note={d.premium ? `${d.applications_today} sent today` : `${d.applications_today} of ${d.daily_application_limit} used today`}
+          tone="blue"
+          to="/cleaner/applications"
+        />
+        <StatTile icon={CalendarDays} value={d.upcoming_booking_count} label="Upcoming bookings" note="View schedule" to="/cleaner/bookings" />
+        <StatTile
+          icon={Star}
+          value={d.total_reviews > 0 ? d.average_rating.toFixed(1) : "—"}
+          label="Your rating"
+          note={d.total_reviews > 0 ? `Based on ${d.total_reviews} ${d.total_reviews === 1 ? "review" : "reviews"}` : "No reviews yet"}
+          tone="orange"
+          to="/cleaner/reputation"
+        />
+        <StatTile
+          icon={Eye}
+          value={views ? views.views_this_week : "—"}
+          label="Profile views this week"
+          note={views ? (views.views_last_week > 0 || views.views_this_week > 0 ? `${views.views_last_week} the week before` : "No views yet") : undefined}
+          tone="violet"
+          to="/cleaner/analytics"
+        />
+      </StatGrid>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <InsightCard title="Jobs for you" description="Open jobs that fit your services and travel radius." action={<ViewAll to="/cleaner/matches">See all matches</ViewAll>}>
+          {matchesQuery.isLoading ? (
+            <StatePanel kind="loading" compact title="Finding jobs for you…" />
+          ) : matchesQuery.isError ? (
+            <ErrorState compact error={matchesQuery.error} onRetry={() => void matchesQuery.refetch()} />
+          ) : (matchesQuery.data?.matches ?? []).length === 0 ? (
+            <StatePanel
+              kind="empty"
+              compact
+              title="No matches yet"
+              message="Add your services and postcode area to your profile so we can match you with nearby jobs."
+              action={
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/cleaner/profile">Update profile</Link>
+                </Button>
+              }
+            />
+          ) : (
+            <ul className="divide-y divide-border">
+              {(matchesQuery.data?.matches ?? []).slice(0, 4).map((match) => (
+                <li key={match.job_id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center">
+                  <span className="flex h-14 w-16 shrink-0 flex-col items-center justify-center rounded-lg bg-soft-green text-secondary-foreground">
+                    <span className="font-display text-base font-semibold leading-none">{Math.round(match.match_score)}%</span>
+                    <span className="mt-0.5 text-[9px] font-bold uppercase">match</span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{match.title}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                        {match.location}
+                        {typeof match.distance_miles === "number" && ` · ${match.distance_miles.toFixed(1)} mi`}
+                      </span>
+                      <span className="rounded-full bg-secondary px-2 py-0.5 font-semibold text-secondary-foreground">{match.job_type}</span>
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1">
+                    <strong className="font-display text-lg">£{match.budget}</strong>
+                    <Button asChild size="sm">
+                      <Link to="/cleaner/matches">View &amp; apply</Link>
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </InsightCard>
+
+        <div className="space-y-5">
+          <InsightCard title="Your upcoming bookings" action={<ViewAll to="/cleaner/bookings" />}>
+            {(d.upcoming_bookings ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nothing booked yet. Bookings you confirm will show here.</p>
+            ) : (
+              <ul className="space-y-3">
+                {(d.upcoming_bookings ?? []).slice(0, 3).map((booking, index) => {
+                  const date = new Date(booking.scheduled_at);
+                  const detail = historyByBooking.get(booking.id);
+                  return (
+                    <li key={booking.id}>
+                      <Link to="/cleaner/bookings" className="flex items-center gap-3 rounded-lg border border-border p-2.5 transition-colors hover:border-primary/50">
+                        <DateTile date={date} tone={index === 0 ? "green" : "rose"} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold">{detail?.job_title || `Booking #${booking.id}`}</span>
+                          <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            {date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                          {detail?.location && (
+                            <span className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
+                              <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              {detail.location}
+                            </span>
+                          )}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </InsightCard>
+
+          <PlanCard premium={d.premium} trial={d.trial_active} launchGrace={d.launch_grace_active} used={d.applications_today} limit={d.daily_application_limit} canApply={d.can_apply} />
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-5 lg:grid-cols-3">
+        <ProfileStrengthCard />
+        <InsightCard title="Your reputation" description={d.badge || "New on Jobira"} action={<ViewAll to="/cleaner/reputation">Details</ViewAll>}>
+          <dl className="grid grid-cols-3 gap-2 text-center">
+            {[
+              { icon: CheckCircle2, label: "Completed", value: d.completed_jobs },
+              { icon: Repeat, label: "Repeat clients", value: d.repeat_clients },
+              { icon: Star, label: "Would hire again", value: d.total_reviews > 0 ? `${d.recommendation_percentage}%` : "—" },
+            ].map((item) => (
+              <div key={item.label} className="rounded-lg bg-secondary/60 p-3">
+                <item.icon className="mx-auto h-4 w-4 text-brand-leaf" aria-hidden="true" />
+                <dd className="mt-1 font-display text-xl font-semibold">{item.value}</dd>
+                <dt className="text-[11px] text-muted-foreground">{item.label}</dt>
+              </div>
+            ))}
+          </dl>
+        </InsightCard>
+        <MarketInsightCard />
+      </div>
+    </>
+  );
+}
+
+function AvailableNowSwitch() {
   const queryClient = useQueryClient();
-  const [toggleSuccess, setToggleSuccess] = useState<string | null>(null);
-  const [toggleError, setToggleError] = useState<string | null>(null);
-
-  const dashboardQuery = useQuery<CleanerDashboardData>({
-    queryKey: ["cleaner-dashboard-me"],
-    queryFn: () => cleanerDashboardApi.getMine(),
-  });
-
-  const { data: profile } = useQuery({
-    queryKey: ["cleaner-profile-me"],
-    queryFn: () => profilesApi.getMine(),
-    retry: false,
-  });
-
-  const { data: liveStatus, isLoading: isLiveStatusLoading } = useQuery<AvailableNowStatus | null>({
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const { data: profile } = useQuery({ queryKey: ["cleaner-profile-me"], queryFn: () => profilesApi.getMine(), retry: false });
+  const liveQuery = useQuery<AvailableNowStatus | null>({
     queryKey: ["available-now-me"],
     queryFn: async () => {
       try {
@@ -67,462 +233,146 @@ function CleanerDashboardPage() {
       }
     },
   });
+  const live = liveQuery.data?.is_available ?? false;
 
-  const toggleLiveMutation = useMutation({
-    mutationFn: async (currentlyLive: boolean) => {
-      if (currentlyLive) {
-        return await availableNowApi.disableMine();
-      } else {
-        if (!profile?.location) {
-          throw new Error("Add a location to your profile before going live.");
-        }
-        return await availableNowApi.setMine({
-          duration_minutes: 4 * 60,
-          location: profile.location,
-          travel_radius_miles: profile.travel_radius_miles || 10,
-          job_types: ["standard", "deep_clean", "end_of_tenancy"],
-        });
-      }
+  const toggle = useMutation({
+    mutationFn: async () => {
+      if (live) return availableNowApi.disableMine();
+      if (!profile?.location) throw new Error("Add a location to your profile before going live.");
+      return availableNowApi.setMine({
+        duration_minutes: 4 * 60,
+        location: profile.location,
+        travel_radius_miles: profile.travel_radius_miles || 10,
+        job_types: ["standard", "deep_clean", "end_of_tenancy"],
+      });
     },
-    onMutate: () => setToggleError(null),
-    onError: (err: Error) => setToggleError(err.message || "Could not update Available Now."),
-    onSuccess: (_, currentlyLive) => {
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["available-now-me"] });
-      setToggleSuccess(
-        currentlyLive
-          ? "You are now offline. You won't receive immediate on-demand requests."
-          : "You are now LIVE on Jobira! Nearby clients can book you for same-day service."
-      );
-      setTimeout(() => setToggleSuccess(null), 5000);
+      setMessage({ tone: "ok", text: live ? "You're no longer shown as available now." : "You're live for the next 4 hours. Nearby clients can see you're free today." });
     },
+    onError: (error: Error) => setMessage({ tone: "error", text: error.message || "Could not update Available Now." }),
   });
 
-  if (dashboardQuery.isLoading) {
-    return (
-      <div className="p-4 sm:p-6 lg:p-8">
-        <StatePanel kind="loading" title="Loading your dashboard…" />
+  return (
+    <span className="inline-flex flex-col">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={live}
+        onClick={() => toggle.mutate()}
+        disabled={toggle.isPending || liveQuery.isLoading}
+        className={cn(
+          "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          live ? "border-primary bg-soft-green text-secondary-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground",
+        )}
+      >
+        {toggle.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : live ? <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-brand-leaf" aria-hidden="true" /> : <Zap className="h-4 w-4" aria-hidden="true" />}
+        {live ? "Available now" : "Go available now"}
+      </button>
+      {message && (
+        <span role={message.tone === "error" ? "alert" : "status"} className={cn("mt-1 max-w-xs text-xs", message.tone === "error" ? "text-destructive" : "text-muted-foreground")}>
+          {message.text}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function PlanCard({ premium, trial, launchGrace, used, limit, canApply }: { premium: boolean; trial: boolean; launchGrace: boolean; used: number; limit: number; canApply: boolean }) {
+  const percentUsed = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 100;
+  return (
+    <section className={cn("rounded-xl border p-5", premium ? "border-warning/40 bg-warning/5" : "border-border bg-card")}>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="flex items-center gap-2 font-display text-lg font-semibold">
+            <Crown className={cn("h-5 w-5", premium ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
+            {premium ? "Premium plan" : trial ? "Free trial" : "Free plan"}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {launchGrace ? "Launch access is active on your account." : "Clients pay you directly. Jobira never takes a cut of your work."}
+          </p>
+        </div>
+        {premium && <span className="rounded-full bg-soft-green px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground">Active</span>}
       </div>
-    );
-  }
+      {!premium && (
+        <>
+          <div className="mt-4 flex justify-between text-xs">
+            <span className="font-semibold">Applications today</span>
+            <span className="text-muted-foreground">
+              {used} of {limit}
+            </span>
+          </div>
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Applications used today" aria-valuenow={used} aria-valuemin={0} aria-valuemax={limit}>
+            <div className={cn("h-full rounded-full", percentUsed >= 80 ? "bg-warning" : "bg-brand-leaf")} style={{ width: `${percentUsed}%` }} />
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">{canApply ? `${Math.max(0, limit - used)} left today. Resets tomorrow.` : "Daily limit reached. It resets tomorrow."}</p>
+        </>
+      )}
+      <Button asChild variant="outline" size="sm" className="mt-4 w-full">
+        <Link to={premium ? "/cleaner/billing" : "/pricing"}>{premium ? "Manage plan" : "See plans"}</Link>
+      </Button>
+    </section>
+  );
+}
 
-  if (dashboardQuery.isError || !dashboardQuery.data) {
-    return (
-      <div className="p-4 sm:p-6 lg:p-8">
-        <ErrorState error={dashboardQuery.error} onRetry={() => void dashboardQuery.refetch()} />
-      </div>
-    );
-  }
-
-  const d = dashboardQuery.data;
-  const upcomingBookings = d.upcoming_bookings ?? [];
-  const isCurrentlyLive = liveStatus?.is_available ?? false;
-
-  const appQuotaPercent =
-    d.daily_application_limit > 0
-      ? Math.min(100, Math.round((d.applications_today / d.daily_application_limit) * 100))
-      : 100;
+function ProfileStrengthCard() {
+  const strength = useQuery({ queryKey: ["cleaner-profile-strength"], queryFn: () => profilesApi.getStrength(), retry: false });
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 lg:p-8">
-      {/* Top Banner / Welcome */}
-      <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6 shadow-sm md:flex-row md:items-center md:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              Welcome back, {user?.full_name?.split(" ")[0] || "Professional"}
-            </h1>
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {d.badge || "New on Jobira"}
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Manage your schedule, reply to client invitations, and track your business growth.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" asChild>
-            <Link to="/cleaner/availability">
-              <Clock className="mr-2 h-4 w-4" />
-              Manage Hours
-            </Link>
-          </Button>
-          <Button asChild>
-            <Link to="/jobs">
-              <BriefcaseBusiness className="mr-2 h-4 w-4" />
-              Find New Jobs
-            </Link>
-          </Button>
-        </div>
-      </div>
-
-      {toggleSuccess && (
-        <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/10 p-4 text-sm font-medium text-primary">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{toggleSuccess}</span>
+    <InsightCard title="Your progress" description="Profile strength" action={<ViewAll to="/cleaner/profile">Improve</ViewAll>}>
+      {strength.isLoading ? (
+        <StatePanel kind="loading" compact title="Checking your profile…" />
+      ) : !strength.data ? (
+        <p className="text-sm text-muted-foreground">Set up your profile to see how complete it is.</p>
+      ) : (
+        <div className="flex items-start gap-4">
+          <ProgressRing value={strength.data.percentage} size={88} label={`Profile ${strength.data.percentage}% complete`} />
+          <ul className="min-w-0 flex-1 space-y-1.5 text-xs">
+            {/* What is left to do first. */}
+            {[...strength.data.items].sort((a, b) => Number(a.completed) - Number(b.completed)).slice(0, 5).map((item) => (
+              <li key={item.code} className="flex items-center gap-2">
+                {item.completed ? <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-leaf" aria-hidden="true" /> : <Circle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                <span className={cn("truncate", !item.completed && "text-muted-foreground")}>{item.label}</span>
+                <span className="sr-only">{item.completed ? "(done)" : "(to do)"}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
+    </InsightCard>
+  );
+}
 
-      {toggleError && (
-        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm font-medium text-destructive">
-          {toggleError}
-        </div>
-      )}
+// A one-line read of the market from Job Pulse (shares its cached query).
+function MarketInsightCard() {
+  const market = useQuery({ queryKey: ["job-pulse", "market"], queryFn: fetchOpenJobs, staleTime: 60_000 });
+  const summary = market.data ? summariseMarket(market.data.jobs) : null;
 
-      {/* Available Now Real-time Toggle Banner */}
-      <div
-        className={`flex flex-col gap-4 rounded-xl border p-5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
-          isCurrentlyLive
-            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100"
-            : "border-border bg-card"
-        }`}
-      >
-        <div className="flex items-start gap-3.5">
-          <div
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
-              isCurrentlyLive ? "bg-emerald-500 text-white shadow-md shadow-emerald-500/30" : "bg-muted text-muted-foreground"
-            }`}
-          >
-            <Zap className={`h-6 w-6 ${isCurrentlyLive ? "animate-pulse" : ""}`} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold">
-                {isCurrentlyLive ? "Available Now is ACTIVE" : "Available Now is OFFLINE"}
-              </h2>
-              <span
-                className={`inline-block h-2.5 w-2.5 rounded-full ${
-                  isCurrentlyLive ? "bg-emerald-500 animate-ping" : "bg-muted-foreground"
-                }`}
-              />
-            </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {isCurrentlyLive
-                ? "Clients in your area can see you as ready to take urgent or same-day cleaning tasks."
-                : "Turn this on when you have spare hours today to get prioritized on the client search map."}
+  return (
+    <InsightCard title="Job market insight" action={<ViewAll to="/job-pulse">Job Pulse</ViewAll>}>
+      {!summary ? (
+        <StatePanel kind="loading" compact title="Reading the market…" />
+      ) : summary.total === 0 ? (
+        <p className="text-sm text-muted-foreground">No open jobs right now. We'll show where demand is as soon as jobs are posted.</p>
+      ) : (
+        <div className="flex items-start gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-soft-green text-brand-leaf">
+            <Activity className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="text-sm">
+            <p>
+              <strong className="font-display text-lg">{summary.total}</strong> open {summary.total === 1 ? "job" : "jobs"} on Jobira
+              {summary.newLast24h > 0 && <>, {summary.newLast24h} new today</>}.
             </p>
-          </div>
-        </div>
-
-        <Button
-          variant={isCurrentlyLive ? "destructive" : "default"}
-          onClick={() => toggleLiveMutation.mutate(isCurrentlyLive)}
-          disabled={toggleLiveMutation.isPending || isLiveStatusLoading}
-          className="shrink-0"
-        >
-          {toggleLiveMutation.isPending ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : isCurrentlyLive ? (
-            "Go Offline"
-          ) : (
-            <>
-              <Zap className="mr-2 h-4 w-4" /> Go Live Now
-            </>
-          )}
-        </Button>
-      </div>
-
-      {/* Daily Application Quota & Membership Status */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-5 lg:col-span-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" />
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                Daily Proposal Allowance
-              </h2>
-            </div>
-            <span className="text-xs font-semibold text-muted-foreground">
-              {d.premium
-                ? `${d.applications_today} sent today · unlimited`
-                : `${d.applications_today} of ${d.daily_application_limit} used today`}
-            </span>
-          </div>
-
-          {!d.premium && (
-            <>
-              <div
-                className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-secondary"
-                role="progressbar"
-                aria-label="Daily proposals used"
-                aria-valuenow={d.applications_today}
-                aria-valuemin={0}
-                aria-valuemax={d.daily_application_limit}
-              >
-                <div
-                  className={`h-full transition-all duration-500 ${
-                    appQuotaPercent >= 80 ? "bg-amber-500" : "bg-primary"
-                  }`}
-                  style={{ width: `${appQuotaPercent}%` }}
-                />
-              </div>
-
-              <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                <span>
-                  {d.can_apply
-                    ? `${Math.max(0, d.daily_application_limit - d.applications_today)} proposals left today`
-                    : "Daily limit reached. It resets tomorrow."}
-                </span>
-                <Link to="/pricing" className="font-semibold text-primary hover:underline">
-                  Upgrade for unlimited proposals →
-                </Link>
-              </div>
-              {d.upgrade_message && <p className="mt-2 text-xs text-muted-foreground">{d.upgrade_message}</p>}
-            </>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-5">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <Award className="h-4 w-4 text-primary" />
-            <span>Membership Status</span>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="font-display text-2xl font-bold capitalize">
-              {d.premium ? "Pro Member" : d.trial_active ? "Free trial" : "Free plan"}
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {d.launch_grace_active
-              ? "Launch access is active on your account."
-              : "Clients pay you directly. Jobira never handles payment for your work."}
-          </p>
-        </div>
-      </div>
-
-      {/* KPI Stats Grid */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Completed Jobs
-            </span>
-            <div className="rounded-lg bg-primary/10 p-2 text-primary">
-              <CheckCircle2 className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="mt-3 font-display text-3xl font-bold">{d.completed_jobs}</p>
-          <p className="mt-1 text-xs text-muted-foreground">Across domestic and commercial clients</p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Average Rating
-            </span>
-            <div className="rounded-lg bg-amber-500/10 p-2 text-amber-500">
-              <Star className="h-4 w-4 fill-amber-500" />
-            </div>
-          </div>
-          <p className="mt-3 font-display text-3xl font-bold">
-            {d.total_reviews > 0 ? d.average_rating.toFixed(1) : "—"}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {d.total_reviews > 0 ? `From ${d.total_reviews} reviews` : "No reviews yet"}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Repeat Clients
-            </span>
-            <div className="rounded-lg bg-emerald-500/10 p-2 text-emerald-500">
-              <Repeat className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="mt-3 font-display text-3xl font-bold">{d.repeat_clients}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {d.recommendation_percentage}% recommendation rate
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Client Favourites
-            </span>
-            <div className="rounded-lg bg-rose-500/10 p-2 text-rose-500">
-              <Heart className="h-4 w-4 fill-rose-500" />
-            </div>
-          </div>
-          <p className="mt-3 font-display text-3xl font-bold">{d.favourite_count}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {d.preferred_client_count} set as preferred pro
-          </p>
-        </div>
-      </div>
-
-      {/* Main Content Layout: Upcoming Bookings & Quick Actions */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Left 2 Cols: Upcoming Bookings */}
-        <div className="rounded-xl border border-border bg-card shadow-sm lg:col-span-2">
-          <div className="flex items-center justify-between border-b border-border p-5">
-            <div>
-              <h2 className="font-display text-lg font-semibold">Upcoming Bookings</h2>
-              <p className="text-xs text-muted-foreground">
-                Your confirmed and upcoming client appointments
+            {summary.rising && (
+              <p className="mt-1 text-muted-foreground">
+                <Sparkles className="mr-1 inline h-3.5 w-3.5 text-brand-leaf" aria-hidden="true" />
+                {summary.rising.name} is the busiest this week{summary.areas[0] ? `, most of all in ${summary.areas[0].name}` : ""}.
               </p>
-            </div>
-            <Button variant="ghost" size="sm" asChild>
-              <Link to="/cleaner/bookings">
-                View all ({d.upcoming_booking_count})
-                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
-              </Link>
-            </Button>
-          </div>
-
-          <div className="divide-y divide-border">
-            {upcomingBookings.length === 0 ? (
-              <div className="p-8 text-center">
-                <CalendarDays className="mx-auto h-8 w-8 text-muted-foreground" />
-                <h3 className="mt-3 text-sm font-semibold">No upcoming bookings</h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Apply for open cleaning opportunities to fill your calendar.
-                </p>
-                <Button size="sm" className="mt-4" asChild>
-                  <Link to="/jobs">Explore Jobs</Link>
-                </Button>
-              </div>
-            ) : (
-              upcomingBookings.map((booking) => {
-                const date = new Date(booking.scheduled_at);
-                const formattedDate = date.toLocaleDateString("en-GB", {
-                  weekday: "short",
-                  day: "numeric",
-                  month: "short",
-                });
-                const formattedTime = date.toLocaleTimeString("en-GB", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
-
-                return (
-                  <div
-                    key={booking.id}
-                    className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="flex items-start gap-3.5">
-                      <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg bg-secondary text-xs font-bold text-foreground">
-                        <span className="text-[10px] uppercase text-muted-foreground">
-                          {date.toLocaleDateString("en-GB", { month: "short" })}
-                        </span>
-                        <span className="text-sm font-extrabold">{date.getDate()}</span>
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-semibold">Booking #{booking.id}</p>
-                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-foreground">
-                            {booking.status}
-                          </span>
-                        </div>
-                        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <Clock className="h-3.5 w-3.5" />
-                          {formattedDate} at {formattedTime}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <Button variant="outline" size="sm" asChild>
-                        <Link to="/cleaner/bookings">Manage Booking</Link>
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })
             )}
           </div>
         </div>
-
-        {/* Right Col: Quick Actions & Pro Tips */}
-        <div className="space-y-6">
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-            <h2 className="font-display text-base font-semibold">Quick Actions</h2>
-            <div className="mt-4 space-y-2">
-              <Link
-                to="/jobs"
-                className="flex items-center justify-between rounded-lg border border-border p-3 transition-colors hover:bg-accent"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-md bg-primary/10 p-2 text-primary">
-                    <BriefcaseBusiness className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold">Browse Job Market</p>
-                    <p className="text-[11px] text-muted-foreground">Submit proposals to local jobs</p>
-                  </div>
-                </div>
-                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
-              </Link>
-
-              <Link
-                to="/cleaner/availability"
-                className="flex items-center justify-between rounded-lg border border-border p-3 transition-colors hover:bg-accent"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-md bg-primary/10 p-2 text-primary">
-                    <CalendarClock className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold">Weekly Schedule</p>
-                    <p className="text-[11px] text-muted-foreground">Set recurring available days</p>
-                  </div>
-                </div>
-                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
-              </Link>
-
-              <Link
-                to="/cleaner/portfolio"
-                className="flex items-center justify-between rounded-lg border border-border p-3 transition-colors hover:bg-accent"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-md bg-primary/10 p-2 text-primary">
-                    <Camera className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold">Upload Work Proof</p>
-                    <p className="text-[11px] text-muted-foreground">Add before & after photos</p>
-                  </div>
-                </div>
-                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
-              </Link>
-
-              <Link
-                to="/cleaner/reputation"
-                className="flex items-center justify-between rounded-lg border border-border p-3 transition-colors hover:bg-accent"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-md bg-primary/10 p-2 text-primary">
-                    <Award className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold">Reputation & Tier</p>
-                    <p className="text-[11px] text-muted-foreground">Track metrics for next badge</p>
-                  </div>
-                </div>
-                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
-              </Link>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border bg-gradient-to-br from-primary/5 via-card to-background p-5 shadow-sm">
-            <div className="flex items-center gap-2 text-primary">
-              <Flame className="h-4 w-4" />
-              <h2 className="text-xs font-bold uppercase tracking-wider">Top Earner Tip</h2>
-            </div>
-            <p className="mt-2 text-sm font-semibold">Upload photos for every completed job</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Professionals with verified before-and-after work proof receive 3.4x more booking
-              invitations from clients.
-            </p>
-            <Button size="sm" variant="outline" className="mt-3 w-full" asChild>
-              <Link to="/cleaner/portfolio">Go to Work Proof</Link>
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>
+      )}
+    </InsightCard>
   );
 }

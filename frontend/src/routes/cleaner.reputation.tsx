@@ -1,419 +1,539 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { useId, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Award,
-  CheckCircle2,
-  ChevronRight,
-  Clock,
-  Flame,
-  Loader2,
-  Percent,
-  Repeat,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Star,
-  Trophy,
-} from "lucide-react";
-import {
-  cleanerProgressionApi,
-  reviewsApi,
-  type CleanerProgressionData,
-  type Review,
-} from "@/lib/api";
+import { ArrowRight, Award, BadgeCheck, BarChart3, CheckCircle2, Eye, MessageSquareText, Repeat, Star, ThumbsUp, Trophy, Zap } from "lucide-react";
+import { AchievementList, LeaderboardView, ReputationSummary } from "@/components/jobira/reputation";
+import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
+import { selectClassName } from "@/components/jobira/dialog";
+import { InsightCard, LeafBanner, PortalHero, StatTile } from "@/components/jobira/insights";
+import { Button } from "@/components/ui/button";
+import { cleanerProgressionApi, parseApiDate, recentViewsApi, reputationApi, reviewsApi, workHistoryApi, type CleanerReputation, type LeaderboardEntry, type Review } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { jobCategory, timeAgo } from "@/lib/job-pulse";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cleaner/reputation")({
   head: () => ({
     meta: [
-      { title: "Reputation & Progression | Jobira" },
-      { name: "description", content: "Track your Jobira pro tier, reliability metrics, and client reviews." },
+      { title: "Reputation | Jobira" },
+      { name: "description", content: "Your rating, reviews, badges and where you stand on the Jobira leaderboard." },
     ],
   }),
   component: CleanerReputationPage,
 });
 
-const sampleProgression: CleanerProgressionData = {
-  cleaner_id: 1,
-  current_badge: "Verified Professional",
-  reliability_score: 98,
-  completion_rate: 99,
-  cancellation_rate: 1,
-  response_rate: 96,
-  average_rating: 4.9,
-  total_reviews: 28,
-  completed_jobs: 34,
-  repeat_clients: 9,
-  recommendation_percentage: 97,
-  badge_progress: {
-    current_badge: "Verified Professional",
-    next_badge: "Elite Top Pro",
-    progress: 78,
-    jobs_remaining: 6,
-    reviews_needed: 2,
-    rating_needed: 4.8,
-    recommendation_needed: 95,
-    is_highest_level: false,
-  },
-  milestones: [
-    {
-      code: "FIRST_10_JOBS",
-      name: "10 Jobs Completed",
-      current: 10,
-      target: 10,
-      percentage: 100,
-      completed: true,
-      description: "Complete your first 10 marketplace cleanings",
-    },
-    {
-      code: "FIVE_STAR_REPUTATION",
-      name: "Top Rated Reviews",
-      current: 28,
-      target: 30,
-      percentage: 93,
-      completed: false,
-      description: "Gather 30 verified 5-star client ratings",
-    },
-    {
-      code: "ZERO_CANCELLATION",
-      name: "Zero Cancellation Streak",
-      current: 30,
-      target: 30,
-      percentage: 100,
-      completed: true,
-      description: "30 consecutive days without pro-initiated cancellations",
-    },
-    {
-      code: "VERIFIED_PORTFOLIO",
-      name: "Photo Proof Verified",
-      current: 12,
-      target: 15,
-      percentage: 80,
-      completed: false,
-      description: "Upload verified before & after photos for at least 15 jobs",
-    },
-  ],
-  overall_progress: 78,
-  encouragement:
-    "You are just 6 jobs and 2 reviews away from earning the coveted Elite Top Pro badge on Jobira!",
-};
-
-const sampleReviews: Review[] = [
-  {
-    id: 1,
-    booking_id: 98,
-    cleaner_id: 1,
-    client_id: 8,
-    job_id: 195,
-    rating: 5,
-    comment:
-      "Alex was absolutely phenomenal. Arrived on time with commercial-grade vacuums and left our apartment in move-in condition. Landlord returned 100% of the deposit!",
-    created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
-    updated_at: new Date(Date.now() - 86400000 * 4).toISOString(),
-  },
-  {
-    id: 2,
-    booking_id: 92,
-    cleaner_id: 1,
-    client_id: 14,
-    job_id: 180,
-    rating: 5,
-    comment:
-      "Consistent, thorough, and highly professional. Alex has been cleaning our home for 3 months now and never misses a detail. Highest recommendation.",
-    created_at: new Date(Date.now() - 86400000 * 12).toISOString(),
-    updated_at: new Date(Date.now() - 86400000 * 12).toISOString(),
-  },
-  {
-    id: 3,
-    booking_id: 85,
-    cleaner_id: 1,
-    client_id: 19,
-    job_id: 165,
-    rating: 4.8,
-    comment:
-      "Great job on deep cleaning the kitchen appliances and bathroom grout. Very polite and efficient.",
-    created_at: new Date(Date.now() - 86400000 * 20).toISOString(),
-    updated_at: new Date(Date.now() - 86400000 * 20).toISOString(),
-  },
-];
+const tabs = [
+  { id: "overview", label: "Overview", icon: BarChart3 },
+  { id: "reviews", label: "Reviews", icon: MessageSquareText },
+  { id: "leaderboard", label: "Leaderboard", icon: Trophy },
+  { id: "progression", label: "Badges & progression", icon: Award },
+] as const;
+type TabId = (typeof tabs)[number]["id"];
 
 function CleanerReputationPage() {
-  const { data: progression = sampleProgression, isLoading: isProgressionLoading } =
-    useQuery<CleanerProgressionData>({
-      queryKey: ["cleaner-progression-me"],
-      queryFn: async () => {
-        try {
-          return await cleanerProgressionApi.getMine();
-        } catch {
-          return sampleProgression;
-        }
-      },
-    });
+  const { user } = useAuth();
+  const cleanerId = user?.id ?? 0;
+  const [tab, setTab] = useState<TabId>("overview");
 
-  const { data: reviews = sampleReviews, isLoading: isReviewsLoading } = useQuery<Review[]>({
-    queryKey: ["cleaner-reviews-mine"],
-    queryFn: async () => {
-      try {
-        const res = await reviewsApi.listMine();
-        return res.length > 0 ? res : sampleReviews;
-      } catch {
-        return sampleReviews;
-      }
-    },
-  });
+  const reputation = useQuery({ queryKey: ["reputation", cleanerId], queryFn: () => reputationApi.get(cleanerId), enabled: cleanerId > 0 });
+  // /reviews/me lists reviews a client has written, so a cleaner reads their
+  // own from the public per-cleaner list, joined to work history for job titles.
+  const reviews = useQuery({ queryKey: ["reviews", "cleaner", cleanerId], queryFn: () => reviewsApi.listByCleaner(cleanerId), enabled: cleanerId > 0 });
+  const history = useQuery({ queryKey: ["work-history", "mine"], queryFn: workHistoryApi.listMine, retry: false });
 
-  const bp = progression.badge_progress;
+  const jobByBooking = useMemo(() => new Map((history.data ?? []).map((entry) => [entry.booking_id, entry])), [history.data]);
+  const sortedReviews = useMemo(() => [...(reviews.data ?? [])].sort((a, b) => (parseApiDate(b.created_at)?.getTime() ?? 0) - (parseApiDate(a.created_at)?.getTime() ?? 0)), [reviews.data]);
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 lg:p-8">
-      {/* Header */}
-      <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-          Reputation & Tier Progression
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Track your platform trust score, reliability stats, and milestones toward elite pro status.
-        </p>
+    <>
+      <PortalHero
+        kicker="Reputation"
+        title={
+          <>
+            Your reputation grows with every <em className="font-normal text-brand-leaf">great job.</em>
+          </>
+        }
+        copy="Build trust. Get more opportunities. These are the numbers clients see on your profile."
+        actions={
+          cleanerId > 0 && (
+            <Button asChild variant="outline">
+              <Link to="/professionals/$cleanerId" params={{ cleanerId: String(cleanerId) }}>
+                See your public profile
+              </Link>
+            </Button>
+          )
+        }
+        quote="Great work leads to more."
+      />
+
+      <div role="tablist" aria-label="Reputation sections" className="mb-5 flex gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls={`panel-${t.id}`}
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold transition-colors",
+              tab === t.id ? "bg-soft-green text-secondary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            <t.icon className="h-4 w-4" aria-hidden="true" />
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      {/* Main Tier Progression Card */}
-      <div className="relative overflow-hidden rounded-2xl border border-primary/30 bg-gradient-to-br from-primary/10 via-card to-background p-6 shadow-md md:p-8">
-        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-primary/20 px-3 py-1 text-xs font-bold uppercase tracking-wider text-primary">
-                Current Level
-              </span>
-              <span className="text-xs text-muted-foreground">Updated daily</span>
-            </div>
-            <h2 className="mt-2 font-display text-3xl font-extrabold text-foreground sm:text-4xl">
-              {progression.current_badge}
-            </h2>
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              {progression.encouragement}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 items-center justify-center rounded-2xl border border-primary/20 bg-background/80 p-6 text-center shadow-inner">
-            <div>
-              <Trophy className="mx-auto h-10 w-10 text-amber-500" />
-              <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Next Tier
-              </p>
-              <p className="font-display text-lg font-bold text-foreground">
-                {bp.next_badge || "Highest Level Achieved"}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Progress Bar */}
-        <div className="mt-8">
-          <div className="flex items-center justify-between text-xs font-semibold">
-            <span className="text-muted-foreground">Overall Progress to {bp.next_badge}</span>
-            <span className="text-primary">{bp.progress}%</span>
-          </div>
-          <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-secondary">
-            <div
-              className="h-full bg-gradient-to-r from-primary to-emerald-500 transition-all duration-700"
-              style={{ width: `${bp.progress}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Requirements remaining */}
-        {!bp.is_highest_level && (
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-border/60 bg-card/60 p-3.5 backdrop-blur-sm">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Jobs Needed
-              </span>
-              <p className="mt-1 font-display text-xl font-bold">
-                {bp.jobs_remaining > 0 ? `${bp.jobs_remaining} more` : "Met ✓"}
-              </p>
-            </div>
-            <div className="rounded-xl border border-border/60 bg-card/60 p-3.5 backdrop-blur-sm">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Reviews Needed
-              </span>
-              <p className="mt-1 font-display text-xl font-bold">
-                {bp.reviews_needed > 0 ? `${bp.reviews_needed} more` : "Met ✓"}
-              </p>
-            </div>
-            <div className="rounded-xl border border-border/60 bg-card/60 p-3.5 backdrop-blur-sm">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Min. Rating
-              </span>
-              <p className="mt-1 font-display text-xl font-bold">
-                {bp.rating_needed.toFixed(1)} (You: {progression.average_rating.toFixed(1)})
-              </p>
-            </div>
-            <div className="rounded-xl border border-border/60 bg-card/60 p-3.5 backdrop-blur-sm">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Recommendation %
-              </span>
-              <p className="mt-1 font-display text-xl font-bold">
-                {bp.recommendation_needed}% (You: {progression.recommendation_percentage}%)
-              </p>
-            </div>
-          </div>
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+        {reputation.isLoading ? (
+          <StatePanel kind="loading" title="Loading your reputation…" />
+        ) : reputation.isError || !reputation.data ? (
+          <ErrorState error={reputation.error} onRetry={() => void reputation.refetch()} />
+        ) : tab === "overview" ? (
+          <Overview reputation={reputation.data} reviews={sortedReviews} jobByBooking={jobByBooking} onSeeReviews={() => setTab("reviews")} />
+        ) : tab === "reviews" ? (
+          <ReviewsTab reputation={reputation.data} reviews={sortedReviews} jobByBooking={jobByBooking} loading={reviews.isLoading} />
+        ) : tab === "leaderboard" ? (
+          <LeaderboardTab cleanerId={cleanerId} reputation={reputation.data} />
+        ) : (
+          <ProgressionTab reputation={reputation.data} />
         )}
       </div>
+    </>
+  );
+}
 
-      {/* Performance Scorecard */}
-      <div>
-        <h2 className="font-display text-lg font-semibold">Reliability & Performance Metrics</h2>
-        <p className="text-xs text-muted-foreground">
-          Platform performance standards calculated over your past 90 days of activity.
-        </p>
+type JobLookup = Map<number, { job_title: string; job_type: string; client_name: string }>;
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Reliability Score
-              </span>
-              <div className="rounded-lg bg-emerald-500/10 p-2 text-emerald-500">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="mt-3 font-display text-3xl font-bold">{progression.reliability_score}/100</p>
-            <p className="mt-1 text-xs text-muted-foreground">Excellent standing across the market</p>
+function Stars({ value, className }: { value: number; className?: string }) {
+  return (
+    <span className={cn("inline-flex gap-0.5 text-warning", className)} aria-label={`${value.toFixed(1)} out of 5`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} className={cn("h-4 w-4", n <= Math.round(value) ? "fill-current" : "opacity-30")} aria-hidden="true" />
+      ))}
+    </span>
+  );
+}
+
+function initials(name: string) {
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join("") || "?"
+  );
+}
+
+function Overview({ reputation, reviews, jobByBooking, onSeeReviews }: { reputation: CleanerReputation; reviews: Review[]; jobByBooking: JobLookup; onSeeReviews: () => void }) {
+  const views = useQuery({ queryKey: ["profile-view-analytics"], queryFn: recentViewsApi.myAnalytics, retry: false });
+  const quote = reviews.find((r) => r.comment.trim());
+  const earned = (reputation.achievements ?? []).filter((a) => a.earned);
+
+  return (
+    <>
+      <div className="mb-5 grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <section className="dashboard-card grid gap-5 p-6 sm:grid-cols-[auto_1fr] sm:items-center">
+          <div>
+            <p className="text-sm font-semibold">Overall rating</p>
+            <p className="font-display text-6xl font-semibold leading-none">{reputation.total_reviews > 0 ? reputation.average_rating.toFixed(1) : "—"}</p>
+            <Stars value={reputation.average_rating} className="mt-2" />
+            <p className="mt-1 text-xs text-muted-foreground">{reputation.total_reviews > 0 ? `Based on ${reputation.total_reviews} ${reputation.total_reviews === 1 ? "review" : "reviews"}` : "No reviews yet"}</p>
           </div>
-
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Completion Rate
-              </span>
-              <div className="rounded-lg bg-blue-500/10 p-2 text-blue-500">
-                <Percent className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="mt-3 font-display text-3xl font-bold">{progression.completion_rate}%</p>
-            <p className="mt-1 text-xs text-muted-foreground">Jobs completed without client disputes</p>
-          </div>
-
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Response Rate
-              </span>
-              <div className="rounded-lg bg-purple-500/10 p-2 text-purple-500">
-                <Clock className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="mt-3 font-display text-3xl font-bold">{progression.response_rate}%</p>
-            <p className="mt-1 text-xs text-muted-foreground">Usually responds within 15 minutes</p>
-          </div>
-
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Cancellation Rate
-              </span>
-              <div className="rounded-lg bg-muted p-2 text-muted-foreground">
-                <ShieldAlert className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="mt-3 font-display text-3xl font-bold">{progression.cancellation_rate}%</p>
-            <p className="mt-1 text-xs text-muted-foreground">Well below platform 5% threshold</p>
-          </div>
+          {quote ? (
+            <figure className="border-border sm:border-l sm:pl-5">
+              <blockquote className="font-display text-lg leading-snug">"{quote.comment}"</blockquote>
+              <figcaption className="mt-2 text-xs text-muted-foreground">Recent client · {timeAgo(quote.created_at)}</figcaption>
+            </figure>
+          ) : (
+            <p className="text-sm text-muted-foreground sm:border-l sm:border-border sm:pl-5">When clients leave a written review, the latest one shows here.</p>
+          )}
+        </section>
+        <div className="grid grid-cols-2 gap-3">
+          <StatTile icon={MessageSquareText} value={reputation.total_reviews} label="Total reviews" tone="blue" />
+          <StatTile icon={Repeat} value={reputation.repeat_clients} label="Repeat clients" tone="violet" />
+          <StatTile icon={CheckCircle2} value={reputation.completed_jobs} label="Completed jobs" />
+          <StatTile icon={ThumbsUp} value={reputation.total_reviews > 0 ? `${reputation.recommendation_percentage}%` : "—"} label="Would hire again" tone="orange" />
         </div>
       </div>
 
-      {/* Milestones Checklist */}
-      <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-        <h2 className="font-display text-lg font-semibold">Tier Milestones</h2>
-        <p className="text-xs text-muted-foreground">
-          Achievements unlocked as you complete cleaning jobs and earn high reviews.
-        </p>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <InsightCard
+          title="Recent reviews"
+          action={
+            reviews.length > 0 && (
+              <button type="button" onClick={onSeeReviews} className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue underline-offset-2 hover:underline">
+                View all <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )
+          }
+        >
+          {reviews.length === 0 ? (
+            <StatePanel kind="empty" compact title="No reviews yet" message="Clients can review you once a booking is completed." />
+          ) : (
+            <ul className="space-y-2">
+              {reviews.slice(0, 5).map((review) => {
+                const job = jobByBooking.get(review.booking_id);
+                const name = job?.client_name || "Jobira client";
+                return (
+                  <li key={review.id} className="flex items-start gap-3 rounded-lg border border-border p-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-soft-green text-sm font-semibold text-secondary-foreground" aria-hidden="true">
+                      {initials(name)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                        <span className="font-semibold">{name}</span>
+                        <Stars value={review.rating} />
+                        <span className="text-xs text-muted-foreground">{timeAgo(review.created_at)}</span>
+                      </p>
+                      {review.comment && <p className="mt-1 text-sm text-muted-foreground">{review.comment}</p>}
+                    </div>
+                    {job && <span className="hidden shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold sm:inline">{jobCategory(job.job_type)}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </InsightCard>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          {progression.milestones.map((m) => (
-            <div
-              key={m.code}
-              className={`flex items-start gap-3.5 rounded-xl border p-4 ${
-                m.completed
-                  ? "border-emerald-500/30 bg-emerald-500/5 text-foreground"
-                  : "border-border bg-card"
-              }`}
-            >
-              <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                  m.completed
-                    ? "bg-emerald-500 text-white"
-                    : "bg-secondary text-muted-foreground"
-                }`}
-              >
-                {m.completed ? <CheckCircle2 className="h-5 w-5" /> : <Award className="h-5 w-5" />}
+        <div className="space-y-5">
+          <InsightCard title="Your badges">
+            {earned.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Complete jobs and collect reviews to earn your first badge.</p>
+            ) : (
+              <ul className="grid grid-cols-3 gap-2 text-center">
+                {earned.slice(0, 6).map((achievement) => (
+                  <li key={achievement.code} className="rounded-lg p-2">
+                    <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-soft-green text-brand-leaf [clip-path:polygon(50%_0,100%_25%,100%_75%,50%_100%,0_75%,0_25%)]">
+                      <Award className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <p className="mt-1.5 text-xs font-semibold capitalize">{achievement.name.replace(/_/g, " ")}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </InsightCard>
+          {views.data && (
+            <InsightCard title="Profile views" description="How often clients opened your profile.">
+              <dl className="grid grid-cols-3 gap-2 text-center">
+                {[
+                  ["This week", views.data.views_this_week],
+                  ["All time", views.data.total_views],
+                  ["Clients", views.data.unique_viewers],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-lg bg-secondary/60 p-2.5">
+                    <dd className="font-display text-xl font-semibold">{value}</dd>
+                    <dt className="text-[11px] text-muted-foreground">{label}</dt>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                {views.data.views_last_week === 0 ? (views.data.views_this_week > 0 ? "New this week" : "No views in the last two weeks") : `${views.data.weekly_change_precent > 0 ? "+" : ""}${Math.round(views.data.weekly_change_precent)}% on last week`}
+              </p>
+            </InsightCard>
+          )}
+        </div>
+      </div>
+
+      <LeafBanner
+        title="Keep building"
+        copy="The more great jobs you complete, the more opportunities you unlock."
+        action={
+          <Button asChild>
+            <Link to="/cleaner/matches">
+              Find more jobs <ArrowRight />
+            </Link>
+          </Button>
+        }
+      />
+    </>
+  );
+}
+
+function ReviewsTab({ reputation, reviews, jobByBooking, loading }: { reputation: CleanerReputation; reviews: Review[]; jobByBooking: JobLookup; loading: boolean }) {
+  const typeId = useId();
+  const sortId = useId();
+  const [type, setType] = useState("");
+  const [sort, setSort] = useState<"newest" | "highest" | "lowest">("newest");
+
+  const types = [...new Set(reviews.map((r) => jobByBooking.get(r.booking_id)).filter(Boolean).map((job) => jobCategory(job!.job_type)))].sort();
+  const shown = reviews
+    .filter((r) => !type || jobCategory(jobByBooking.get(r.booking_id)?.job_type ?? "") === type)
+    .sort((a, b) => (sort === "highest" ? b.rating - a.rating : sort === "lowest" ? a.rating - b.rating : 0));
+  const counts = [5, 4, 3, 2, 1].map((stars) => ({ stars, count: reviews.filter((r) => Math.round(r.rating) === stars).length }));
+  const max = Math.max(1, ...counts.map((c) => c.count));
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <section className="dashboard-card min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+          <h2 className="font-display text-lg font-semibold">All reviews ({reviews.length})</h2>
+          <div className="flex flex-wrap gap-2">
+            <label htmlFor={typeId} className="sr-only">
+              Type of work
+            </label>
+            <select id={typeId} className={cn(selectClassName, "h-9 w-auto")} value={type} onChange={(e) => setType(e.target.value)}>
+              <option value="">All types of work</option>
+              {types.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+            <label htmlFor={sortId} className="sr-only">
+              Sort
+            </label>
+            <select id={sortId} className={cn(selectClassName, "h-9 w-auto")} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+              <option value="newest">Newest first</option>
+              <option value="highest">Highest rated</option>
+              <option value="lowest">Lowest rated</option>
+            </select>
+          </div>
+        </div>
+        {loading ? (
+          <div className="p-4">
+            <StatePanel kind="loading" compact />
+          </div>
+        ) : shown.length === 0 ? (
+          <div className="p-4">
+            <StatePanel kind="empty" compact title={reviews.length ? "No reviews for this type of work" : "No reviews yet"} message={reviews.length ? undefined : "Clients can review you once a booking is completed."} />
+          </div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {shown.map((review) => {
+              const job = jobByBooking.get(review.booking_id);
+              return (
+                <li key={review.id} className="grid gap-2 p-4 sm:grid-cols-[minmax(0,12rem)_auto_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{job?.client_name || "Jobira client"}</p>
+                    <p className="truncate text-xs text-muted-foreground">{job?.job_title || "Booking"}</p>
+                  </div>
+                  <Stars value={review.rating} />
+                  <p className="text-sm text-muted-foreground">{review.comment || <span className="italic">No comment</span>}</p>
+                  <span className="text-xs text-muted-foreground">{timeAgo(review.created_at)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <div className="space-y-5">
+        <InsightCard title="Overall rating">
+          <p className="font-display text-5xl font-semibold">{reputation.total_reviews > 0 ? reputation.average_rating.toFixed(1) : "—"}</p>
+          <Stars value={reputation.average_rating} className="mt-1" />
+          <p className="mt-1 text-xs text-muted-foreground">Based on {reputation.total_reviews} reviews</p>
+        </InsightCard>
+        <InsightCard title="Rating breakdown">
+          <ul className="space-y-2">
+            {counts.map(({ stars, count }) => (
+              <li key={stars} className="flex items-center gap-2 text-sm">
+                <span className="flex w-8 items-center gap-0.5">
+                  {stars}
+                  <Star className="h-3.5 w-3.5 fill-current text-warning" aria-hidden="true" />
+                </span>
+                <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                  <span className="block h-full rounded-full bg-brand-leaf" style={{ width: `${(count / max) * 100}%` }} />
+                </span>
+                <span className="w-6 text-right font-semibold">{count}</span>
+              </li>
+            ))}
+          </ul>
+        </InsightCard>
+      </div>
+    </div>
+  );
+}
+
+const PAGE = 100;
+const MAX_PAGES = 10;
+
+// The leaderboard ranks whatever list it's given, so "your position" walks
+// the unfiltered board (sorted by reliability, its default) until it finds you.
+async function findMyPosition(cleanerId: number): Promise<{ entry: LeaderboardEntry | null; total: number; top: LeaderboardEntry[] }> {
+  let total = 0;
+  let top: LeaderboardEntry[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await reputationApi.leaderboard({ sort_by: "reliability", limit: PAGE, offset: page * PAGE });
+    const items = result.items ?? [];
+    total = result.total;
+    if (page === 0) top = items.slice(0, 3);
+    const mine = items.find((entry) => entry.cleaner_id === cleanerId);
+    if (mine) return { entry: mine, total, top };
+    if ((page + 1) * PAGE >= total) break;
+  }
+  return { entry: null, total, top };
+}
+
+function LeaderboardTab({ cleanerId, reputation }: { cleanerId: number; reputation: CleanerReputation }) {
+  const position = useQuery({ queryKey: ["leaderboard", "my-position", cleanerId], queryFn: () => findMyPosition(cleanerId), enabled: cleanerId > 0 });
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="min-w-0">
+        <LeaderboardView queryKey="cleaner-leaderboard" fetcher={reputationApi.leaderboard} profileLinks highlightId={cleanerId} />
+      </div>
+      <div className="space-y-5">
+        <InsightCard title="Your position">
+          {position.isLoading ? (
+            <StatePanel kind="loading" compact />
+          ) : position.data?.entry ? (
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-display text-4xl font-semibold">#{position.data.entry.rank}</p>
+                <p className="text-xs text-muted-foreground">out of {position.data.total} on reliability</p>
               </div>
-              <div className="flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold">{m.name}</h3>
-                  <span className="text-xs font-semibold text-muted-foreground">
+              <div className="rounded-lg bg-soft-green px-3 py-2 text-center">
+                <p className="flex items-center gap-1 font-display text-xl font-semibold">
+                  <Star className="h-4 w-4 fill-current text-warning" aria-hidden="true" />
+                  {reputation.total_reviews > 0 ? reputation.average_rating.toFixed(1) : "—"}
+                </p>
+                <p className="text-[11px] text-muted-foreground">Your rating</p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">You'll appear on the leaderboard once you've completed bookings or received reviews.</p>
+          )}
+        </InsightCard>
+        {(position.data?.top ?? []).length > 0 && (
+          <InsightCard title="Top performers">
+            <ol className="space-y-3">
+              {position.data!.top.map((entry) => (
+                <li key={entry.cleaner_id} className="flex items-center gap-3 text-sm">
+                  <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold", entry.rank === 1 ? "bg-warning/20 text-warning" : "bg-secondary")}>{entry.rank}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1 truncate font-semibold">
+                      {entry.full_name}
+                      {entry.is_verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-brand-leaf" aria-label="Verified" />}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">{entry.city || entry.location || "Location not set"}</span>
+                  </span>
+                  <span className="flex items-center gap-0.5 font-semibold">
+                    <Star className="h-3.5 w-3.5 fill-current text-warning" aria-hidden="true" />
+                    {entry.total_reviews > 0 ? entry.average_rating.toFixed(1) : "—"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </InsightCard>
+        )}
+        <InsightCard title="What makes a top professional?">
+          <ul className="space-y-3 text-sm">
+            {[
+              [Star, "Great reviews", "Consistent five-star work"],
+              [CheckCircle2, "Complete more jobs", "Build your experience"],
+              [Repeat, "Repeat clients", "Happy clients book again"],
+              [Zap, "Fast replies", "Answer messages quickly"],
+            ].map(([Icon, title, copy]) => {
+              const I = Icon as typeof Star;
+              return (
+                <li key={title as string} className="flex items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
+                    <I className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span>
+                    <span className="block font-semibold">{title as string}</span>
+                    <span className="block text-xs text-muted-foreground">{copy as string}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </InsightCard>
+      </div>
+    </div>
+  );
+}
+
+function ProgressionTab({ reputation }: { reputation: CleanerReputation }) {
+  const progression = useQuery({ queryKey: ["cleaner-progression-me"], queryFn: cleanerProgressionApi.getMine });
+
+  return (
+    <div className="space-y-5">
+      {progression.isLoading ? (
+        <StatePanel kind="loading" title="Loading your progression…" />
+      ) : progression.isError || !progression.data ? (
+        <ErrorState error={progression.error} onRetry={() => void progression.refetch()} />
+      ) : (
+        <BadgeProgress data={progression.data} />
+      )}
+      <InsightCard title="Track record" description="Clients see these numbers on your profile.">
+        <ReputationSummary reputation={reputation} />
+      </InsightCard>
+      <InsightCard title="Achievements">
+        <AchievementList reputation={reputation} />
+      </InsightCard>
+    </div>
+  );
+}
+
+function BadgeProgress({ data }: { data: Awaited<ReturnType<typeof cleanerProgressionApi.getMine>> }) {
+  const bp = data.badge_progress;
+  return (
+    <section className="dashboard-card p-6" aria-labelledby="progression-heading">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <p className="section-kicker">Current badge</p>
+          <h2 id="progression-heading" className="mt-1 font-display text-2xl font-semibold">
+            {data.current_badge || "New on Jobira"}
+          </h2>
+          {data.encouragement && <p className="mt-1 max-w-xl text-sm text-muted-foreground">{data.encouragement}</p>}
+        </div>
+        <div className="rounded-xl border border-border p-4 text-center">
+          <Trophy className="mx-auto h-8 w-8 text-warning" aria-hidden="true" />
+          <p className="mt-1 text-xs text-muted-foreground">Next badge</p>
+          <p className="font-display font-semibold">{bp.is_highest_level ? "Top level reached" : bp.next_badge}</p>
+        </div>
+      </div>
+      {!bp.is_highest_level && (
+        <>
+          <div className="mt-6">
+            <div className="flex justify-between text-xs font-semibold">
+              <span className="text-muted-foreground">Progress to {bp.next_badge}</span>
+              <span>{bp.progress}%</span>
+            </div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bp.progress} aria-label={`Progress to ${bp.next_badge}`}>
+              <div className="h-full bg-primary" style={{ width: `${Math.min(100, bp.progress)}%` }} />
+            </div>
+          </div>
+          <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <Requirement label="Jobs" met={bp.jobs_remaining <= 0} text={bp.jobs_remaining > 0 ? `${bp.jobs_remaining} more` : "Done"} />
+            <Requirement label="Reviews" met={bp.reviews_needed <= 0} text={bp.reviews_needed > 0 ? `${bp.reviews_needed} more` : "Done"} />
+            <Requirement label="Rating" met={data.average_rating >= bp.rating_needed} text={`${bp.rating_needed.toFixed(1)} needed · you ${data.total_reviews > 0 ? data.average_rating.toFixed(1) : "—"}`} />
+            <Requirement label="Would hire again" met={data.recommendation_percentage >= bp.recommendation_needed} text={`${bp.recommendation_needed}% needed · you ${data.recommendation_percentage}%`} />
+          </dl>
+        </>
+      )}
+      {data.milestones.length > 0 && (
+        <ul className="mt-6 grid gap-2 sm:grid-cols-2">
+          {data.milestones.map((m) => (
+            <li key={m.code} className="flex items-start gap-3 rounded-lg border border-border p-3">
+              {m.completed ? <CheckCircle2 className="mt-0.5 h-4 w-4 text-brand-leaf" aria-hidden="true" /> : <Award className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+              <div className="min-w-0 flex-1">
+                <p className="flex justify-between text-sm font-semibold">
+                  {m.name}
+                  <span className="text-xs text-muted-foreground">
                     {m.current} / {m.target}
                   </span>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{m.description}</p>
-                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                  <div
-                    className={`h-full ${m.completed ? "bg-emerald-500" : "bg-primary"}`}
-                    style={{ width: `${Math.min(100, m.percentage)}%` }}
-                  />
-                </div>
+                </p>
+                <p className="text-xs text-muted-foreground">{m.description}</p>
               </div>
-            </div>
+            </li>
           ))}
-        </div>
-      </div>
+        </ul>
+      )}
+    </section>
+  );
+}
 
-      {/* Verified Client Reviews */}
-      <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-        <div className="flex items-center justify-between border-b border-border pb-4">
-          <div>
-            <h2 className="font-display text-lg font-semibold">Client Reviews ({reviews.length})</h2>
-            <p className="text-xs text-muted-foreground">
-              Feedback from verified Jobira clients who booked and completed jobs with you.
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
-            <span className="font-display text-base font-bold">
-              {progression.average_rating.toFixed(1)} / 5.0
-            </span>
-          </div>
-        </div>
-
-        <div className="mt-4 divide-y divide-border">
-          {reviews.map((r) => {
-            const date = new Date(r.created_at).toLocaleDateString("en-GB", {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-            });
-
-            return (
-              <div key={r.id} className="py-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1 text-amber-500">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <Star
-                        key={i}
-                        className={`h-3.5 w-3.5 ${
-                          i < Math.floor(r.rating) ? "fill-amber-500" : "text-muted"
-                        }`}
-                      />
-                    ))}
-                    <span className="ml-1 text-xs font-bold text-foreground">{r.rating}</span>
-                  </div>
-                  <span className="text-xs text-muted-foreground">{date}</span>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{r.comment}</p>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+function Requirement({ label, met, text }: { label: string; met: boolean; text: string }) {
+  return (
+    <div className="rounded-lg border border-border p-3">
+      <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</dt>
+      <dd className={met ? "font-semibold text-brand-leaf" : "font-semibold"}>{text}</dd>
     </div>
   );
 }

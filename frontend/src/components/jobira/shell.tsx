@@ -1,14 +1,15 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ArrowRight, BriefcaseBusiness, LayoutDashboard, Menu, Moon, Plus, Sun, X } from "lucide-react";
+import { ArrowRight, Menu, Moon, Sun, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "./logo";
-import { useTheme } from "./theme";
+import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 
 const nav = [
   { label: "Find Work", to: "/jobs" },
+  { label: "Job Pulse", to: "/job-pulse" },
   { label: "Find Professionals", to: "/professionals" },
   { label: "For Business", to: "/dashboard" },
   { label: "How It Works", to: "/", hash: "how-it-works" },
@@ -16,9 +17,16 @@ const nav = [
 ] as const;
 
 export function ThemeButton() {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, followsTime, toggleTheme } = useTheme();
+  const other = theme === "light" ? "dark" : "light";
   return (
-    <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`} title="Change appearance">
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={toggleTheme}
+      aria-label={`Switch to ${other} mode`}
+      title={followsTime ? `Following the time of day. Switch to ${other} mode` : `Switch to ${other} mode until the next sunrise or evening change`}
+    >
       {theme === "light" ? <Moon /> : <Sun />}
     </Button>
   );
@@ -129,7 +137,7 @@ export function Footer() {
       <div className="page-wrap flex flex-col gap-7 md:flex-row md:items-end md:justify-between">
         <div><Logo /><p className="mt-4 max-w-sm text-sm text-muted-foreground">A fairer way for people, professionals and businesses to create lasting opportunities.</p></div>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
-          <Link to="/jobs">Find work</Link><Link to="/professionals">Professionals</Link><Link to="/pricing">Pricing</Link><Link to="/client">Client area</Link><Link to="/admin">Admin</Link><Link to="/coming-soon">Contact</Link>
+          <Link to="/jobs">Find work</Link><Link to="/job-pulse">Job Pulse</Link><Link to="/professionals">Professionals</Link><Link to="/reputation">Reputation</Link><Link to="/pricing">Pricing</Link><Link to="/client">Client area</Link><Link to="/coming-soon">Join the waitlist</Link>
         </div>
         <p className="text-xs text-muted-foreground">© 2026 Jobira</p>
       </div>
@@ -137,29 +145,34 @@ export function Footer() {
   );
 }
 
-export function PublicShell({ children }: { children: ReactNode }) {
-  return <div className="min-h-screen bg-background text-foreground"><Header /><main>{children}</main><Footer /></div>;
+// Set VITE_WAITLIST_MODE=true before launch to point visitors at the waitlist.
+const waitlistMode = import.meta.env.VITE_WAITLIST_MODE === "true";
+
+function WaitlistBanner() {
+  return (
+    <div className="bg-primary px-4 py-2 text-center text-xs font-semibold text-primary-foreground">
+      Jobira is launching area by area.{" "}
+      <Link to="/coming-soon" className="underline underline-offset-2">
+        Join the waitlist
+      </Link>{" "}
+      to be first in near you.
+    </div>
+  );
 }
 
-const dashboardNav = [
-  { label: "Overview", to: "/dashboard", icon: LayoutDashboard },
-  { label: "My jobs", to: "/jobs", icon: BriefcaseBusiness },
-  { label: "Post a job", to: "/post-job", icon: Plus },
-] as const;
+export function PublicShell({ children }: { children: ReactNode }) {
+  return <div className="min-h-screen bg-background text-foreground">{waitlistMode && <WaitlistBanner />}<Header /><main>{children}</main><Footer /></div>;
+}
 
+// A page heading inside the public shell, used by the standalone post-job flow.
 export function DashboardShell({ children, title, description }: { children: ReactNode; title: string; description: string }) {
-  const path = useRouterState({ select: (state) => state.location.pathname });
-  return <div className="min-h-screen bg-background text-foreground md:grid md:grid-cols-[236px_1fr]">
-    <aside className="border-b border-border bg-sidebar px-5 py-5 md:min-h-screen md:border-b-0 md:border-r">
-      <Logo compact />
-      <nav className="mt-8 flex gap-2 overflow-x-auto md:flex-col">
-        {dashboardNav.map((item) => <Link key={item.label} to={item.to} className={cn("flex shrink-0 items-center gap-3 rounded-md px-3 py-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground", path === item.to && "bg-sidebar-accent text-foreground")}><item.icon className="h-4 w-4" />{item.label}</Link>)}
-      </nav>
-      <div className="mt-6 hidden border-t border-border pt-5 md:block"><ThemeButton /></div>
-    </aside>
-    <main className="min-w-0">
-      <div className="flex items-center justify-between border-b border-border px-5 py-5 sm:px-8"><div><p className="section-kicker">Employer workspace</p><h1 className="mt-1 font-display text-2xl font-semibold">{title}</h1><p className="mt-1 text-sm text-muted-foreground">{description}</p></div><div className="md:hidden"><ThemeButton /></div></div>
-      <div className="p-5 sm:p-8">{children}</div>
-    </main>
-  </div>;
+  return (
+    <PublicShell>
+      <div className="page-wrap py-10">
+        <h1 className="font-display text-2xl font-semibold sm:text-3xl">{title}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        <div className="mt-6">{children}</div>
+      </div>
+    </PublicShell>
+  );
 }

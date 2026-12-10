@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { jobsApi, ApiError } from "@/lib/api";
+import { jobsApi, type Job } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { PaygCheckoutPanel, PostingLimitNotice } from "@/components/jobira/billing";
+import { JobCategoryOptions } from "@/components/jobira/job-category-options";
 
 const steps = ["Role", "Details", "Requirements", "Preview"];
 
@@ -30,14 +32,15 @@ function PostJobPage() {
   const { isAuthenticated } = useAuth();
 
   const [step, setStep] = useState(0);
-  const [published, setPublished] = useState(false);
+  const [published, setPublished] = useState<Job | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<unknown>(null);
 
   const [form, setForm] = useState({
     title: "Office Cleaning Professional",
     location: "",
-    type: "Commercial",
+    type: "Commercial cleaning",
     listing_type: "job",
     pay: "18",
     description: "We’re looking for a reliable professional to care for two premium office spaces during weekday evenings.",
@@ -49,6 +52,7 @@ function PostJobPage() {
 
   const handlePublish = async () => {
     setError(null);
+    setSubmitError(null);
 
     if (!isAuthenticated) {
       void navigate({ to: "/login" });
@@ -66,7 +70,7 @@ function PostJobPage() {
         ? `${form.description.trim()}\n\nRequirements:\n${form.requirements.trim()}`
         : form.description.trim();
 
-      await jobsApi.create({
+      const job = await jobsApi.create({
         title: form.title.trim(),
         description: fullDescription,
         location: form.location.trim(),
@@ -75,19 +79,23 @@ function PostJobPage() {
         budget: Number(form.pay) || 15,
       });
 
-      setPublished(true);
+      setPublished(job);
     } catch (err: unknown) {
-      if (err instanceof ApiError) {
-        setError(err.message || "Failed to publish job listing.");
-      } else if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError("Could not publish job. Please verify your connection.");
-      }
+      setSubmitError(err);
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  if (published?.status === "pending_payment") {
+    return (
+      <DashboardShell title="One step left." description="Your job is saved but not yet published.">
+        <section className="mx-auto mt-16 max-w-xl border border-border bg-card p-6 shadow-lg sm:p-8">
+          <PaygCheckoutPanel job={published} />
+        </section>
+      </DashboardShell>
+    );
+  }
 
   if (published) {
     return (
@@ -113,7 +121,7 @@ function PostJobPage() {
             <Button
               variant="ghost"
               onClick={() => {
-                setPublished(false);
+                setPublished(null);
                 setStep(0);
               }}
             >
@@ -152,6 +160,11 @@ function PostJobPage() {
           {error && (
             <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
               {error}
+            </div>
+          )}
+          {submitError != null && (
+            <div className="mb-6">
+              <PostingLimitNotice error={submitError} />
             </div>
           )}
 
@@ -195,7 +208,7 @@ function PostJobPage() {
                       />
                     </div>
                     <p id="location-hint" className="mt-1 text-[11px] text-muted-foreground">
-                      Include the UK postcode so nearby cleaners can be matched by distance.
+                      Include the UK postcode so nearby professionals can be matched by distance.
                     </p>
                   </div>
                   <div>
@@ -206,11 +219,7 @@ function PostJobPage() {
                       value={form.type}
                       onChange={(event) => update("type", event.target.value)}
                     >
-                      <option>Commercial</option>
-                      <option>Domestic</option>
-                      <option>Deep cleaning</option>
-                      <option>End of tenancy</option>
-                      <option>Airbnb turnover</option>
+                      <JobCategoryOptions current={form.type} />
                     </select>
                   </div>
                 </div>
