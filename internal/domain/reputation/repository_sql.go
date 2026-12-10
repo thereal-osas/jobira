@@ -76,6 +76,10 @@ func (r *SQLRepository) Refresh(
 					AND b.cancelled_by = b.cleaner_id
 				)::int AS cleaner_cancellations,
 
+                                COUNT(*) FILTER (
+                                        WHERE b.no_show_status = 'confirmed'
+                                )::int AS confirmed_no_shows,
+
 				COUNT(*) FILTER (
 					WHERE b.status = 'closed'
 					AND b.client_would_hire_again = true
@@ -213,7 +217,10 @@ func (r *SQLRepository) Refresh(
 			cleaner_cancellations =
 				booking_stats.cleaner_cancellations,
 
-			eligible_response_messages =
+			confirmed_no_shows =
+                            booking_stats.confirmed_no_shows,
+
+                    eligible_response_messages =
 				response_stats.eligible_response_messages,
 
 			responded_messages =
@@ -249,27 +256,31 @@ func (r *SQLRepository) GetByCleanerID(
 ) (*CleanerReputation, error) {
 	query := `
 		SELECT
-			cleaner_id,
-			average_rating,
-			total_reviews,
-			completed_jobs,
-			repeat_clients,
-			would_hire_again_count,
-			recommendation_percentage,
+			cr.cleaner_id,
+			COALESCE(cp.is_verified, FALSE),
+			cr.average_rating,
+			cr.total_reviews,
+			cr.completed_jobs,
+			cr.repeat_clients,
+			cr.would_hire_again_count,
+			cr.recommendation_percentage,
 
-			total_bookings,
-			cleaner_cancellations,
+			cr.total_bookings,
+			cr.cleaner_cancellations,
+                        cr.confirmed_no_shows,
 
-			eligible_response_messages,
-			responded_messages,
-			average_response_minutes,
+			cr.eligible_response_messages,
+			cr.responded_messages,
+			cr.average_response_minutes,
 
-			badge,
-			created_at,
-			updated_at
+			cr.badge,
+			cr.created_at,
+			cr.updated_at
 
-		FROM cleaner_reputation
-		WHERE cleaner_id = $1
+		FROM cleaner_reputation cr
+		LEFT JOIN cleaner_profiles cp
+			ON cp.user_id = cr.cleaner_id
+		WHERE cr.cleaner_id = $1
 		LIMIT 1
 	`
 
@@ -281,6 +292,7 @@ func (r *SQLRepository) GetByCleanerID(
 		cleanerID,
 	).Scan(
 		&reputation.CleanerID,
+		&reputation.IsVerified,
 		&reputation.AverageRating,
 		&reputation.TotalReviews,
 		&reputation.CompletedJobs,
@@ -290,6 +302,7 @@ func (r *SQLRepository) GetByCleanerID(
 
 		&reputation.TotalBookings,
 		&reputation.CleanerCancellations,
+		&reputation.ConfirmedNoShows,
 
 		&reputation.EligibleResponseMessages,
 		&reputation.RespondedMessages,
@@ -334,8 +347,35 @@ func (r *SQLRepository) ListLeaderboard(
 ) ([]LeaderboardEntry, error) {
 	query := `
 		SELECT
-			cr.cleaner_id,
-			u.full_name,
+        cr.cleaner_id,
+        (
+            COALESCE((
+                SELECT xb.total_xp
+                FROM xp_balances xb
+                WHERE xb.actor_type = 'cleaner'
+                  AND xb.actor_id = cr.cleaner_id
+            ), 0)
+            +
+            COALESCE((
+                SELECT SUM(q.points_awarded)
+                FROM commercial_referral_qualifications q
+                WHERE q.referrer_id = cr.cleaner_id
+                  AND q.revoked_at IS NULL
+            ), 0)
+            +
+            COALESCE((
+                SELECT hx.total_xp
+                FROM passport_historical_xp hx
+                WHERE hx.user_id = cr.cleaner_id
+            ), 0)
+        )::bigint,
+        COALESCE((
+                            SELECT SUM(q.points_awarded)
+                            FROM commercial_referral_qualifications q
+                            WHERE q.referrer_id = cr.cleaner_id
+                              AND q.revoked_at IS NULL
+                        ), 0)::bigint,
+                        u.full_name,
 
 			COALESCE(cp.location, ''),
 			COALESCE(cp.country, ''),
@@ -360,7 +400,8 @@ func (r *SQLRepository) ListLeaderboard(
 			cr.total_bookings,
 			cr.cleaner_cancellations,
 
-			cr.eligible_response_messages,
+			cr.confirmed_no_shows,
+                        cr.eligible_response_messages,
 			cr.responded_messages,
 			cr.average_response_minutes,
 
@@ -406,11 +447,29 @@ func (r *SQLRepository) ListLeaderboard(
 		)
 
 		AND (
-			$3::boolean IS NULL
-			OR COALESCE(cp.is_verified, FALSE) = $3
-		)
+        $3::boolean IS NULL
+        OR COALESCE(cp.is_verified, FALSE) = $3
+)
 
-		ORDER BY cr.cleaner_id ASC
+AND (
+        $4 = ''
+        OR (
+                $4 = 'solo'
+                AND EXISTS (
+                        SELECT 1
+                        FROM user_subscriptions us
+                        INNER JOIN subscription_plans sp
+                                ON sp.id = us.plan_id
+                        WHERE us.user_id = cr.cleaner_id
+                          AND us.status = 'active'
+                          AND us.current_period_end > (NOW() AT TIME ZONE 'UTC')
+                          AND (us.cancel_at IS NULL OR us.cancel_at > (NOW() AT TIME ZONE 'UTC'))
+                          AND sp.plan_type = 'solo'
+                )
+        )
+)
+
+ORDER BY cr.cleaner_id ASC
 	`
 
 	rows, err := r.db.QueryContext(
@@ -419,6 +478,7 @@ func (r *SQLRepository) ListLeaderboard(
 		filters.Search,
 		filters.Location,
 		filters.Verified,
+		filters.AccountType,
 	)
 	if err != nil {
 		return nil, err
@@ -435,6 +495,8 @@ func (r *SQLRepository) ListLeaderboard(
 
 		if err := rows.Scan(
 			&entry.CleanerID,
+			&entry.LifetimeXP,
+			&entry.ReferralPoints,
 			&entry.FullName,
 
 			&entry.Location,
@@ -460,6 +522,7 @@ func (r *SQLRepository) ListLeaderboard(
 			&entry.TotalBookings,
 			&entry.CleanerCancellations,
 
+			&entry.ConfirmedNoShows,
 			&entry.EligibleResponseMessages,
 			&entry.RespondedMessages,
 			&entry.AverageResponseMinutes,

@@ -17,7 +17,9 @@ type CleanerAccessStatus struct {
 	HasEarlyJobAccess    bool `json:"has_early_job_access"`
 
 	ApplicationCount              int `json:"application_count"`
+	PaidApplicationLimit          int `json:"paid_application_limit"`
 	FreeApplicationLimit          int `json:"free_application_limit"`
+	FreeApplicationsUsed          int `json:"free_applications_used"`
 	ApplicationsToday             int `json:"applications_today"`
 	DailyApplicationLimit         int `json:"daily_application_limit"`
 	FreeJobVisibilityDelayMinutes int `json:"free_job_visibility_delay_minutes"`
@@ -39,7 +41,9 @@ type ClientAccessStatus struct {
 	JobsPostedToday   int `json:"jobs_posted_today"`
 	DailyJobPostLimit int `json:"daily_job_post_limit"`
 	FreeJobPostLimit  int `json:"free_job_post_limit"`
+	FreeJobPostsUsed  int `json:"free_job_posts_used"`
 	JobPostCount      int `json:"job_post_count"`
+	PaidJobPostLimit  int `json:"paid_job_post_limit"`
 
 	UpgradeMessage string `json:"upgrade_message"`
 }

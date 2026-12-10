@@ -101,6 +101,7 @@ func TestHandler_Create_Success(t *testing.T) {
 			"location":"East London",
 			"job_type":"domestic",
 			"listing_type":"shift",
+"job_purpose":"personal_cleaning",
 			"budget":80
 		}`,
 		identity.UserIdentity{
@@ -242,6 +243,7 @@ func TestHandler_Create_DailyLimit(t *testing.T) {
 			"location":"London",
 			"job_type":"domestic",
 			"listing_type":"shift",
+"job_purpose":"personal_cleaning",
 			"budget":60
 		}`,
 		identity.UserIdentity{
@@ -284,6 +286,7 @@ func TestHandler_Create_InternalServerError(t *testing.T) {
 			"location":"London",
 			"job_type":"domestic",
 			"listing_type":"shift",
+"job_purpose":"personal_cleaning",
 			"budget":60
 		}`,
 		identity.UserIdentity{
@@ -315,6 +318,7 @@ func TestHandler_Duplicate_Success(t *testing.T) {
 				Title:       "Cleaner needed",
 				Description: "Clean a flat",
 				Location:    "London",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 				ListingType: "shift",
 				Budget:      80,
@@ -553,6 +557,7 @@ func TestHandler_Duplicate_DailyLimit(t *testing.T) {
 				Title:       "Cleaner needed",
 				Description: "Clean a flat",
 				Location:    "London",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 				ListingType: "shift",
 				Budget:      80,
@@ -603,6 +608,7 @@ func TestHandler_Duplicate_InternalServerError(t *testing.T) {
 				Title:       "Cleaner needed",
 				Description: "Clean a flat",
 				Location:    "London",
+				JobPurpose:  "personal_cleaning",
 				JobType:     "domestic",
 				ListingType: "shift",
 				Budget:      80,
@@ -965,9 +971,12 @@ func TestHandler_Update_Success(t *testing.T) {
 	repo := &MockRepository{
 		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
 			return &Job{
-				ID:       id,
-				ClientID: 5,
-				Status:   "open",
+				ID:          id,
+				ClientID:    5,
+				JobPurpose:  "personal_cleaning",
+				JobType:     "domestic",
+				ListingType: "shift",
+				Status:      "open",
 			}, nil
 		},
 		UpdateFunc: func(ctx context.Context, job *Job) error {
@@ -1683,9 +1692,12 @@ func TestHandler_Update_InternalServerError(t *testing.T) {
 	repo := &MockRepository{
 		GetByIDFunc: func(ctx context.Context, id uint) (*Job, error) {
 			return &Job{
-				ID:       id,
-				ClientID: 5,
-				Status:   "open",
+				ID:          id,
+				ClientID:    5,
+				JobPurpose:  "personal_cleaning",
+				JobType:     "domestic",
+				ListingType: "shift",
+				Status:      "open",
 			}, nil
 		},
 		UpdateFunc: func(ctx context.Context, job *Job) error {

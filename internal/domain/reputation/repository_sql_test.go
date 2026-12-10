@@ -159,36 +159,41 @@ func TestSQLRepository_Refresh_EnsureCleanerError(t *testing.T) {
 	}
 }
 
+const getCleanerReputationQuery = `
+SELECT
+    cr.cleaner_id,
+    COALESCE(cp.is_verified, FALSE),
+    cr.average_rating,
+    cr.total_reviews,
+    cr.completed_jobs,
+    cr.repeat_clients,
+    cr.would_hire_again_count,
+    cr.recommendation_percentage,
+    cr.total_bookings,
+    cr.cleaner_cancellations,
+    cr.confirmed_no_shows,
+    cr.eligible_response_messages,
+    cr.responded_messages,
+    cr.average_response_minutes,
+    cr.badge,
+    cr.created_at,
+    cr.updated_at
+FROM cleaner_reputation cr
+LEFT JOIN cleaner_profiles cp
+    ON cp.user_id = cr.cleaner_id
+WHERE cr.cleaner_id = $1
+LIMIT 1
+`
+
 func TestSQLRepository_GetByCleanerID_Success(t *testing.T) {
 	repository, mock, cleanup := newMockRepository(t)
 	defer cleanup()
 
 	now := time.Now()
 
-	query := `
-		SELECT
-			cleaner_id,
-			average_rating,
-			total_reviews,
-			completed_jobs,
-			repeat_clients,
-			would_hire_again_count,
-			recommendation_percentage,
-			total_bookings,
-			cleaner_cancellations,
-			eligible_response_messages,
-			responded_messages,
-			average_response_minutes,
-			badge,
-			created_at,
-			updated_at
-		FROM cleaner_reputation
-		WHERE cleaner_id = $1
-		LIMIT 1
-		`
-
 	rows := sqlmock.NewRows([]string{
 		"cleaner_id",
+		"is_verified",
 		"average_rating",
 		"total_reviews",
 		"completed_jobs",
@@ -197,6 +202,7 @@ func TestSQLRepository_GetByCleanerID_Success(t *testing.T) {
 		"recommendation_percentage",
 		"total_bookings",
 		"cleaner_cancellations",
+		"confirmed_no_shows",
 		"eligible_response_messages",
 		"responded_messages",
 		"average_response_minutes",
@@ -205,6 +211,7 @@ func TestSQLRepository_GetByCleanerID_Success(t *testing.T) {
 		"updated_at",
 	}).AddRow(
 		10,
+		true,
 		4.85,
 		20,
 		25,
@@ -213,6 +220,7 @@ func TestSQLRepository_GetByCleanerID_Success(t *testing.T) {
 		90,
 		28,
 		2,
+		1,
 		30,
 		27,
 		12,
@@ -221,11 +229,14 @@ func TestSQLRepository_GetByCleanerID_Success(t *testing.T) {
 		now,
 	)
 
-	mock.ExpectQuery(regexp.QuoteMeta(query)).
+	mock.ExpectQuery(regexp.QuoteMeta(getCleanerReputationQuery)).
 		WithArgs(uint(10)).
 		WillReturnRows(rows)
 
-	result, err := repository.GetByCleanerID(context.Background(), 10)
+	result, err := repository.GetByCleanerID(
+		context.Background(),
+		10,
+	)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -236,6 +247,10 @@ func TestSQLRepository_GetByCleanerID_Success(t *testing.T) {
 
 	if result.CleanerID != 10 {
 		t.Fatalf("expected cleaner ID 10, got %d", result.CleanerID)
+	}
+
+	if !result.IsVerified {
+		t.Fatal("expected cleaner to be verified")
 	}
 
 	if result.AverageRating != 4.85 {
@@ -258,29 +273,7 @@ func TestSQLRepository_GetByCleanerID_NotFound(t *testing.T) {
 	repository, mock, cleanup := newMockRepository(t)
 	defer cleanup()
 
-	query := `
-		SELECT
-			cleaner_id,
-			average_rating,
-			total_reviews,
-			completed_jobs,
-			repeat_clients,
-			would_hire_again_count,
-			recommendation_percentage,
-			total_bookings,
-			cleaner_cancellations,
-			eligible_response_messages,
-			responded_messages,
-			average_response_minutes,
-			badge,
-			created_at,
-			updated_at
-		FROM cleaner_reputation
-		WHERE cleaner_id = $1
-		LIMIT 1
-			`
-
-	mock.ExpectQuery(regexp.QuoteMeta(query)).
+	mock.ExpectQuery(regexp.QuoteMeta(getCleanerReputationQuery)).
 		WithArgs(uint(99)).
 		WillReturnError(sql.ErrNoRows)
 
@@ -308,29 +301,7 @@ func TestSQLRepository_GetByCleanerID_DatabaseError(t *testing.T) {
 
 	expectedErr := errors.New("database query failed")
 
-	query := `
-	SELECT
-			cleaner_id,
-			average_rating,
-			total_reviews,
-			completed_jobs,
-			repeat_clients,
-			would_hire_again_count,
-			recommendation_percentage,
-			total_bookings,
-			cleaner_cancellations,
-			eligible_response_messages,
-			responded_messages,
-			average_response_minutes,
-			badge,
-			created_at,
-			updated_at
-		FROM cleaner_reputation
-		WHERE cleaner_id = $1
-		LIMIT 1
-	`
-
-	mock.ExpectQuery(regexp.QuoteMeta(query)).
+	mock.ExpectQuery(regexp.QuoteMeta(getCleanerReputationQuery)).
 		WithArgs(uint(10)).
 		WillReturnError(expectedErr)
 

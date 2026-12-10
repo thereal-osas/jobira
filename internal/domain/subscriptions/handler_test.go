@@ -312,19 +312,11 @@ func TestHandler_GetMine_ServiceError(t *testing.T) {
 	}
 }
 
-func TestHandler_CreateOrUpdateMine_Success(t *testing.T) {
-	planID := uint(2)
-
+func TestHandler_CreateOrUpdateMine_BlocksUnauthorisedSubscription(t *testing.T) {
 	repo := &MockRepository{
 		plan: &SubscriptionPlan{
-			ID:   planID,
+			ID:   2,
 			Name: "Standard",
-		},
-		subscription: &UserSubscription{
-			ID:     5,
-			UserID: 10,
-			PlanID: &planID,
-			Status: "trial",
 		},
 	}
 
@@ -337,42 +329,24 @@ func TestHandler_CreateOrUpdateMine_Success(t *testing.T) {
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/subscriptions/me",
-		bytes.NewBufferString(`{
-			"plan_id":2
-		}`),
+		bytes.NewBufferString(`{"plan_id":2}`),
 	)
 
 	res := httptest.NewRecorder()
-
 	router.ServeHTTP(res, req)
 
-	if res.Code != http.StatusCreated {
+	if res.Code != http.StatusForbidden {
 		t.Fatalf(
-			"expected 201 got %d: %s",
+			"expected 403 got %d: %s",
 			res.Code,
 			res.Body.String(),
 		)
 	}
 
-	if repo.lastCreateUserID != 10 {
-		t.Fatalf(
-			"expected user 10 got %d",
-			repo.lastCreateUserID,
-		)
-	}
-
-	if repo.lastCreatePlanID != 2 {
-		t.Fatalf(
-			"expected plan 2 got %d",
-			repo.lastCreatePlanID,
-		)
-	}
-
-	if repo.lastCreateStatus != "trial" {
-		t.Fatalf(
-			"expected trial got %q",
-			repo.lastCreateStatus,
-		)
+	if repo.lastCreateUserID != 0 ||
+		repo.lastCreatePlanID != 0 ||
+		repo.lastCreateStatus != "" {
+		t.Fatal("unauthorised repository mutation")
 	}
 }
 
@@ -542,24 +516,24 @@ func TestHandler_UpdateMineStatus_Success(t *testing.T) {
 
 	router.ServeHTTP(res, req)
 
-	if res.Code != http.StatusOK {
+	if res.Code != http.StatusForbidden {
 		t.Fatalf(
-			"expected 200 got %d: %s",
+			"expected 403 got %d: %s",
 			res.Code,
 			res.Body.String(),
 		)
 	}
 
-	if repo.lastUpdateUserID != 10 {
+	if repo.lastUpdateUserID != 0 {
 		t.Fatalf(
-			"expected user 10 got %d",
+			"expected no repository mutation: user 0 got %d",
 			repo.lastUpdateUserID,
 		)
 	}
 
-	if repo.lastUpdateStatus != "active" {
+	if repo.lastUpdateStatus != "" {
 		t.Fatalf(
-			"expected active got %q",
+			"expected empty status got %q",
 			repo.lastUpdateStatus,
 		)
 	}
@@ -700,9 +674,9 @@ func TestHandler_UpdateMineStatus_NotFound(
 
 	router.ServeHTTP(res, req)
 
-	if res.Code != http.StatusNotFound {
+	if res.Code != http.StatusForbidden {
 		t.Fatalf(
-			"expected 404 got %d",
+			"expected 403 got %d",
 			res.Code,
 		)
 	}
@@ -731,9 +705,9 @@ func TestHandler_UpdateMineStatus_ServiceError(
 
 	router.ServeHTTP(res, req)
 
-	if res.Code != http.StatusInternalServerError {
+	if res.Code != http.StatusForbidden {
 		t.Fatalf(
-			"expected 500 got %d",
+			"expected 403 got %d",
 			res.Code,
 		)
 	}

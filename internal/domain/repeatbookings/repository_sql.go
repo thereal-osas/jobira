@@ -83,7 +83,6 @@ func (r *SQLRepository) CreateInvitation(ctx context.Context, jobID uint, client
 	return err
 }
 
-
 func (r *SQLRepository) CreateRepeatBooking(ctx context.Context, booking *RepeatBooking) error {
 	query := `
 		INSERT INTO repeat_bookings (
@@ -118,7 +117,6 @@ func (r *SQLRepository) CreateRepeatBooking(ctx context.Context, booking *Repeat
 	)
 
 }
-
 
 func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]RepeatBooking, error) {
 	query := `
@@ -176,17 +174,19 @@ func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Re
 
 func (r *SQLRepository) GetOriginBooking(ctx context.Context, bookingID uint) (*BookingSnapshot, error) {
 	query := `
-		SELECT 
-			id, 
-			job_id,
-			application_id,
-			client_id,
-			cleaner_id,
-			status
-		FROM bookings
-		WHERE id = $1
-		LIMIT 1 	
-	`
+        SELECT
+            id,
+            job_id,
+            property_id,
+            application_id,
+            client_id,
+            cleaner_id,
+            hiring_company_id,
+            status
+        FROM bookings
+        WHERE id = $1
+        LIMIT 1
+    `
 
 	var booking BookingSnapshot
 	var applicationID sql.NullInt64
@@ -194,9 +194,11 @@ func (r *SQLRepository) GetOriginBooking(ctx context.Context, bookingID uint) (*
 	err := r.db.QueryRowContext(ctx, query, bookingID).Scan(
 		&booking.ID,
 		&booking.JobID,
+		&booking.PropertyID,
 		&applicationID,
 		&booking.ClientID,
 		&booking.CleanerID,
+		&booking.HiringCompanyID,
 		&booking.Status,
 	)
 	if err != nil {
@@ -210,6 +212,7 @@ func (r *SQLRepository) GetOriginBooking(ctx context.Context, bookingID uint) (*
 
 	return &booking, nil
 }
+
 func (r *SQLRepository) CreateRepeatBookings(
 	ctx context.Context,
 	booking *BookingSnapshot,
@@ -217,30 +220,34 @@ func (r *SQLRepository) CreateRepeatBookings(
 	scheduledEndAt time.Time,
 ) (uint, error) {
 	query := `
-		INSERT INTO bookings (
-			job_id,
-			application_id,
-			client_id,
-			cleaner_id,
-			status,
-			scheduled_at,
-			scheduled_end_at,
-			created_at,
-			updated_at
-		)
-		VALUES (
-			$1,
-			$2,
-			$3,
-			$4,
-			'pending',
-			$5,
-			$6,
-			$7,
-			$7
-		)
-		RETURNING id
-	`
+        INSERT INTO bookings (
+            job_id,
+            property_id,
+            application_id,
+            client_id,
+            cleaner_id,
+            hiring_company_id,
+            status,
+            scheduled_at,
+            scheduled_end_at,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            $1,
+            $2,
+            $3,
+            $4,
+            $5,
+            $6,
+            'pending',
+            $7,
+            $8,
+            $9,
+            $9
+        )
+        RETURNING id
+    `
 
 	now := time.Now()
 
@@ -250,9 +257,11 @@ func (r *SQLRepository) CreateRepeatBookings(
 		ctx,
 		query,
 		booking.JobID,
+		booking.PropertyID,
 		booking.ApplicationID,
 		booking.ClientID,
 		booking.CleanerID,
+		booking.HiringCompanyID,
 		scheduledAt,
 		scheduledEndAt,
 		now,
@@ -310,6 +319,10 @@ func (r *SQLRepository) CreateBookAgainTransaction(
 	ctx context.Context,
 	input BookAgainTransaction,
 ) (*RepeatBookingRequest, error) {
+	if err := validateBookAgainSchedule(input); err != nil {
+		return nil, err
+	}
+
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -323,22 +336,32 @@ func (r *SQLRepository) CreateBookAgainTransaction(
 		}
 	}()
 
+	if err := guardBookAgainSchedule(ctx, tx, input); err != nil {
+		return nil, err
+	}
+
 	now := time.Now()
 
 	createBookingQuery := `
-		INSERT INTO bookings (
-			job_id,
-			application_id,
-			client_id,
-			cleaner_id,
-			status,
-			scheduled_at,
-			created_at,
-			updated_at
-		)
-		VALUES ($1, $2, $3, $4, 'pending', $5, $6, $6)
-		RETURNING id
-	`
+        INSERT INTO bookings (
+            job_id,
+            property_id,
+            application_id,
+            client_id,
+            cleaner_id,
+            hiring_company_id,
+            status,
+            scheduled_at,
+            scheduled_end_at,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            $1, $2, $3, $4, $5, $6,
+            'pending', $7, $8, $9, $9
+        )
+        RETURNING id
+    `
 
 	var newBookingID uint
 
@@ -346,32 +369,42 @@ func (r *SQLRepository) CreateBookAgainTransaction(
 		ctx,
 		createBookingQuery,
 		input.JobID,
+		input.PropertyID,
 		input.ApplicationID,
 		input.ClientID,
 		input.CleanerID,
+		input.HiringCompanyID,
 		input.ScheduledAt,
+		input.ScheduledEndAt,
 		now,
 	).Scan(&newBookingID)
+
 	if err != nil {
 		return nil, err
 	}
 
 	createRequestQuery := `
-		INSERT INTO repeat_booking_requests (
-			original_booking_id,
-			new_booking_id,
-			client_id,
-			cleaner_id,
-			job_id,
-			scheduled_at,
-			status,
-			message,
-			created_at,
-			updated_at
-		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
-		RETURNING id, created_at, updated_at
-	`
+        INSERT INTO repeat_booking_requests (
+            original_booking_id,
+            new_booking_id,
+            client_id,
+            cleaner_id,
+            job_id,
+            scheduled_at,
+            scheduled_end_at,
+            status,
+            message,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, $8, $9, $10, $10
+        )
+        RETURNING id, created_at, updated_at
+    `
+
+	scheduledEndAt := input.ScheduledEndAt
 
 	request := &RepeatBookingRequest{
 		OriginalBookingID: input.OriginalBookingID,
@@ -380,6 +413,7 @@ func (r *SQLRepository) CreateBookAgainTransaction(
 		CleanerID:         input.CleanerID,
 		JobID:             input.JobID,
 		ScheduledAt:       input.ScheduledAt,
+		ScheduledEndAt:    &scheduledEndAt,
 		Status:            input.Status,
 		Message:           input.Message,
 	}
@@ -393,6 +427,7 @@ func (r *SQLRepository) CreateBookAgainTransaction(
 		request.CleanerID,
 		request.JobID,
 		request.ScheduledAt,
+		request.ScheduledEndAt,
 		request.Status,
 		request.Message,
 		now,
@@ -401,6 +436,7 @@ func (r *SQLRepository) CreateBookAgainTransaction(
 		&request.CreatedAt,
 		&request.UpdatedAt,
 	)
+
 	if err != nil {
 		return nil, err
 	}

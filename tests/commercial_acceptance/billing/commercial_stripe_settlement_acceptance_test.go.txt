@@ -1,0 +1,106 @@
+package billing
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stripe/stripe-go/v86"
+	"github.com/stripe/stripe-go/v86/charge"
+)
+
+func TestCommercialStripeSettlementAcceptance(t *testing.T) {
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+
+	if !strings.HasPrefix(key, "sk_test_") {
+		t.Fatal("Sandbox credentials required")
+	}
+
+	previousKey := stripe.Key
+	stripe.Key = key
+	defer func() {
+		stripe.Key = previousKey
+	}()
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 30*time.Second,
+	)
+	defer cancel()
+
+	params := &stripe.ChargeParams{}
+	params.Context = ctx
+
+	current, err := charge.Get(
+		"ch_3Uik5FPfTDy9rsFr1f4FJJ0U",
+		params,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if current == nil ||
+		current.ID != "ch_3Uik5FPfTDy9rsFr1f4FJJ0U" ||
+		current.Livemode {
+		t.Fatal("Unexpected Stripe charge")
+	}
+
+	t.Log("GREEN: Actual sandbox charge retrieved")
+
+	if !current.Paid || !current.Captured {
+		t.Fatal("Charge was not paid and captured")
+	}
+
+	t.Log("GREEN: Original payment captured")
+
+	if current.AmountCaptured != 719 ||
+		string(current.Currency) != "gbp" {
+		t.Fatal("Unexpected original payment amount")
+	}
+
+	t.Log("GREEN: Original payment amount verified")
+
+	if !commercialChargeFullyRefunded(current) {
+		t.Fatal("Charge not fully refunded")
+	}
+
+	t.Log("GREEN: Full refund classification")
+
+	settled, err := verifyCommercialRefundSettlement(
+		ctx, current,
+	)
+
+	if err != nil || !settled {
+		t.Fatal("Actual refund settlement not verified", err)
+	}
+
+	t.Log("GREEN: Actual succeeded refund settlement verified")
+
+	settled, err = verifyCommercialRefundSettlement(
+		ctx, current,
+	)
+
+	if err != nil || !settled {
+		t.Fatal("Settlement replay failed", err)
+	}
+
+	t.Log("GREEN: Settlement retrieval replay safe")
+
+	partial := *current
+	partial.AmountRefunded = 100
+	partial.Refunded = false
+
+	settled, err = verifyCommercialRefundSettlement(
+		ctx, &partial,
+	)
+
+	if err != nil || settled {
+		t.Fatal("Partial refund incorrectly accepted")
+	}
+
+	t.Log("GREEN: Partial refund excluded")
+
+	t.Log("214J.8C STRIPE SETTLEMENT ACCEPTANCE GREEN")
+}

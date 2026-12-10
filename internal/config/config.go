@@ -26,6 +26,9 @@ type Config struct {
 	StripeCancelURL       string
 	StripePortalReturnURL string
 
+	AWSRegion     string
+	MediaS3Bucket string
+	KYCS3Bucket   string
 	CORSAllowedOrigins []string
 
 	// FrontendURL is the public web app origin, used to build links in
@@ -189,6 +192,10 @@ func Load() Config {
 		}
 	}
 
+	awsRegion := strings.TrimSpace(os.Getenv("AWS_REGION"))
+	mediaS3Bucket := strings.TrimSpace(os.Getenv("MEDIA_S3_BUCKET"))
+	kycS3Bucket := strings.TrimSpace(os.Getenv("KYC_S3_BUCKET"))
+
 	return Config{
 		Port:                  port,
 		DatabaseURL:           dbURL,
@@ -204,6 +211,9 @@ func Load() Config {
 		StripeSuccessURL:      stripeSuccessURL,
 		StripeCancelURL:       stripeCancelURL,
 		StripePortalReturnURL: stripePortalReturnURL,
+		AWSRegion:             awsRegion,
+		MediaS3Bucket:         mediaS3Bucket,
+		KYCS3Bucket:           kycS3Bucket,
 		CORSAllowedOrigins:    corsAllowedOrigins,
 		FrontendURL:           frontendURL,
 		TrustedProxies:        trustedProxies,

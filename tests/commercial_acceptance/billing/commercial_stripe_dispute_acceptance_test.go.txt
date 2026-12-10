@@ -1,0 +1,183 @@
+package billing
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stripe/stripe-go/v86"
+	"github.com/stripe/stripe-go/v86/dispute"
+)
+
+func TestCommercialStripeDisputeAcceptance(t *testing.T) {
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+	dsn := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+
+	if !strings.HasPrefix(key, "sk_test_") ||
+		!strings.Contains(dsn, "@localhost:5433/jobira_test?") ||
+		!commercialReferralBillingReleased {
+		t.Fatal("Unsafe acceptance environment")
+	}
+
+	t.Log("GREEN: Isolated financial environment")
+
+	previousKey := stripe.Key
+	stripe.Key = key
+	defer func() {
+		stripe.Key = previousKey
+	}()
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 45*time.Second,
+	)
+	defer cancel()
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var database string
+
+	if err := db.QueryRowContext(
+		ctx, "SELECT current_database()",
+	).Scan(&database); err != nil || database != "jobira_test" {
+		t.Fatal("Unexpected database", database, err)
+	}
+
+	t.Log("GREEN: Isolated PostgreSQL database verified")
+
+	disputeID := os.Getenv("JOBIRA_DISPUTE_ID")
+	invoiceID := os.Getenv("JOBIRA_DISPUTE_INVOICE")
+	customerID := os.Getenv("JOBIRA_DISPUTE_CUSTOMER")
+	subscriptionID := os.Getenv("JOBIRA_DISPUTE_SUBSCRIPTION")
+
+	if disputeID == "" || invoiceID == "" ||
+		customerID == "" || subscriptionID == "" {
+		t.Fatal("Dispute fixture unavailable")
+	}
+
+	params := &stripe.DisputeParams{}
+	params.Context = ctx
+
+	current, err := dispute.Get(disputeID, params)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if current == nil ||
+		current.ID != disputeID ||
+		current.Livemode ||
+		string(current.Status) != "lost" ||
+		current.Amount != 899 ||
+		string(current.Currency) != "gbp" {
+		t.Fatal("Unexpected Stripe dispute")
+	}
+
+	t.Log("GREEN: Actual Stripe lost dispute retrieved")
+
+	if !commercialDisputeLost(current) {
+		t.Fatal("Lost dispute classification failed")
+	}
+
+	t.Log("GREEN: Actual dispute classification")
+
+	raw, err := json.Marshal(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	event := stripe.Event{
+		Type:     stripe.EventType("charge.dispute.closed"),
+		Livemode: false,
+		Data: &stripe.EventData{
+			Raw: raw,
+		},
+	}
+
+	repository := &SQLRepository{db: db}
+
+	service := NewService(
+		repository,
+		StripeConfig{SecretKey: key},
+		nil,
+		nil,
+	)
+
+	if err := service.handleCommercialReferralReversalEvent(
+		ctx, event,
+	); err != nil {
+		t.Fatal("Actual dispute processing failed", err)
+	}
+
+	t.Log("GREEN: Actual Stripe dispute processed")
+
+	verify := func() {
+		t.Helper()
+
+		var storedCustomer, storedSubscription string
+		var fullyRefunded, disputeLost bool
+
+		err := db.QueryRowContext(ctx, `
+            SELECT stripe_customer_id,
+                   stripe_subscription_id,
+                   fully_refunded,
+                   dispute_lost
+            FROM commercial_payment_reversals
+            WHERE stripe_invoice_id = $1
+        `, invoiceID).Scan(
+			&storedCustomer,
+			&storedSubscription,
+			&fullyRefunded,
+			&disputeLost,
+		)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if storedCustomer != customerID ||
+			storedSubscription != subscriptionID ||
+			fullyRefunded ||
+			!disputeLost {
+			t.Fatal("Incorrect persisted reversal evidence")
+		}
+	}
+
+	verify()
+
+	t.Log("GREEN: Exact invoice reversal evidence persisted")
+
+	if err := service.handleCommercialReferralReversalEvent(
+		ctx, event,
+	); err != nil {
+		t.Fatal("Dispute replay failed", err)
+	}
+
+	verify()
+
+	t.Log("GREEN: Actual dispute replay accepted")
+
+	var count int
+
+	err = db.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_payment_reversals
+        WHERE stripe_invoice_id = $1
+    `, invoiceID).Scan(&count)
+
+	if err != nil || count != 1 {
+		t.Fatal("Duplicate reversal evidence", count, err)
+	}
+
+	t.Log("GREEN: Exactly one reversal record")
+
+	t.Log("214J.8H ACTUAL STRIPE DISPUTE ACCEPTANCE GREEN")
+}

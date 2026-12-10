@@ -5,8 +5,16 @@ import (
 	"strings"
 )
 
+type MediaURLSigner interface {
+	CreateDownloadURL(
+		ctx context.Context,
+		objectKey string,
+	) (string, error)
+}
+
 type Service struct {
-	repo Repository
+	repo      Repository
+	urlSigner MediaURLSigner
 }
 
 func NewService(
@@ -15,6 +23,39 @@ func NewService(
 	return &Service{
 		repo: repo,
 	}
+}
+
+func (s *Service) SetMediaURLSigner(signer MediaURLSigner) {
+	s.urlSigner = signer
+}
+
+func (s *Service) signApprovedMedia(ctx context.Context, items []ProfileMedia) ([]ProfileMedia, error) {
+	approved := make([]ProfileMedia, 0, len(items))
+
+	for _, item := range items {
+		if item.ModerationStatus != ModerationApproved {
+			continue
+		}
+
+		// Never expose an old or unverified URL.
+		item.URL = ""
+
+		if item.StorageKey != "" && s.urlSigner != nil {
+			url, err := s.urlSigner.CreateDownloadURL(
+				ctx,
+				item.StorageKey,
+			)
+			if err != nil {
+				return nil, err
+			}
+
+			item.URL = url
+		}
+
+		approved = append(approved, item)
+	}
+
+	return approved, nil
 }
 
 func (s *Service) CreateForUser(ctx context.Context, userID uint, req CreateMediaRequest) (*ProfileMedia, error) {
@@ -145,10 +186,12 @@ func (s *Service) ListForUser(ctx context.Context, userID uint) ([]ProfileMedia,
 		return nil, ErrInvalidInput
 	}
 
-	return s.repo.ListByUserID(
-		ctx,
-		userID,
-	)
+	items, err := s.repo.ListApprovedByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.signApprovedMedia(ctx, items)
 }
 
 func (s *Service) ListForCompany(ctx context.Context, companyID uint) ([]ProfileMedia, error) {
@@ -156,10 +199,21 @@ func (s *Service) ListForCompany(ctx context.Context, companyID uint) ([]Profile
 		return nil, ErrInvalidInput
 	}
 
-	return s.repo.ListByCompanyID(
-		ctx,
-		companyID,
-	)
+	items, err := s.repo.ListApprovedByCompanyID(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.signApprovedMedia(ctx, items)
+}
+
+// Listmine includes moderation statuses for the authenticaed owner.
+func (s *Service) ListMine(ctx context.Context, userID uint) ([]ProfileMedia, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	return s.repo.ListAllByUserID(ctx, userID)
 }
 
 func (s *Service) UpdateForUser(ctx context.Context, userID uint, mediaID uint, req UpdateMediaRequest) (*ProfileMedia, error) {

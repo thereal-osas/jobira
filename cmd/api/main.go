@@ -35,6 +35,18 @@ func main() {
 	}
 	defer database.Close()
 
+	workerCtx, stopWorker := context.WithCancel(
+		context.Background(),
+	)
+	defer stopWorker()
+
+	workerDone := startRecruitmentXPWorker(
+		workerCtx,
+		database,
+	)
+
+	jobRadarDone := startJobRadarWorker(workerCtx, database)
+
 	application, err := app.New(
 		cfg,
 		database,
@@ -45,6 +57,9 @@ func main() {
 			err,
 		)
 	}
+
+	commercialRecoveryDone :=
+		application.StartCommercialRecoveryWorker(workerCtx)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -144,6 +159,34 @@ func main() {
 				closeErr,
 			)
 		}
+	}
+
+	stopWorker()
+
+	select {
+	case <-workerDone:
+		log.Println("recruitment XP worker shutdown complete")
+
+	case <-time.After(10 * time.Second):
+		log.Println(
+			"recruitment XP worker shutdown timed out",
+		)
+	}
+
+	select {
+	case <-jobRadarDone:
+		log.Println("job radar worker shutdown complete")
+
+	case <-time.After(10 * time.Second):
+		log.Println("job radar worker shutdown timed out")
+	}
+
+	select {
+	case <-commercialRecoveryDone:
+		log.Println("commercial recovery worker shutdown complete")
+
+	case <-time.After(10 * time.Second):
+		log.Println("commercial recovery worker shutdown timed out")
 	}
 
 	log.Println(

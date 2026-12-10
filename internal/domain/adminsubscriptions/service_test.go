@@ -1007,4 +1007,3 @@ func TestIsAllowedStatus(t *testing.T) {
 		})
 	}
 }
-

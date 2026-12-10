@@ -192,7 +192,8 @@ func (r *SQLRepository) ListAvailableCleaners(
 				SELECT 1
 				FROM verification_requests vr
 				WHERE vr.user_id = can.cleaner_id
-				AND vr.verification_type = 'dbs'
+				AND vr.verification_type = 'dbs_check'
+				AND (vr.expires_at IS NULL OR vr.expires_at > NOW())
 				AND vr.status = 'approved'
 			) AS dbs_verified,
 
@@ -253,7 +254,8 @@ func (r *SQLRepository) ListAvailableCleaners(
 				SELECT 1
 				FROM verification_requests vr
 				WHERE vr.user_id = can.cleaner_id
-				AND vr.verification_type = 'dbs'
+				AND vr.verification_type = 'dbs_check'
+				AND (vr.expires_at IS NULL OR vr.expires_at > NOW())
 				AND vr.status = 'approved'
 			)
 		)

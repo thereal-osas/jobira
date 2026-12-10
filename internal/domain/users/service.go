@@ -54,8 +54,8 @@ func (s *Service) Suspend(ctx context.Context, userID uint, adminID uint, reason
 	return s.repo.GetByID(ctx, userID)
 }
 
-func (s *Service) Reactivate(ctx context.Context, userID uint) (*User, error) {
-	if userID == 0 {
+func (s *Service) Reactivate(ctx context.Context, userID uint, adminID uint) (*User, error) {
+	if userID == 0 || adminID == 0 {
 		return nil, ErrInvalidInput
 	}
 
@@ -68,7 +68,7 @@ func (s *Service) Reactivate(ctx context.Context, userID uint) (*User, error) {
 		return nil, ErrUserAlreadyActive
 	}
 
-	if err := s.repo.Reactivate(ctx, userID); err != nil {
+	if err := s.repo.Reactivate(ctx, userID, adminID); err != nil {
 		return nil, err
 	}
 

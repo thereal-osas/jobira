@@ -20,5 +20,6 @@ func RegisterRoutes(
 		r.Get("/reports/open", handler.ListOpenReports)
 		r.Patch("/reports/{reportID}", handler.UpdatedReportStatus)
 		r.Get("/blocked-cleaners", handler.ListBlockCleaners)
+		r.Get("/no-shows", handler.ListNoShowReviews)
 	})
 }

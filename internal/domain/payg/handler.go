@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/rodrigueghenda/jobira/internal/domain/jobs"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/response"
 )
@@ -40,6 +41,16 @@ func (h *Handler) CreatePayment(w http.ResponseWriter, r *http.Request) {
 		req.JobType,
 	)
 
+	if errors.Is(err, jobs.ErrForbidden) {
+		response.Error(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	if errors.Is(err, jobs.ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, "invalid job classification")
+		return
+	}
+
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -47,6 +58,20 @@ func (h *Handler) CreatePayment(w http.ResponseWriter, r *http.Request) {
 
 	if errors.Is(err, ErrUnsupportedJob) {
 		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if errors.Is(err, ErrInvalidStatus) {
+		response.Error(w, http.StatusConflict, "invalid payment status")
+		return
+	}
+
+	if errors.Is(err, ErrInvalidPaymentIntent) {
+		response.Error(w, http.StatusConflict, "payment already initiated")
+		return
+	}
+
+	if errors.Is(err, ErrInvalidPayment) {
+		response.Error(w, http.StatusBadRequest, "invalid posting payment")
 		return
 	}
 
@@ -85,6 +110,16 @@ func (h *Handler) CreateCheckoutSession(w http.ResponseWriter, r *http.Request) 
 		req.JobType,
 	)
 
+	if errors.Is(err, jobs.ErrForbidden) {
+		response.Error(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	if errors.Is(err, jobs.ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, "invalid job classification")
+		return
+	}
+
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -97,6 +132,20 @@ func (h *Handler) CreateCheckoutSession(w http.ResponseWriter, r *http.Request) 
 
 	if errors.Is(err, ErrUnsupportedJob) {
 		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if errors.Is(err, ErrInvalidStatus) {
+		response.Error(w, http.StatusConflict, "invalid payment status")
+		return
+	}
+
+	if errors.Is(err, ErrInvalidPaymentIntent) {
+		response.Error(w, http.StatusConflict, "payment already initiated")
+		return
+	}
+
+	if errors.Is(err, ErrDuplicatePayment) {
+		response.Error(w, http.StatusConflict, "checkout already exists")
 		return
 	}
 

@@ -273,6 +273,9 @@ func (r *SQLRepository) UpdateStatus(
 		id,
 	)
 	if err != nil {
+		if isRecruitmentVacancyConflict(err) {
+			return ErrInvalidApplicationTransition
+		}
 		return err
 	}
 

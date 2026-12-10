@@ -26,6 +26,8 @@ func newHandlerForTest(repo Repository) *Handler {
 		nil,
 	)
 
+	service.SetCompanyAttribution(&mockBookingCompanyAttribution{})
+
 	return NewHandler(service)
 }
 
@@ -1900,6 +1902,131 @@ func TestHandler_Close_InternalServerError(t *testing.T) {
 	}
 }
 
+func TestHandler_Complete_BookingConflict(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:        1,
+				JobID:     7,
+				ClientID:  5,
+				CleanerID: 8,
+				Status:    "in_progress",
+			}, nil
+		},
+		completeFn: func(ctx context.Context, bookingID uint, status string) error {
+			return ErrBookingConflict
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPatch,
+		"/bookings/1/complete",
+		"1",
+	)
+	req = requestWithUser(req, 8, "cleaner")
+
+	recorder := httptest.NewRecorder()
+	handler.Complete(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected HTTP 409, got %d: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Cancel_BookingConflict(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:        1,
+				ClientID:  5,
+				CleanerID: 8,
+				Status:    "confirmed",
+			}, nil
+		},
+		cancelFn: func(
+			ctx context.Context,
+			bookingID uint,
+			cancelledBy uint,
+			reason string,
+		) error {
+			return ErrBookingConflict
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPatch,
+		"/bookings/1/cancel",
+		"1",
+	)
+	req.Body = io.NopCloser(
+		strings.NewReader(`{"reason":"Plans changed"}`),
+	)
+	req = requestWithUser(req, 5, "client")
+
+	recorder := httptest.NewRecorder()
+	handler.Cancel(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected HTTP 409, got %d: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
+func TestHandler_Close_BookingConflict(t *testing.T) {
+	repo := &mockRepository{
+		getByIDFn: func(ctx context.Context, id uint) (*Booking, error) {
+			return &Booking{
+				ID:        1,
+				JobID:     7,
+				ClientID:  5,
+				CleanerID: 8,
+				Status:    "completed",
+			}, nil
+		},
+		closeWithTransactionFn: func(
+			ctx context.Context,
+			transaction CloseBookingTransaction,
+		) error {
+			return ErrBookingConflict
+		},
+	}
+
+	handler := newHandlerForTest(repo)
+
+	req := requestWithBookingID(
+		http.MethodPatch,
+		"/bookings/1/close",
+		"1",
+	)
+	req.Body = io.NopCloser(strings.NewReader(`{
+"client_rating": 5,
+"client_would_hire_again": true,
+"closure_comment": "Excellent cleaner"
+}`))
+	req = requestWithUser(req, 5, "client")
+
+	recorder := httptest.NewRecorder()
+	handler.Close(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected HTTP 409, got %d: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
 func TestHandler_ReportNoShow_Success(t *testing.T) {
 	scheduledAt := time.Now().Add(-30 * time.Minute)
 	getCalls := 0

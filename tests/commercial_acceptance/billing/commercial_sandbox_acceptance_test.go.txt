@@ -1,0 +1,159 @@
+package billing
+
+import (
+	"context"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rodrigueghenda/jobira/internal/domain/referrals"
+	"github.com/stripe/stripe-go/v86"
+	stripesession "github.com/stripe/stripe-go/v86/checkout/session"
+	stripecoupon "github.com/stripe/stripe-go/v86/coupon"
+)
+
+func TestCommercialSandboxCheckoutAcceptance(t *testing.T) {
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+	customer := os.Getenv("JOBIRA_ACCEPTANCE_CUSTOMER")
+	product := os.Getenv("JOBIRA_ACCEPTANCE_PRODUCT")
+	price := os.Getenv("JOBIRA_ACCEPTANCE_PRICE")
+	runID := os.Getenv("JOBIRA_ACCEPTANCE_RUN_ID")
+
+	if !strings.HasPrefix(key, "sk_test_") ||
+		customer == "" ||
+		product == "" ||
+		price == "" ||
+		runID == "" {
+		t.Fatal("sandbox fixture unavailable")
+	}
+
+	if !commercialReferralBillingReleased {
+		t.Fatal("isolated financial gate not enabled")
+	}
+
+	stripe.Key = key
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 90*time.Second,
+	)
+	defer cancel()
+
+	now := time.Now().UTC().Truncate(time.Second)
+
+	authorization := &referrals.CommercialPaymentAuthorization{
+		RequestID:           "acceptance-" + runID,
+		RewardID:            1,
+		UserID:              1,
+		PlanID:              1,
+		Kind:                "checkout",
+		CustomerID:          customer,
+		ProductID:           product,
+		PriceID:             price,
+		BaseAmountPence:     899,
+		DiscountAmountPence: 180,
+		PayableAmountPence:  719,
+		AuthorizedAt:        now,
+		ExpiresAt:           now.Add(2 * time.Hour),
+		Status:              "reserved",
+	}
+
+	resolvedProduct, err := retrieveCommercialStripePrice(
+		price, 899, "monthly",
+	)
+
+	if err != nil || resolvedProduct != product {
+		t.Fatalf("Stripe price verification failed: %v", err)
+	}
+
+	t.Log("GREEN: actual monthly Stripe price verified")
+
+	expiryUnix, err := strconv.ParseInt(
+		os.Getenv("JOBIRA_ACCEPTANCE_COUPON_EXPIRY"),
+		10, 64,
+	)
+
+	if err != nil {
+		t.Fatal("invalid original coupon expiry")
+	}
+
+	authorization.ExpiresAt = time.Unix(expiryUnix, 0).UTC()
+	authorization.AuthorizedAt = authorization.ExpiresAt.Add(-2 * time.Hour)
+
+	couponParams := &stripe.CouponParams{}
+	couponParams.Context = ctx
+	couponParams.AddExpand("applies_to")
+
+	coupon, err := stripecoupon.Get(
+		os.Getenv("JOBIRA_ACCEPTANCE_COUPON_ID"),
+		couponParams,
+	)
+
+	if err != nil {
+		t.Fatalf("Stripe coupon retrieval failed: %v", err)
+	}
+
+	if err := verifyCommercialReferralCoupon(
+		coupon, authorization,
+	); err != nil {
+		t.Fatalf("Stripe coupon verification failed: %v", err)
+	}
+
+	t.Log("GREEN: actual 180-pence referral coupon verified")
+
+	authorization.CouponID = coupon.ID
+	authorization.Status = "coupon_created"
+
+	params, err := buildCommercialReferralCheckoutParams(
+		authorization,
+		"https://example.com/success",
+		"https://example.com/cancel",
+		now,
+	)
+
+	if err != nil {
+		t.Fatalf("checkout builder failed: %v", err)
+	}
+
+	params.Context = ctx
+
+	session, err := stripesession.New(params)
+
+	if err != nil {
+		t.Fatalf("Stripe checkout creation failed: %v", err)
+	}
+
+	if err := verifyCommercialReferralOpenCheckout(
+		session, authorization, *params.ExpiresAt,
+	); err != nil {
+		t.Fatalf("actual checkout verification failed: %v", err)
+	}
+
+	if session.Livemode ||
+		session.AmountSubtotal != 899 ||
+		session.AmountTotal != 719 ||
+		session.TotalDetails == nil ||
+		session.TotalDetails.AmountDiscount != 180 {
+		t.Fatal("incorrect sandbox checkout amounts")
+	}
+
+	t.Log("GREEN: actual discounted checkout created")
+
+	replay, err := stripesession.New(params)
+
+	if err != nil {
+		t.Fatalf("Stripe checkout replay failed: %v", err)
+	}
+
+	if replay.ID != session.ID {
+		t.Fatal("duplicate checkout session created")
+	}
+
+	t.Log("GREEN: Stripe idempotency replay preserved session")
+
+	t.Logf("CHECKOUT_SESSION_ID=%s", session.ID)
+	t.Logf("COUPON_ID=%s", coupon.ID)
+	t.Logf("CHECKOUT_URL=%s", session.URL)
+	t.Log("BASE=899 DISCOUNT=180 PAYABLE=719")
+}

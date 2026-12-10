@@ -22,8 +22,8 @@ func (r *SQLRepository) CreateUser(ctx context.Context, user *User) error {
 
 func (r *SQLRepository) createUser(ctx context.Context, user *User, retried bool) error {
 	query := `
-		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at, account_family)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''))
 		RETURNING id, public_code
 		`
 
@@ -40,6 +40,7 @@ func (r *SQLRepository) createUser(ctx context.Context, user *User, retried bool
 		user.Role,
 		user.CreatedAt,
 		user.UpdatedAt,
+		user.AccountFamily,
 	).Scan(&user.ID, &user.PublicCode)
 	if err != nil {
 		// The public code is random; a clash is very unlikely, so one retry is plenty.
@@ -70,6 +71,7 @@ func (r *SQLRepository) GetUserByEmail(ctx context.Context, email string) (*User
 			role,
 			account_status,
 			public_code,
+COALESCE(account_family, '') AS account_family,
 			created_at,
 			updated_at
 		FROM users
@@ -91,6 +93,7 @@ func (r *SQLRepository) GetUserByEmail(ctx context.Context, email string) (*User
 		&user.Role,
 		&user.AccountStatus,
 		&user.PublicCode,
+		&user.AccountFamily,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)

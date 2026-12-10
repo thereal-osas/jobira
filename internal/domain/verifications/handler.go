@@ -26,29 +26,111 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req CreateVerificationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req CreateSecureVerificationRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&req); err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	request, err := h.service.Create(r.Context(), currentUser.UserID, req)
-	if errors.Is(err, ErrInvalidInput) {
-		response.Error(w, http.StatusBadRequest, err.Error())
+	if req.DocumentURL != "" || req.UploadID == 0 {
+		response.Error(w, http.StatusBadRequest, "verified upload_id required; document_url is not accepted")
 		return
 	}
 
-	if errors.Is(err, ErrInvalidVerificationType) {
-		response.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	request, err := h.service.CreateFromUploadID(
+		r.Context(),
+		currentUser.UserID,
+		req.VerificationType,
+		req.UploadID,
+	)
 
+	handleSecureVerificationCreateResult(w, request, err)
+}
+
+func (h *Handler) CreateCompanyVerification(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	currentUser, err := identity.FromContext(r.Context())
 	if err != nil {
-		response.Error(w, http.StatusInternalServerError, err.Error())
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 
-	response.JSON(w, http.StatusCreated, request)
+	companyID, err := parseIDParam(r, "companyID")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid company id")
+		return
+	}
+
+	var req CreateSecureVerificationRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if req.DocumentURL != "" || req.UploadID == 0 {
+		response.Error(w, http.StatusBadRequest, "verified upload_id required; document_url is not accepted")
+		return
+	}
+
+	request, err := h.service.CreateCompanyFromUploadID(
+		r.Context(),
+		companyID,
+		currentUser.UserID,
+		req.VerificationType,
+		req.UploadID,
+	)
+
+	handleSecureVerificationCreateResult(w, request, err)
+}
+func (h *Handler) ListCompanyVerifications(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	companyID, err := parseIDParam(r, "companyID")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid company id")
+		return
+	}
+
+	requests, err := h.service.ListByCompanyID(
+		r.Context(),
+		companyID,
+		currentUser.UserID,
+	)
+
+	switch {
+	case errors.Is(err, ErrInvalidInput):
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+
+	case errors.Is(err, ErrForbidden):
+		response.Error(w, http.StatusForbidden, "forbidden")
+		return
+
+	case err != nil:
+		response.Error(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+
+	if requests == nil {
+		requests = []VerificationRequest{}
+	}
+
+	response.JSON(w, http.StatusOK, requests)
 }
 
 func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +256,20 @@ func (h *Handler) Review(w http.ResponseWriter, r *http.Request) {
 
 	if errors.Is(err, ErrVerificationNotFound) {
 		response.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrVerificationAlreadyReviewed) {
+		response.Error(
+			w,
+			http.StatusConflict,
+			err.Error(),
+		)
+		return
+	}
+
+	if errors.Is(err, ErrVerificationExpired) {
+		http.Error(w, ErrVerificationExpired.Error(), http.StatusBadRequest)
 		return
 	}
 

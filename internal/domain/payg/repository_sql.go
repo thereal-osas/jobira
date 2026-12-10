@@ -255,20 +255,29 @@ func (r *SQLRepository) GetByCheckoutSessionID(ctx context.Context, sessionID st
 	return payment, nil
 }
 
-func (r *SQLRepository) SetStripeCheckoutSession(ctx context.Context, paymentID uint, sessionID string) error {
+func (r *SQLRepository) SetStripeCheckoutSession(
+	ctx context.Context,
+	paymentID uint,
+	sessionID string,
+) error {
 	sessionID = strings.TrimSpace(sessionID)
 
-	if paymentID == 0 || sessionID == "" {
+	if ctx == nil || paymentID == 0 || sessionID == "" {
 		return ErrInvalidStripeSession
 	}
 
 	query := `
-		UPDATE job_posting_payments
-		SET
-			stripe_checkout_session_id = $1,
-			updated_at = $2
-		WHERE id = $3
-	`
+        UPDATE job_posting_payments
+        SET stripe_checkout_session_id = $1,
+            updated_at = $2
+        WHERE id = $3
+          AND status = 'pending'
+          AND NULLIF(BTRIM(stripe_payment_intent_id), '') IS NULL
+          AND (
+              NULLIF(BTRIM(stripe_checkout_session_id), '') IS NULL
+              OR stripe_checkout_session_id = $1
+          )
+    `
 
 	result, err := r.db.ExecContext(
 		ctx,
@@ -286,11 +295,29 @@ func (r *SQLRepository) SetStripeCheckoutSession(ctx context.Context, paymentID 
 		return err
 	}
 
-	if rows == 0 {
-		return ErrPaymentNotFound
+	if rows == 1 {
+		return nil
 	}
 
-	return nil
+	payment, err := r.GetByID(ctx, paymentID)
+	if err != nil {
+		return err
+	}
+
+	if payment.StripeCheckoutSessionID != "" &&
+		payment.StripeCheckoutSessionID != sessionID {
+		return ErrDuplicatePayment
+	}
+
+	if payment.Status != PaymentStatusPending {
+		return ErrInvalidStatus
+	}
+
+	if payment.StripePaymentIntentID != "" {
+		return ErrInvalidPaymentIntent
+	}
+
+	return ErrInvalidStripeSession
 }
 
 func (r *SQLRepository) SetStripePaymentIntent(ctx context.Context, paymentID uint, paymentIntentID string) error {

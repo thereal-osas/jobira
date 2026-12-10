@@ -135,7 +135,7 @@ func (h *Handler) BookAgain(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
-		response.Error(w, http.StatusInternalServerError, err.Error())
+		response.Error(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 

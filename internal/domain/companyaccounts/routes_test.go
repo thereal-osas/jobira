@@ -73,9 +73,10 @@ func TestRegisterRoutes_CreateCompany(
 		"/companies/",
 		companyBody(
 			`{
-				"name":"Jobira Cleaning Ltd",
-				"description":"London"
-			}`,
+        "name": "Jobira Cleaning Ltd",
+        "description": "London",
+        "account_type": "company"
+    }`,
 		),
 	)
 

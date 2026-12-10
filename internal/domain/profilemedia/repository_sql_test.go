@@ -51,10 +51,12 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			company_id,
 			media_type,
 			url,
+			storage_key,
+			source_upload_key,
 			caption,
 			sort_order
 		)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING
 			id,
 			created_at,
@@ -66,6 +68,8 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			nil,
 			MediaTypePortfolio,
 			"https://example.com/work.jpg",
+			nil,
+			nil,
 			"Kitchen clean",
 			1,
 		).
@@ -113,7 +117,6 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		)
 	}
 }
-
 func TestSQLRepository_Create_Error(t *testing.T) {
 	repo, mock, cleanup := newMockSQLRepository(t)
 	defer cleanup()
@@ -129,8 +132,10 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 			nil,
 			MediaTypePortfolio,
 			"https://example.com/work.jpg",
-			"",
-			0,
+			nil, // storage_key
+			nil,
+			"", // caption
+			0,  // sort_order
 		).
 		WillReturnError(expectedErr)
 
@@ -140,10 +145,7 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 		URL:         "https://example.com/work.jpg",
 	}
 
-	err := repo.Create(
-		context.Background(),
-		media,
-	)
+	err := repo.Create(context.Background(), media)
 
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf(
@@ -173,7 +175,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 			created_at,
 			updated_at
 		FROM profile_media
-		WHERE id = $1
+		WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND id = $1
 	`),
 	).
 		WithArgs(uint(5)).
@@ -235,7 +237,7 @@ func TestSQLRepository_GetByID_CompanyMedia(t *testing.T) {
 	now := time.Now()
 
 	mock.ExpectQuery(
-		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE id = \\$1",
+		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE NOT EXISTS \\( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm\\.media_id = profile_media\\.id \\) AND id = \\$1",
 	).
 		WithArgs(uint(8)).
 		WillReturnRows(
@@ -287,7 +289,7 @@ func TestSQLRepository_GetByID_NotFound(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery(
-		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE id = \\$1",
+		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE NOT EXISTS \\( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm\\.media_id = profile_media\\.id \\) AND id = \\$1",
 	).
 		WithArgs(uint(404)).
 		WillReturnError(sql.ErrNoRows)
@@ -312,7 +314,7 @@ func TestSQLRepository_GetByID_Error(t *testing.T) {
 	expectedErr := errors.New("query failed")
 
 	mock.ExpectQuery(
-		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE id = \\$1",
+		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE NOT EXISTS \\( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm\\.media_id = profile_media\\.id \\) AND id = \\$1",
 	).
 		WithArgs(uint(5)).
 		WillReturnError(expectedErr)
@@ -374,7 +376,7 @@ func TestSQLRepository_ListByUserID_Success(t *testing.T) {
 		)
 
 	mock.ExpectQuery(
-		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE owner_user_id = \\$1",
+		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE NOT EXISTS \\( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm\\.media_id = profile_media\\.id \\) AND owner_user_id = \\$1",
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(rows)
@@ -426,7 +428,7 @@ func TestSQLRepository_ListByCompanyID_Success(t *testing.T) {
 	)
 
 	mock.ExpectQuery(
-		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE company_id = \\$1",
+		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE NOT EXISTS \\( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm\\.media_id = profile_media\\.id \\) AND company_id = \\$1",
 	).
 		WithArgs(uint(7)).
 		WillReturnRows(rows)
@@ -629,7 +631,7 @@ func TestSQLRepository_Delete_Success(t *testing.T) {
 	mock.ExpectExec(
 		regexp.QuoteMeta(`
 		DELETE FROM profile_media
-		WHERE id = $1
+		WHERE NOT EXISTS ( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm.media_id = profile_media.id ) AND id = $1
 	`),
 	).
 		WithArgs(uint(5)).
@@ -706,7 +708,7 @@ func TestSQLRepository_ListByUserID_QueryError(
 	expectedErr := errors.New("list failed")
 
 	mock.ExpectQuery(
-		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE owner_user_id = \\$1",
+		"SELECT(.|\\s)*FROM profile_media(.|\\s)*WHERE NOT EXISTS \\( SELECT 1 FROM passport_portfolio_media ppm WHERE ppm\\.media_id = profile_media\\.id \\) AND owner_user_id = \\$1",
 	).
 		WithArgs(uint(10)).
 		WillReturnError(expectedErr)

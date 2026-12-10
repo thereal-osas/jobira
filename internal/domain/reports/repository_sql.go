@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/rodrigueghenda/jobira/internal/adminaudit"
 	"time"
 )
 
@@ -357,7 +358,7 @@ func (r *SQLRepository) ListOpen(ctx context.Context) ([]Report, error) {
 		var ReportedUserID sql.NullInt64
 		var jobID sql.NullInt64
 		var bookingID sql.NullInt64
-		var reviewedBy sql.NullInt64 
+		var reviewedBy sql.NullInt64
 		var reviewedAt sql.NullTime
 
 		err := rows.Scan(
@@ -415,23 +416,59 @@ func (r *SQLRepository) ListOpen(ctx context.Context) ([]Report, error) {
 	return reports, nil
 
 }
-func (r *SQLRepository) Review(ctx context.Context, reportID uint, status string, adminNotes string, adminID uint) error {
-	query := `
-		UPDATE reports
-		SET	
-			status = $1,
-			admin_notes = $2,
-			reviewed_by = $3,
-			reviewed_at = $4,
-			updated_at = $4
-		WHERE id = $5	
-	`
+func (r *SQLRepository) Review(
+	ctx context.Context,
+	reportID uint,
+	status string,
+	adminNotes string,
+	adminID uint,
+) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var previousStatus string
+	var previousAdminNotes string
+
+	err = tx.QueryRowContext(
+		ctx,
+		`
+        SELECT
+            status,
+            COALESCE(admin_notes, '')
+        FROM reports
+        WHERE id = $1
+        FOR UPDATE
+        `,
+		reportID,
+	).Scan(
+		&previousStatus,
+		&previousAdminNotes,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrReportNotFound
+	}
+	if err != nil {
+		return err
+	}
 
 	now := time.Now()
 
-	result, err := r.db.ExecContext(
+	result, err := tx.ExecContext(
 		ctx,
-		query,
+		`
+        UPDATE reports
+        SET
+            status = $1,
+            admin_notes = $2,
+            reviewed_by = $3,
+            reviewed_at = $4,
+            updated_at = $4
+        WHERE id = $5
+        `,
 		status,
 		adminNotes,
 		adminID,
@@ -447,9 +484,27 @@ func (r *SQLRepository) Review(ctx context.Context, reportID uint, status string
 		return err
 	}
 
-	if rowsAffected == 0 {
+	if rowsAffected != 1 {
 		return ErrReportNotFound
 	}
 
-	return nil
+	err = adminaudit.Record(ctx, tx, adminaudit.Entry{
+		AdminUserID: adminID,
+		Action:      "report.review",
+		TargetType:  "report",
+		TargetID:    reportID,
+		PreviousState: map[string]string{
+			"status":      previousStatus,
+			"admin_notes": previousAdminNotes,
+		},
+		NewState: map[string]string{
+			"status":      status,
+			"admin_notes": adminNotes,
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }

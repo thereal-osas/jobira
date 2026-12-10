@@ -634,57 +634,51 @@ func TestService_BookingAgain_Success(t *testing.T) {
 			}, nil
 		},
 
-		createRepeatBookingsFn: func(
+		createBookAgainTransactionFn: func(
 			ctx context.Context,
-			booking *BookingSnapshot,
-			scheduledAt time.Time,
-			scheduledEndAt time.Time,
-		) (uint, error) {
-			if booking.ID != 10 {
-				t.Fatalf(
-					"expected original booking ID 10, got %d",
-					booking.ID,
-				)
+			input BookAgainTransaction,
+		) (*RepeatBookingRequest, error) {
+			if input.OriginalBookingID != 10 ||
+				input.ClientID != 5 ||
+				input.CleanerID != 8 ||
+				input.JobID != 7 ||
+				input.Status != "created" {
+				t.Fatalf("incorrect transaction input: %+v", input)
 			}
 
-			return 40, nil
-		},
-
-		createBookAgainRequestFn: func(
-			ctx context.Context,
-			request *RepeatBookingRequest,
-		) error {
-			if request.OriginalBookingID != 10 {
-				t.Fatalf(
-					"expected original booking ID 10, got %d",
-					request.OriginalBookingID,
-				)
+			if !input.ScheduledEndAt.After(input.ScheduledAt) {
+				t.Fatal("invalid transaction scheduling range")
 			}
 
-			if request.ClientID != 5 {
-				t.Fatalf(
-					"expected client ID 5, got %d",
-					request.ClientID,
-				)
+			if input.ApplicationID == nil ||
+				*input.ApplicationID != applicationID {
+				t.Fatal("application attribution was not preserved")
 			}
 
-			if request.CleanerID != 8 {
-				t.Fatalf(
-					"expected cleaner ID 8, got %d",
-					request.CleanerID,
-				)
+			if input.PropertyID != nil ||
+				input.HiringCompanyID != nil {
+				t.Fatal("unexpected legacy booking attribution")
 			}
 
-			if request.Status != "created" {
-				t.Fatalf(
-					"expected status created, got %q",
-					request.Status,
-				)
+			if input.BufferMinutes != 30 {
+				t.Fatalf("expected default buffer 30, got %d", input.BufferMinutes)
 			}
 
-			request.ID = 50
+			newBookingID := uint(40)
+			scheduledEndAt := input.ScheduledEndAt
 
-			return nil
+			return &RepeatBookingRequest{
+				ID:                50,
+				OriginalBookingID: input.OriginalBookingID,
+				NewBookingID:      &newBookingID,
+				ClientID:          input.ClientID,
+				CleanerID:         input.CleanerID,
+				JobID:             input.JobID,
+				ScheduledAt:       input.ScheduledAt,
+				ScheduledEndAt:    &scheduledEndAt,
+				Status:            input.Status,
+				Message:           input.Message,
+			}, nil
 		},
 	}
 
@@ -920,20 +914,11 @@ func TestService_BookingAgain_TransactionError(t *testing.T) {
 			}, nil
 		},
 
-		createRepeatBookingsFn: func(
+		createBookAgainTransactionFn: func(
 			ctx context.Context,
-			booking *BookingSnapshot,
-			scheduledAt time.Time,
-			scheduledEndAt time.Time,
-		) (uint, error) {
-			return 40, nil
-		},
-
-		createBookAgainRequestFn: func(
-			ctx context.Context,
-			request *RepeatBookingRequest,
-		) error {
-			return expectedErr
+			input BookAgainTransaction,
+		) (*RepeatBookingRequest, error) {
+			return nil, expectedErr
 		},
 	}
 

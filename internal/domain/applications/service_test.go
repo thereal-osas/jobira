@@ -2360,3 +2360,193 @@ func TestCanWithdrawApplication(t *testing.T) {
 		})
 	}
 }
+
+type mockRightToWorkChecker struct {
+	verified bool
+	err      error
+}
+
+func (m *mockRightToWorkChecker) HasCurrentVerification(
+	ctx context.Context,
+	userID uint,
+	verificationType string,
+) (bool, error) {
+	return m.verified, m.err
+}
+
+func TestConfigureRightToWork(t *testing.T) {
+	service := &Service{}
+
+	checker := &mockRightToWorkChecker{
+		verified: true,
+	}
+
+	service.ConfigureRightToWork(checker, true)
+
+	if service.VerificationChecker != checker {
+		t.Fatal("verification checker was not configured")
+	}
+
+	if !service.requireRightToWork {
+		t.Fatal("right-to-work enforcement should be enabled")
+	}
+}
+
+func TestConfigureRightToWork_Disabled(t *testing.T) {
+	service := &Service{}
+
+	checker := &mockRightToWorkChecker{
+		verified: false,
+	}
+
+	service.ConfigureRightToWork(checker, false)
+
+	if service.requireRightToWork {
+		t.Fatal("right-to-work enforcement should be disabled")
+	}
+}
+
+func TestService_Apply_RightToWorkEnforcement(t *testing.T) {
+	verificationError := errors.New("verification database unavailable")
+
+	tests := []struct {
+		name        string
+		enforce     bool
+		withChecker bool
+		verified    bool
+		checkErr    error
+		wantErr     error
+		wantCreate  bool
+	}{
+		{
+			name:        "approved verification allows application",
+			enforce:     true,
+			withChecker: true,
+			verified:    true,
+			wantCreate:  true,
+		},
+		{
+			name:        "missing verification blocks application",
+			enforce:     true,
+			withChecker: true,
+			verified:    false,
+			wantErr:     ErrRightToWorkRequired,
+		},
+		{
+			name:        "verification service error blocks application",
+			enforce:     true,
+			withChecker: true,
+			checkErr:    verificationError,
+			wantErr:     verificationError,
+		},
+		{
+			name:    "enforcement without checker fails safely",
+			enforce: true,
+			wantErr: ErrVerificationUnavailable,
+		},
+		{
+			name:        "disabled enforcement allows application",
+			enforce:     false,
+			withChecker: true,
+			verified:    false,
+			wantCreate:  true,
+		},
+		{
+			name:       "disabled enforcement without checker allows application",
+			enforce:    false,
+			wantCreate: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			createCalled := false
+
+			repo := &MockRepository{
+				GetJobClientIDFunc: func(
+					ctx context.Context,
+					jobID uint,
+				) (uint, error) {
+					if jobID != 10 {
+						t.Fatalf("unexpected job ID: %d", jobID)
+					}
+					return 50, nil
+				},
+				GetJobStatusFunc: func(
+					ctx context.Context,
+					jobID uint,
+				) (string, error) {
+					return "open", nil
+				},
+				CreateFunc: func(
+					ctx context.Context,
+					application *Application,
+				) error {
+					createCalled = true
+					application.ID = 1
+					return nil
+				},
+			}
+
+			service := NewService(
+				repo,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+			)
+
+			var checker VerificationChecker
+
+			if tt.withChecker {
+				checker = &mockRightToWorkChecker{
+					verified: tt.verified,
+					err:      tt.checkErr,
+				}
+			}
+
+			service.ConfigureRightToWork(checker, tt.enforce)
+
+			result, err := service.Apply(
+				context.Background(),
+				10,
+				20,
+				CreateApplicationRequest{
+					CoverMessage: "Available for this cleaning job",
+					ProposedRate: 75,
+				},
+			)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf(
+						"expected error %v, got %v",
+						tt.wantErr,
+						err,
+					)
+				}
+
+				if result != nil {
+					t.Fatal("expected no application on error")
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				if result == nil {
+					t.Fatal("expected application")
+				}
+			}
+
+			if createCalled != tt.wantCreate {
+				t.Fatalf(
+					"repository Create called = %v, want %v",
+					createCalled,
+					tt.wantCreate,
+				)
+			}
+		})
+	}
+}

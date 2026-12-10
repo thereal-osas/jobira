@@ -1,0 +1,461 @@
+package referrals
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestCommercialExpiredRewardAcceptance(t *testing.T) {
+	ctx := context.Background()
+	dsn := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+
+	if !strings.Contains(dsn, "@localhost:5433/jobira_test?") {
+		t.Fatal("Unsafe acceptance database")
+	}
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var database string
+	if err := db.QueryRowContext(ctx,
+		"SELECT current_database()",
+	).Scan(&database); err != nil || database != "jobira_test" {
+		t.Fatal("Unexpected database", database, err)
+	}
+
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{
+		Isolation: sql.LevelSerializable,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	t.Log("GREEN: Isolated rollback transaction")
+
+	var redemptionID, referrerID uint
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT redemption_id, referrer_id
+        FROM commercial_referral_qualifications
+        WHERE qualifying_invoice_id =
+            'in_1Uik5FPfTDy9rsFrb7W5eQ6C'
+          AND revoked_at IS NOT NULL
+    `).Scan(&redemptionID, &referrerID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var consumedID uint
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT id
+        FROM commercial_referral_discount_rewards
+        WHERE redemption_id = $1
+          AND reward_kind = 'earned'
+          AND status = 'consumed'
+    `, redemptionID).Scan(&consumedID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Historical consumed reward identified")
+
+	// A fresh qualification and reward are required because
+	// terminal consumed rewards must never be reset.
+	var referredID uint
+	email := fmt.Sprintf(
+		"reversal-acceptance-%d@example.test",
+		time.Now().UnixNano(),
+	)
+
+	err = tx.QueryRowContext(ctx, `
+        INSERT INTO users (
+            full_name, email, password_hash,
+            role, account_family, account_status
+        )
+        SELECT
+            'Reversal Acceptance', $1, password_hash,
+            role, account_family, account_status
+        FROM users
+        WHERE id = 2745
+        RETURNING id
+    `, email).Scan(&referredID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var freshRedemption uint
+
+	err = tx.QueryRowContext(ctx, `
+        INSERT INTO referral_redemptions (
+            referral_code_id, referrer_id,
+            referred_user_id, status, reward_applied
+        )
+        SELECT referral_code_id, referrer_id,
+            $2, 'qualified', TRUE
+        FROM referral_redemptions
+        WHERE id = $1
+        RETURNING id
+    `, redemptionID, referredID).Scan(&freshRedemption)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	invoiceID := fmt.Sprintf(
+		"in_reversal_acceptance_%d",
+		time.Now().UnixNano(),
+	)
+
+	_, err = tx.ExecContext(ctx, `
+        INSERT INTO commercial_subscription_payments (
+            stripe_invoice_id, user_id, plan_id,
+            stripe_customer_id, stripe_subscription_id,
+            stripe_price_id, account_family,
+            billing_interval, currency,
+            amount_paid_pence, paid_at
+        )
+        SELECT $1, $2, plan_id,
+            stripe_customer_id, stripe_subscription_id,
+            stripe_price_id, account_family,
+            billing_interval, currency,
+            amount_paid_pence, paid_at
+        FROM commercial_subscription_payments
+        WHERE stripe_invoice_id =
+            'in_1Uik5FPfTDy9rsFrb7W5eQ6C'
+    `, invoiceID, referredID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = tx.ExecContext(ctx, `
+        INSERT INTO commercial_referral_qualifications (
+            redemption_id, referrer_id, referred_user_id,
+            qualifying_invoice_id, programme,
+            qualified_at, points_awarded
+        )
+        VALUES ($1, $2, $3, $4, 'permanent', NOW(), 2)
+    `, freshRedemption, referrerID, referredID, invoiceID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var rewardID uint
+
+	err = tx.QueryRowContext(ctx, `
+        INSERT INTO commercial_referral_discount_rewards (
+            redemption_id, beneficiary_user_id,
+            reward_kind, discount_percentage
+        )
+        VALUES ($1, $2, 'earned', 20)
+        RETURNING id
+    `, freshRedemption, referrerID).Scan(&rewardID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Fresh available earned reward created")
+
+	requestID := fmt.Sprintf(
+		"recovery-acceptance-%d",
+		time.Now().UnixNano(),
+	)
+
+	reward, err := reserveCommercialDiscountTx(
+		ctx, tx, referrerID, requestID,
+	)
+
+	if err != nil || reward == nil ||
+		reward.RewardID != rewardID {
+		t.Fatal("Earned reward reservation failed", err)
+	}
+
+	t.Log("GREEN: Actual earned reward reserved")
+
+	var planID uint
+	var customerID, priceID, productID string
+	var base int64
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT plan_id, stripe_customer_id,
+               stripe_price_id, stripe_product_id,
+               base_amount_pence
+        FROM commercial_referral_payment_authorizations
+        WHERE user_id = $1
+          AND status = 'paid'
+        ORDER BY authorized_at DESC
+        LIMIT 1
+    `, referrerID).Scan(
+		&planID, &customerID, &priceID,
+		&productID, &base,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var now time.Time
+
+	if err := tx.QueryRowContext(
+		ctx, "SELECT NOW()",
+	).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+
+	discount := (base*20 + 50) / 100
+
+	insertSQL := strings.Replace(
+		commercialAuthorizationInsert,
+		"to_timestamp(1799022121)",
+		"NOW()",
+		1,
+	)
+
+	_, err = tx.ExecContext(
+		ctx, insertSQL,
+		requestID, rewardID, referrerID,
+		planID, "checkout", customerID,
+		priceID, productID, "", "",
+		base, discount, base-discount,
+		now.Add(5*time.Second),
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Recovery authorization created")
+
+	_, err = tx.ExecContext(ctx, `
+        UPDATE commercial_referral_qualifications
+        SET revoked_at = GREATEST(NOW(), qualified_at),
+            revocation_reason = 'lost_dispute'
+        WHERE redemption_id = $1
+    `, freshRedemption)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Underlying qualification revoked")
+
+	affected, err := revokeAvailableCommercialDiscountTx(
+		ctx, tx, freshRedemption, referrerID,
+	)
+
+	if err != nil || affected != 0 {
+		t.Fatal("Reserved reward incorrectly released", err)
+	}
+
+	t.Log("GREEN: Reserved reward protected during reversal")
+
+	// An unexpired authorization must not be recovered.
+	result, err := tx.ExecContext(
+		ctx, commercialAuthorizationExpire,
+		requestID, referrerID, rewardID,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := result.RowsAffected()
+
+	if err != nil || rows != 0 {
+		t.Fatal("Unexpired authorization incorrectly recovered")
+	}
+
+	t.Log("GREEN: Unexpired authorization protected")
+
+	var status string
+
+	err = tx.QueryRowContext(
+		ctx, commercialAuthorizationRecoveryReward,
+		rewardID, referrerID, requestID,
+	).Scan(&status)
+
+	if err != sql.ErrNoRows {
+		t.Fatal("Reward released without expired authorization", err)
+	}
+
+	t.Log("GREEN: Premature reward recovery rejected")
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT status
+        FROM commercial_referral_discount_rewards
+        WHERE id = $1
+    `, rewardID).Scan(&status)
+
+	if err != nil || status != "reserved" {
+		t.Fatal("Reserved reward state changed", status, err)
+	}
+
+	t.Log("GREEN: Revoked qualification cannot release live reservation")
+
+	// Allow the authorization to expire naturally.
+	time.Sleep(time.Until(now.Add(6 * time.Second)))
+
+	authorization, err := readCommercialAuthorizationTx(
+		ctx, tx, requestID,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	verifiedAt := time.Now().UTC()
+
+	evidence := CommercialAuthorizationRecoveryEvidence{
+		UserID:            referrerID,
+		RewardID:          rewardID,
+		RequestID:         requestID,
+		CustomerID:        customerID,
+		VerifiedAt:        verifiedAt,
+		StripeVerified:    true,
+		PaymentImpossible: true,
+		CouponUnusable:    true,
+	}
+
+	if err := validateCommercialAuthorizationRecovery(
+		authorization, evidence, verifiedAt,
+	); err != nil {
+		t.Fatal("Expired authorization validation failed", err)
+	}
+
+	t.Log("GREEN: Naturally expired authorization accepted")
+
+	result, err = tx.ExecContext(
+		ctx, commercialAuthorizationExpire,
+		requestID, referrerID, rewardID,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err = result.RowsAffected()
+
+	if err != nil || rows != 1 {
+		t.Fatal("Authorization expiry failed", rows, err)
+	}
+
+	t.Log("GREEN: Authorization expired exactly once")
+
+	err = tx.QueryRowContext(
+		ctx, commercialAuthorizationRecoveryReward,
+		rewardID, referrerID, requestID,
+	).Scan(&status)
+
+	if err != nil || status != "revoked" {
+		t.Fatal("Recovered reward must remain revoked", status, err)
+	}
+
+	t.Log("GREEN: Expired reserved reward revoked")
+
+	var revokedAt sql.NullTime
+	var reservationKey string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT status, revoked_at, reservation_key
+        FROM commercial_referral_discount_rewards
+        WHERE id = $1
+    `, rewardID).Scan(
+		&status, &revokedAt, &reservationKey,
+	)
+
+	if err != nil ||
+		status != "revoked" ||
+		!revokedAt.Valid ||
+		reservationKey != requestID {
+		t.Fatal("Incorrect recovered reward state", err)
+	}
+
+	t.Log("GREEN: Revocation timestamp and binding preserved")
+
+	authorization, err = readCommercialAuthorizationTx(
+		ctx, tx, requestID,
+	)
+
+	if err != nil || authorization.Status != "expired" {
+		t.Fatal("Incorrect authorization state", err)
+	}
+
+	t.Log("GREEN: Terminal authorization state persisted")
+
+	result, err = tx.ExecContext(
+		ctx, commercialAuthorizationExpire,
+		requestID, referrerID, rewardID,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err = result.RowsAffected()
+
+	if err != nil || rows != 0 {
+		t.Fatal("Duplicate expiry mutation", rows, err)
+	}
+
+	t.Log("GREEN: Duplicate expiry prevented")
+
+	err = tx.QueryRowContext(
+		ctx, commercialAuthorizationRecoveryReward,
+		rewardID, referrerID, requestID,
+	).Scan(&status)
+
+	if err != sql.ErrNoRows {
+		t.Fatal("Duplicate reward mutation", err)
+	}
+
+	t.Log("GREEN: Duplicate reward recovery prevented")
+
+	var available int
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_referral_discount_rewards
+        WHERE id = $1
+          AND status = 'available'
+    `, rewardID).Scan(&available)
+
+	if err != nil || available != 0 {
+		t.Fatal("Revoked reward became available", err)
+	}
+
+	t.Log("GREEN: Revoked discount cannot be reused")
+
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	var count int
+
+	err = db.QueryRowContext(ctx, `
+        SELECT COUNT(*) FROM users WHERE id = $1
+    `, referredID).Scan(&count)
+
+	if err != nil || count != 0 {
+		t.Fatal("Fixture rollback failed", count, err)
+	}
+
+	t.Log("GREEN: All fixture changes rolled back")
+	t.Log("214J.8E EXPIRED REWARD ACCEPTANCE GREEN")
+}

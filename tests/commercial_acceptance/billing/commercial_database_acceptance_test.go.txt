@@ -1,0 +1,184 @@
+package billing
+
+import (
+	"context"
+	"database/sql"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/rodrigueghenda/jobira/internal/domain/referrals"
+	"github.com/stripe/stripe-go/v86"
+)
+
+func TestCommercialDatabaseCheckoutAcceptance(t *testing.T) {
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 90*time.Second,
+	)
+	defer cancel()
+
+	databaseURL := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+	tag := os.Getenv("JOBIRA_FIXTURE_TAG")
+	customer := os.Getenv("JOBIRA_FIXTURE_CUSTOMER")
+	price := os.Getenv("JOBIRA_FIXTURE_PRICE")
+	product := os.Getenv("JOBIRA_FIXTURE_PRODUCT")
+	email := os.Getenv("JOBIRA_FIXTURE_EMAIL")
+
+	parsed, err := url.Parse(databaseURL)
+	if err != nil ||
+		parsed.Hostname() != "localhost" ||
+		parsed.Port() != "5433" ||
+		parsed.Path != "/jobira_test" {
+		t.Fatal("unsafe acceptance database")
+	}
+
+	if !strings.HasPrefix(key, "sk_test_") ||
+		!commercialReferralBillingReleased ||
+		tag == "" || customer == "" ||
+		price == "" || product == "" || email == "" {
+		t.Fatal("invalid isolated acceptance environment")
+	}
+
+	stripe.Key = key
+
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var userID, planID, rewardID uint
+
+	err = db.QueryRowContext(ctx, `
+        SELECT u.id, sp.id, rw.id
+        FROM users u
+        JOIN billing_customers bc
+          ON bc.user_id = u.id
+        JOIN commercial_referral_discount_rewards rw
+          ON rw.beneficiary_user_id = u.id
+        CROSS JOIN subscription_plans sp
+        WHERE u.email = $1
+          AND bc.stripe_customer_id = $2
+          AND sp.stripe_price_id = $3
+          AND sp.plan_type = 'solo'
+          AND sp.subscription_tier = 'standard'
+          AND sp.billing_interval = 'monthly'
+          AND sp.price_pence = 899
+          AND sp.is_active = true
+          AND rw.reward_kind = 'welcome'
+          AND rw.status = 'available'
+    `, email, customer, price).Scan(
+		&userID, &planID, &rewardID,
+	)
+
+	if err != nil {
+		t.Fatalf("fixture binding failed: %v", err)
+	}
+
+	repository := &SQLRepository{db: db}
+	service := &Service{repo: repository}
+
+	requestID := "db-acceptance-" + tag
+
+	authorization, err :=
+		repository.ReserveCommercialPaymentAuthorization(
+			ctx,
+			referrals.CommercialAuthorizationRequest{
+				UserID:          userID,
+				PlanID:          planID,
+				RequestID:       requestID,
+				Kind:            "checkout",
+				CustomerID:      customer,
+				PriceID:         price,
+				ProductID:       product,
+				BaseAmountPence: 899,
+				ExpiresAt: time.Now().UTC().
+					Truncate(time.Second).
+					Add(2 * time.Hour),
+			},
+		)
+
+	if err != nil {
+		t.Fatalf("repository reservation failed: %v", err)
+	}
+
+	if authorization == nil ||
+		authorization.RewardID != rewardID ||
+		authorization.Status != "reserved" ||
+		authorization.DiscountAmountPence != 180 ||
+		authorization.PayableAmountPence != 719 {
+		t.Fatal("incorrect persisted authorization")
+	}
+
+	t.Log("GREEN: actual PostgreSQL reward reservation")
+
+	session, err := service.executeCommercialReferralCheckout(
+		ctx,
+		authorization,
+		"https://example.com/success",
+		"https://example.com/cancel",
+	)
+
+	if err != nil {
+		t.Fatalf("database-backed Stripe checkout failed: %v", err)
+	}
+
+	if session == nil ||
+		session.Livemode ||
+		session.AmountSubtotal != 899 ||
+		session.AmountTotal != 719 ||
+		session.URL == "" {
+		t.Fatal("invalid database-backed checkout")
+	}
+
+	var authorizationStatus, rewardStatus string
+	var storedSession, storedCoupon, reservationKey string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT
+            a.status,
+            r.status,
+            COALESCE(a.stripe_session_id, ''),
+            COALESCE(a.stripe_coupon_id, ''),
+            COALESCE(r.reservation_key, '')
+        FROM commercial_referral_payment_authorizations a
+        JOIN commercial_referral_discount_rewards r
+          ON r.id = a.reward_id
+        WHERE a.request_id = $1
+          AND a.user_id = $2
+          AND a.reward_id = $3
+    `, requestID, userID, rewardID).Scan(
+		&authorizationStatus,
+		&rewardStatus,
+		&storedSession,
+		&storedCoupon,
+		&reservationKey,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if authorizationStatus != "submitted" ||
+		rewardStatus != "reserved" ||
+		storedSession != session.ID ||
+		storedCoupon != commercialReferralCouponID(requestID) ||
+		reservationKey != requestID {
+		t.Fatal("incorrect persisted Stripe authorization binding")
+	}
+
+	t.Log("GREEN: actual Stripe coupon bound to PostgreSQL")
+	t.Log("GREEN: actual checkout authorization submitted")
+	t.Log("GREEN: reward remains reserved until verified payment")
+
+	t.Logf("USER_ID=%d", userID)
+	t.Logf("PLAN_ID=%d", planID)
+	t.Logf("REWARD_ID=%d", rewardID)
+	t.Logf("REQUEST_ID=%s", requestID)
+	t.Logf("CHECKOUT_SESSION_ID=%s", session.ID)
+	t.Logf("CHECKOUT_URL=%s", session.URL)
+}

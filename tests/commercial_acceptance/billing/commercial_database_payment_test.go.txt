@@ -1,0 +1,279 @@
+package billing
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stripe/stripe-go/v86"
+	stripesession "github.com/stripe/stripe-go/v86/checkout/session"
+	stripeinvoice "github.com/stripe/stripe-go/v86/invoice"
+)
+
+func TestCommercialDatabasePaymentAcceptance(t *testing.T) {
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 120*time.Second,
+	)
+	defer cancel()
+
+	databaseURL := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+	sessionID := os.Getenv("JOBIRA_DB_CHECKOUT_SESSION")
+	invoiceID := os.Getenv("JOBIRA_DB_INVOICE_ID")
+	subscriptionID := os.Getenv("JOBIRA_DB_SUBSCRIPTION_ID")
+	customerID := os.Getenv("JOBIRA_FIXTURE_CUSTOMER")
+	requestID := "db-acceptance-" + os.Getenv("JOBIRA_FIXTURE_TAG")
+
+	parsed, err := url.Parse(databaseURL)
+	if err != nil ||
+		parsed.Hostname() != "localhost" ||
+		parsed.Port() != "5433" ||
+		parsed.Path != "/jobira_test" {
+		t.Fatal("unsafe database target")
+	}
+
+	if !strings.HasPrefix(key, "sk_test_") ||
+		!strings.HasPrefix(sessionID, "cs_test_") ||
+		!strings.HasPrefix(invoiceID, "in_") ||
+		!strings.HasPrefix(subscriptionID, "sub_") ||
+		!commercialReferralBillingReleased {
+		t.Fatal("invalid acceptance configuration")
+	}
+
+	stripe.Key = key
+
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	repository := &SQLRepository{db: db}
+
+	service := NewService(
+		repository,
+		StripeConfig{SecretKey: key},
+		nil,
+		nil,
+	)
+
+	sessionParams := &stripe.CheckoutSessionParams{}
+	sessionParams.Context = ctx
+
+	session, err := stripesession.Get(
+		sessionID, sessionParams,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if session == nil ||
+		session.Livemode ||
+		session.ID != sessionID ||
+		string(session.Status) != "complete" ||
+		string(session.PaymentStatus) != "paid" ||
+		session.Customer == nil ||
+		session.Customer.ID != customerID ||
+		session.Subscription == nil ||
+		session.Subscription.ID != subscriptionID ||
+		session.Invoice == nil ||
+		session.Invoice.ID != invoiceID ||
+		session.AmountSubtotal != 899 ||
+		session.AmountTotal != 719 ||
+		session.Metadata["user_id"] != "2745" ||
+		session.Metadata["plan_id"] != "12" ||
+		session.Metadata["commercial_referral_request_id"] != requestID {
+		t.Fatal("paid checkout identity mismatch")
+	}
+
+	t.Log("GREEN: actual paid Stripe checkout verified")
+
+	invoiceParams := &stripe.InvoiceParams{}
+	invoiceParams.Context = ctx
+	invoiceParams.AddExpand("discounts")
+
+	invoice, err := stripeinvoice.Get(
+		invoiceID, invoiceParams,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if invoice == nil ||
+		invoice.Livemode ||
+		invoice.ID != invoiceID ||
+		string(invoice.Status) != "paid" ||
+		string(invoice.Currency) != "gbp" ||
+		invoice.AmountPaid != 719 ||
+		invoice.AmountRemaining != 0 ||
+		invoice.Customer == nil ||
+		invoice.Customer.ID != customerID {
+		t.Fatal("paid invoice identity mismatch")
+	}
+
+	t.Log("GREEN: actual paid Stripe invoice verified")
+
+	sessionRaw, err := json.Marshal(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkoutEvent := stripe.Event{
+		Type: "checkout.session.completed",
+		Data: &stripe.EventData{
+			Raw: sessionRaw,
+		},
+	}
+
+	if err := service.handleVerifiedWebhookEvent(
+		ctx, checkoutEvent,
+	); err != nil {
+		t.Fatalf("checkout completion handler: %v", err)
+	}
+
+	t.Log("GREEN: actual checkout completion processed")
+
+	invoiceRaw, err := json.Marshal(invoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	invoiceEvent := stripe.Event{
+		Type: "invoice.paid",
+		Data: &stripe.EventData{
+			Raw: invoiceRaw,
+		},
+	}
+
+	if err := service.handleVerifiedBillingEvent(
+		ctx, invoiceEvent,
+	); err != nil {
+		t.Fatalf("STAGE 01 ORDINARY BILLING FAILED: %v", err)
+	}
+
+	t.Log("GREEN: ordinary billing invoice processing")
+
+	if err := validateCommercialReferralInvoiceIdentity(
+		invoice,
+		invoice,
+		time.Now().UTC(),
+	); err != nil {
+		t.Fatalf("STAGE 02 INVOICE IDENTITY FAILED: %v", err)
+	}
+
+	t.Log("GREEN: commercial invoice identity validation")
+
+	if err := service.handleCommercialReferralPaidInvoice(
+		ctx, invoice,
+	); err != nil {
+		t.Fatalf("STAGE 03 COMMERCIAL REFERRAL FAILED: %v", err)
+	}
+
+	t.Log("GREEN: commercial referral invoice processing")
+
+	t.Log("GREEN: actual paid invoice processed")
+
+	var authStatus, rewardStatus string
+	var storedInvoice, storedSubscription string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT
+            a.status,
+            r.status,
+            COALESCE(a.stripe_invoice_id, ''),
+            COALESCE(a.stripe_subscription_id, '')
+        FROM commercial_referral_payment_authorizations a
+        JOIN commercial_referral_discount_rewards r
+          ON r.id = a.reward_id
+        WHERE a.request_id = $1
+          AND a.user_id = 2745
+          AND a.reward_id = 1
+    `, requestID).Scan(
+		&authStatus,
+		&rewardStatus,
+		&storedInvoice,
+		&storedSubscription,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if authStatus != "paid" ||
+		rewardStatus != "consumed" ||
+		storedInvoice != invoiceID ||
+		storedSubscription != subscriptionID {
+		t.Fatalf(
+			"payment not finalized: authorization=%s reward=%s",
+			authStatus, rewardStatus,
+		)
+	}
+
+	t.Log("GREEN: authorization finalized")
+	t.Log("GREEN: welcome discount consumed exactly against paid invoice")
+
+	verifyRewards := func() {
+		t.Helper()
+
+		var qualifications, points, earnedRewards int
+
+		err := db.QueryRowContext(ctx, `
+            SELECT
+                COUNT(*),
+                COALESCE(SUM(points_awarded), 0)
+            FROM commercial_referral_qualifications
+            WHERE referrer_id = 2744
+              AND referred_user_id = 2745
+              AND redemption_id = 1
+        `).Scan(&qualifications, &points)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = db.QueryRowContext(ctx, `
+            SELECT COUNT(*)
+            FROM commercial_referral_discount_rewards
+            WHERE redemption_id = 1
+              AND beneficiary_user_id = 2744
+              AND reward_kind = 'earned'
+              AND status = 'available'
+              AND discount_percentage = 20
+        `).Scan(&earnedRewards)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if qualifications != 1 ||
+			points != 2 ||
+			earnedRewards != 1 {
+			t.Fatalf(
+				"incorrect rewards: qualifications=%d points=%d discounts=%d",
+				qualifications, points, earnedRewards,
+			)
+		}
+	}
+
+	verifyRewards()
+
+	t.Log("GREEN: permanent referral qualification")
+	t.Log("GREEN: two referral points recorded")
+	t.Log("GREEN: referrer earned one future 20% discount")
+
+	if err := service.handleVerifiedWebhookEvent(
+		ctx, invoiceEvent,
+	); err != nil {
+		t.Fatalf("paid invoice replay failed: %v", err)
+	}
+
+	verifyRewards()
+
+	t.Log("GREEN: duplicate invoice did not duplicate referral benefits")
+}

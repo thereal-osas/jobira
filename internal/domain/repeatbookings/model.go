@@ -14,12 +14,14 @@ type RepeatBooking struct {
 }
 
 type BookingSnapshot struct {
-	ID            uint
-	JobID         uint
-	ApplicationID *uint
-	ClientID      uint
-	CleanerID     uint
-	Status        string
+	ID              uint
+	JobID           uint
+	PropertyID      *uint
+	HiringCompanyID *uint
+	ApplicationID   *uint
+	ClientID        uint
+	CleanerID       uint
+	Status          string
 }
 
 type RepeatBookingRequest struct {
@@ -42,8 +44,12 @@ type BookAgainTransaction struct {
 	ClientID          uint
 	CleanerID         uint
 	JobID             uint
+	PropertyID        *uint
+	HiringCompanyID   *uint
 	ApplicationID     *uint
 	ScheduledAt       time.Time
+	ScheduledEndAt    time.Time
+	BufferMinutes     int
 	Status            string
 	Message           string
 }

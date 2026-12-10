@@ -33,6 +33,8 @@ type Service struct {
 	notificationsService *notificationsdomain.Service
 	blockChecker         BlockChecker
 	availabilityService  AvailabilityChecker
+	propertyAuthorizer   PropertyAuthorizer
+	companyAuthorizer    CompanyAuthorizer
 }
 
 func NewService(
@@ -189,6 +191,10 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 		return nil, err
 	}
 
+	if originalBooking == nil {
+		return nil, ErrInvalidInput
+	}
+
 	if originalBooking.ClientID !=
 		clientID {
 		return nil, ErrForbidden
@@ -197,6 +203,22 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 	if originalBooking.Status != "closed" &&
 		originalBooking.Status != "completed" {
 		return nil, ErrInvalidInput
+	}
+
+	if err := s.authorizeBookingCompany(
+		ctx,
+		clientID,
+		originalBooking,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := s.authorizeBookingProperty(
+		ctx,
+		clientID,
+		originalBooking,
+	); err != nil {
+		return nil, err
 	}
 
 	if s.blockChecker != nil {
@@ -216,6 +238,7 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 	}
 
 	notificationScheduledAt := scheduledAt
+	bufferMinutes := 30
 
 	if s.availabilityService != nil {
 		availabilityRecords, err :=
@@ -237,6 +260,12 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 			return nil, err
 		}
 
+		if settings == nil || settings.BufferMinutes < 0 {
+			return nil, ErrInvalidInput
+		}
+
+		bufferMinutes = settings.BufferMinutes
+
 		location, err := time.LoadLocation(settings.Timezone)
 		if err != nil {
 			return nil, ErrInvalidInput
@@ -244,6 +273,11 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 
 		localScheduledAt := scheduledAt.In(location)
 		localScheduledEndAt := scheduledEndAt.In(location)
+
+		if localScheduledAt.Format("2006-01-02") !=
+			localScheduledEndAt.Format("2006-01-02") {
+			return nil, ErrCleanerUnavailable
+		}
 
 		notificationScheduledAt = localScheduledAt
 
@@ -286,42 +320,25 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 		}
 	}
 
-	newBookingID, err :=
-		s.repo.CreateRepeatBookings(
-			ctx,
-			originalBooking,
-			scheduledAt,
-			scheduledEndAt,
-		)
+	request, err := s.repo.CreateBookAgainTransaction(
+		ctx,
+		BookAgainTransaction{
+			OriginalBookingID: originalBooking.ID,
+			ClientID:          originalBooking.ClientID,
+			CleanerID:         originalBooking.CleanerID,
+			JobID:             originalBooking.JobID,
+			PropertyID:        originalBooking.PropertyID,
+			HiringCompanyID:   originalBooking.HiringCompanyID,
+			ApplicationID:     originalBooking.ApplicationID,
+			ScheduledAt:       scheduledAt,
+			ScheduledEndAt:    scheduledEndAt,
+			BufferMinutes:     bufferMinutes,
+			Status:            "created",
+			Message:           req.Message,
+		},
+	)
+
 	if err != nil {
-		return nil, err
-	}
-
-	request := &RepeatBookingRequest{
-		OriginalBookingID: originalBooking.ID,
-
-		NewBookingID: &newBookingID,
-
-		ClientID: originalBooking.ClientID,
-
-		CleanerID: originalBooking.CleanerID,
-
-		JobID: originalBooking.JobID,
-
-		ScheduledAt: scheduledAt,
-
-		ScheduledEndAt: &scheduledEndAt,
-
-		Status: "created",
-
-		Message: req.Message,
-	}
-
-	if err :=
-		s.repo.CreateBookAgainRequest(
-			ctx,
-			request,
-		); err != nil {
 		return nil, err
 	}
 
@@ -332,9 +349,9 @@ func (s *Service) BookingAgain(ctx context.Context, originalBookingID uint, clie
 				notificationsdomain.CreateNotificationsRequest{
 					UserID: originalBooking.CleanerID,
 
-					Title: "New repeat booking",
+					Title: "New repeat booking request",
 
-					Message: "A previous client has booked you again for " +
+					Message: "A previous client has requested another booking for " +
 						notificationScheduledAt.Format(
 							"2 January 2006 at 15:04",
 						),

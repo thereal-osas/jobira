@@ -1,0 +1,362 @@
+package referrals
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestCommercialEarlyDiscountedReversalAcceptance(t *testing.T) {
+	ctx := context.Background()
+	dsn := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+
+	if !strings.Contains(dsn, "@localhost:5433/jobira_test?") {
+		t.Fatal("Unsafe acceptance database")
+	}
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var database string
+	if err := db.QueryRowContext(ctx,
+		"SELECT current_database()",
+	).Scan(&database); err != nil || database != "jobira_test" {
+		t.Fatal("Unexpected database", database, err)
+	}
+
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{
+		Isolation: sql.LevelSerializable,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tag := fmt.Sprintf("%d", time.Now().UnixNano())
+	requestID := "early-reversal-" + tag
+	customerID := "cus_early_" + tag
+	subscriptionID := "sub_early_" + tag
+	invoiceID := "in_early_" + tag
+	sessionID := "cs_test_early_" + tag
+	couponID := "coupon_early_" + tag
+	email := "early-" + tag + "@example.test"
+
+	var userID uint
+
+	err = tx.QueryRowContext(ctx, `
+        INSERT INTO users (
+            full_name, email, password_hash,
+            role, account_family, account_status
+        )
+        SELECT 'Early Reversal Acceptance', $1,
+               password_hash, role, account_family, account_status
+        FROM users
+        WHERE id = 2745
+        RETURNING id
+    `, email).Scan(&userID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exec(`
+        INSERT INTO billing_customers (
+            user_id, stripe_customer_id, email
+        )
+        VALUES ($1, $2, $3)
+    `, userID, customerID, email)
+
+	var redemptionID uint
+
+	err = tx.QueryRowContext(ctx, `
+        INSERT INTO referral_redemptions (
+            referral_code_id, referrer_id,
+            referred_user_id, status, reward_applied
+        )
+        SELECT referral_code_id, referrer_id,
+               $1, 'pending', FALSE
+        FROM referral_redemptions
+        WHERE referred_user_id = 2745
+        RETURNING id
+    `, userID).Scan(&redemptionID)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exec(`
+        INSERT INTO commercial_referral_discount_rewards (
+            redemption_id, beneficiary_user_id,
+            reward_kind, discount_percentage
+        )
+        VALUES ($1, $2, 'welcome', 20)
+    `, redemptionID, userID)
+
+	t.Log("GREEN: Fresh referred account and welcome reward")
+
+	reward, err := reserveCommercialDiscountTx(
+		ctx, tx, userID, requestID,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if reward == nil || reward.RewardID == 0 {
+		t.Fatal("Reward reservation missing")
+	}
+
+	var planID uint
+	var priceID, productID string
+	var base int64
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT plan_id, stripe_price_id,
+               stripe_product_id, base_amount_pence
+        FROM commercial_referral_payment_authorizations
+        WHERE stripe_invoice_id =
+            'in_1Uik5FPfTDy9rsFrb7W5eQ6C'
+    `).Scan(&planID, &priceID, &productID, &base)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	discount, payable, err :=
+		commercialAuthorizationAmounts(base)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var databaseNow time.Time
+
+	if err := tx.QueryRowContext(ctx,
+		"SELECT NOW()",
+	).Scan(&databaseNow); err != nil {
+		t.Fatal(err)
+	}
+
+	insertSQL := strings.Replace(
+		commercialAuthorizationInsert,
+		"to_timestamp(1799022121)",
+		"NOW()",
+		1,
+	)
+
+	exec(insertSQL,
+		requestID, reward.RewardID, userID, planID,
+		"checkout", customerID, priceID, productID,
+		"", "", base, discount, payable,
+		databaseNow.UTC().Add(2*time.Hour),
+	)
+
+	exec(`
+        UPDATE commercial_referral_payment_authorizations
+        SET status = 'coupon_created',
+            stripe_coupon_id = $2
+        WHERE request_id = $1
+    `, requestID, couponID)
+
+	exec(`
+        UPDATE commercial_referral_payment_authorizations
+        SET status = 'submitted',
+            stripe_session_id = $2
+        WHERE request_id = $1
+    `, requestID, sessionID)
+
+	authorization, err := readCommercialAuthorizationTx(
+		ctx, tx, requestID,
+	)
+
+	if err != nil || authorization.Status != "submitted" {
+		t.Fatal("Authorization submission failed", err)
+	}
+
+	t.Log("GREEN: Legitimate authorization transitions completed")
+
+	exec(`
+        INSERT INTO user_subscriptions (
+            user_id, plan_id, stripe_subscription_id,
+            status, current_period_start, current_period_end
+        )
+        VALUES ($1, $2, $3, 'active',
+                NOW(), NOW() + INTERVAL '1 month')
+    `, userID, planID, subscriptionID)
+
+	payment := CommercialSubscriptionPayment{
+		UserID:          userID,
+		PlanID:          planID,
+		InvoiceID:       invoiceID,
+		CustomerID:      customerID,
+		SubscriptionID:  subscriptionID,
+		PriceID:         priceID,
+		AccountFamily:   "solo",
+		BillingInterval: "monthly",
+		Currency:        "gbp",
+		AmountPaidPence: payable,
+		PaidAt:          databaseNow.UTC().Truncate(time.Second),
+	}
+
+	err = storeCommercialPaymentReversalTx(
+		ctx, tx, CommercialPaymentReversalEvidence{
+			InvoiceID:      invoiceID,
+			CustomerID:     customerID,
+			SubscriptionID: subscriptionID,
+			FullyRefunded:  true,
+			StripeVerified: true,
+		},
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var count int
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_subscription_payments
+        WHERE stripe_invoice_id = $1
+    `, invoiceID).Scan(&count)
+
+	if err != nil || count != 0 {
+		t.Fatal("Payment must not exist before reversal", err)
+	}
+
+	t.Log("GREEN: Reversal evidence arrived before payment")
+
+	request, err := buildCommercialBillingTransactionRequest(
+		CommercialBillingPayment{
+			Payment:                payment,
+			FirstPaidInvoiceID:     invoiceID,
+			PaymentHistoryVerified: true,
+			LaunchStart:            payment.PaidAt.AddDate(0, -6, 0),
+			LaunchEnabled:          false,
+			PaidAuthorization: &CommercialPaidAuthorizationEvidence{
+				RequestID:           requestID,
+				RewardID:            reward.RewardID,
+				CouponID:            couponID,
+				SessionID:           sessionID,
+				ProductID:           productID,
+				BaseAmountPence:     base,
+				DiscountAmountPence: discount,
+				Payment:             payment,
+				Verified:            true,
+			},
+		},
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		result, err := processCommercialVerifiedPaymentTx(
+			ctx, tx, request,
+		)
+
+		if err != nil {
+			t.Fatalf("Payment processing %d: %v", attempt, err)
+		}
+
+		if !result.DiscountConsumed ||
+			result.Qualification.Qualified ||
+			result.Qualification.PointsAwarded != 0 ||
+			result.Qualification.DiscountMonthsAwarded != 0 {
+			t.Fatalf("Incorrect reversal result: %+v", result)
+		}
+
+		t.Log("GREEN: Payment processed without referral benefits", attempt)
+	}
+
+	var refunded bool
+	var authStatus, rewardStatus string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT p.fully_refunded, a.status, r.status
+        FROM commercial_subscription_payments p
+        JOIN commercial_referral_payment_authorizations a
+          ON a.stripe_invoice_id = p.stripe_invoice_id
+        JOIN commercial_referral_discount_rewards r
+          ON r.id = a.reward_id
+        WHERE p.stripe_invoice_id = $1
+    `, invoiceID).Scan(
+		&refunded, &authStatus, &rewardStatus,
+	)
+
+	if err != nil || !refunded ||
+		authStatus != "paid" || rewardStatus != "consumed" {
+		t.Fatal("Incorrect final financial state", err)
+	}
+
+	t.Log("GREEN: Payment refunded and used discount consumed")
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_referral_qualifications
+        WHERE redemption_id = $1
+    `, redemptionID).Scan(&count)
+
+	if err != nil || count != 0 {
+		t.Fatal("Invalid qualification created", err)
+	}
+
+	t.Log("GREEN: No referral qualification or points awarded")
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_referral_discount_rewards
+        WHERE redemption_id = $1
+          AND reward_kind = 'earned'
+    `, redemptionID).Scan(&count)
+
+	if err != nil || count != 0 {
+		t.Fatal("Invalid earned discount created", err)
+	}
+
+	t.Log("GREEN: No referrer discount awarded")
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_subscription_payments
+        WHERE stripe_invoice_id = $1
+    `, invoiceID).Scan(&count)
+
+	if err != nil || count != 1 {
+		t.Fatal("Duplicate payment record", err)
+	}
+
+	t.Log("GREEN: Exactly one payment record")
+
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.QueryRowContext(ctx, `
+        SELECT COUNT(*) FROM users WHERE id = $1
+    `, userID).Scan(&count)
+
+	if err != nil || count != 0 {
+		t.Fatal("Fixture rollback failed", err)
+	}
+
+	t.Log("GREEN: All fresh fixture records rolled back")
+	t.Log("214J.7S.5 EARLY DISCOUNTED REVERSAL ACCEPTANCE GREEN")
+}

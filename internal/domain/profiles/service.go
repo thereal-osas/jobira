@@ -11,10 +11,11 @@ import (
 )
 
 type Service struct {
-	repo              Repository
-	portfolioCounter  PortfolioCounter
-	reputationChecker ReputationChecker
-	locationResolver  geolocation.Resolver
+	repo               Repository
+	portfolioCounter   PortfolioCounter
+	reputationChecker  ReputationChecker
+	locationResolver   geolocation.Resolver
+	xpMilestoneAwarder ProfileXPMilestoneAwarder
 }
 
 type PortfolioCounter interface {
@@ -104,6 +105,8 @@ func (s *Service) Create(ctx context.Context, userID uint, req CreateProfileRequ
 	if err := s.repo.Create(ctx, profile); err != nil {
 		return nil, err
 	}
+
+	s.CheckAndAwardProfileCompletion(ctx, userID)
 
 	return profile, nil
 }
@@ -253,7 +256,14 @@ func (s *Service) Update(ctx context.Context, userID uint, req UpdateProfileRequ
 		return nil, err
 	}
 
-	return s.repo.GetByUserID(ctx, userID)
+	updatedProfile, err := s.repo.GetByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	s.CheckAndAwardProfileCompletion(ctx, userID)
+
+	return updatedProfile, nil
 }
 
 func (s *Service) UpdateAvailabilityStatus(ctx context.Context, userID uint, status string) (*CleanerProfile, error) {

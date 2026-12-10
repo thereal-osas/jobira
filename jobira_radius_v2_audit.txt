@@ -1,0 +1,3730 @@
+JOBIRA RADIUS V2 SOURCE AUDIT
+
+
+========================================
+FILE: internal\domain\profiles\model.go
+========================================
+package profiles
+
+import "time"
+
+type CleanerProfile struct {
+	ID                 uint      `json:"id"`
+	UserID             uint      `json:"user_id"`
+	Bio                string    `json:"bio"`
+	Location           string    `json:"location"`
+	Country            string    `json:"country"`
+	City               string    `json:"city"`
+	Region             string    `json:"region"`
+	PostcodeArea       string    `json:"postcode_area"`
+	AvailabilityStatus string    `json:"availability_status"`
+	TravelRadiusMiles  int       `json:"travel_radius_miles"`
+	YearsExperience    int       `json:"years_experience"`
+	HourlyRate         int       `json:"hourly_rate"`
+	ServicesOffered    string    `json:"services_offered"`
+	JobsCompleted      int       `json:"jobs_completed"`
+	JobsCancelled      int       `json:"jobs_cancelled"`
+	ResponseRate       int       `json:"response_rate"`
+	ReliabilityScore   int       `json:"reliability_score"`
+	Badge              string    `json:"badge"`
+	IsVerified         bool      `json:"is_verified"`
+	VerificationStatus string    `json:"verification_status"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+type ProfileStrengthItem struct {
+	Code      string `json:"code"`
+	Label     string `json:"label"`
+	Completed bool   `json:"completed"`
+	Points    int    `json:"points"`
+}
+
+type ProfileStrength struct {
+	Percentage int `json:"percentage"`
+
+	CompletedItems int `json:"completed_items"`
+	TotalItems     int `json:"total_items"`
+
+	Items []ProfileStrengthItem `json:"items"`
+
+	NextAction string `json:"next_action"`
+
+	IsComplete bool `json:"is_complete"`
+}
+
+type NewOnJobiraStatus struct {
+	IsNew         bool      `json:"is_new"`
+	Label         string    `json:"label"`
+	JoinedAt      time.Time `json:"joined_at"`
+	DaysOnJobira  int       `json:"days_on_jobira"`
+	JobsCompleted int       `json:"jobs_completed"`
+}
+
+
+========================================
+FILE: internal\domain\profiles\dto.go
+========================================
+package profiles
+
+import "time"
+
+type CreateProfileRequest struct {
+	Bio                string `json:"bio"`
+	Location           string `json:"location"`
+	Country            string `json:"country"`
+	City               string `json:"city"`
+	Region             string `json:"region"`
+	PostcodeArea       string `json:"postcode_area"`
+	AvailabilityStatus string `json:"availability_status"`
+	TravelRadiusMiles  int    `json:"travel_radius_miles"`
+	YearsExperience    int    `json:"years_experience"`
+	HourlyRate         int    `json:"hourly_rate"`
+	ServicesOffered    string `json:"services_offered"`
+}
+
+type UpdateProfileRequest struct {
+	Bio                string `json:"bio"`
+	Location           string `json:"location"`
+	Country            string `json:"country"`
+	City               string `json:"city"`
+	Region             string `json:"region"`
+	PostcodeArea       string `json:"postcode_area"`
+	AvailabilityStatus string `json:"availability_status"`
+	TravelRadiusMiles  int    `json:"travel_radius_miles"`
+	YearsExperience    int    `json:"years_experience"`
+	HourlyRate         int    `json:"hourly_rate"`
+	ServicesOffered    string `json:"services_offered"`
+}
+
+type UpdateVerificationStatusRequest struct {
+	VerificationStatus string `json:"verification_status"`
+}
+
+type JobHistoryItem struct {
+	ApplicationID int       `json:"application_id"`
+	JobID         int       `json:"job_id"`
+	JobTitle      string    `json:"job_title"`
+	Status        string    `json:"status"`
+	Location      string    `json:"location"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+type UpdateAvailabilityStatusRequest struct {
+	AvailabilityStatus string `json:"availability_status"`
+}
+
+
+========================================
+FILE: internal\domain\profiles\Search.go
+========================================
+package profiles
+
+type SearchProfilesRequest struct {
+	ClientID           uint
+	Country            string
+	City               string
+	Region             string
+	PostcodeArea       string
+	AvailabilityStatus string
+	ServicesOffered    string
+	MinExperience      int
+	MaxHourlyRate      int
+	MaxTravelRadius    int
+	IsVerified         *bool
+}
+
+type SearchProfilesResult struct {
+	CleanerProfile
+	MatchScore int `json:"match_score"`
+}
+
+
+========================================
+FILE: internal\domain\profiles\repository.go
+========================================
+package profiles
+
+import "context"
+
+type Repository interface {
+	Create(ctx context.Context, profile *CleanerProfile) error
+	GetByUserID(ctx context.Context, userID uint) (*CleanerProfile, error)
+	Update(ctx context.Context, profile *CleanerProfile) error
+	UpdateVerificationStatus(ctx context.Context, userID uint, status string, verified bool) error
+	Search(ctx context.Context, req SearchProfilesRequest) ([]CleanerProfile, error)
+	IncrementJobsCompleted(ctx context.Context, userID uint) error
+	IncrementJobsCancelled(ctx context.Context, userID uint) error
+	RecalculateReputation(ctx context.Context, userID uint) error
+	GetCompletedJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error)
+	GetCancelledJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error)
+	GetFullHistory(ctx context.Context, userID uint) ([]JobHistoryItem, error)
+	UpdateAvailabilityStatus(ctx context.Context, userID uint, status string) error
+}
+
+
+========================================
+FILE: internal\domain\profiles\repository_sql.go
+========================================
+package profiles
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type SQLRepository struct {
+	db *sql.DB
+}
+
+func NewSQLRepository(db *sql.DB) *SQLRepository {
+	return &SQLRepository{
+		db: db,
+	}
+}
+
+func (r *SQLRepository) Create(ctx context.Context, profile *CleanerProfile) error {
+	query := `
+		INSERT INTO cleaner_profiles (
+			user_id,
+			bio,
+			country,
+			city,
+			region,
+			postcode_area,
+			availability_status,
+			travel_radius_miles,
+			location,
+			years_experience,
+			hourly_rate,
+			services_offered,
+			is_verified,
+			verification_status,
+			created_at,
+			updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		RETURNING id	
+	`
+
+	now := time.Now()
+
+	profile.IsVerified = false
+	profile.VerificationStatus = "pending"
+	profile.CreatedAt = now
+	profile.UpdatedAt = now
+
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		profile.UserID,
+		profile.Bio,
+		profile.Country,
+		profile.City,
+		profile.Region,
+		profile.PostcodeArea,
+		profile.AvailabilityStatus,
+		profile.TravelRadiusMiles,
+		profile.Location,
+		profile.YearsExperience,
+		profile.HourlyRate,
+		profile.ServicesOffered,
+		profile.IsVerified,
+		profile.VerificationStatus,
+		profile.CreatedAt,
+		profile.UpdatedAt,
+	).Scan(&profile.ID)
+
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+			return ErrProfileAlreadyExists
+		}
+
+		return err
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*CleanerProfile, error) {
+	query := `
+		SELECT 
+			id,
+			user_id,
+			bio,
+			location,
+			country,
+			city,
+			region,
+			postcode_area, 
+			availability_status,
+			travel_radius_miles,
+			jobs_completed,
+			jobs_cancelled,
+			response_rate,
+			reliability_score,
+			Badge,
+			years_experience,
+			hourly_rate,
+			services_offered,
+			is_verified,
+			verification_status,
+			created_at,
+			updated_at
+		FROM cleaner_profiles
+		WHERE user_id = $1
+		LIMIT 1	
+	`
+
+	var profiles CleanerProfile
+
+	err := r.db.QueryRowContext(ctx, query, userID).Scan(
+		&profiles.ID,
+		&profiles.UserID,
+		&profiles.Bio,
+		&profiles.Location,
+		&profiles.Country,
+		&profiles.City,
+		&profiles.Region,
+		&profiles.PostcodeArea,
+		&profiles.AvailabilityStatus,
+		&profiles.TravelRadiusMiles,
+		&profiles.JobsCompleted,
+		&profiles.JobsCancelled,
+		&profiles.ResponseRate,
+		&profiles.ReliabilityScore,
+		&profiles.Badge,
+		&profiles.YearsExperience,
+		&profiles.HourlyRate,
+		&profiles.ServicesOffered,
+		&profiles.IsVerified,
+		&profiles.VerificationStatus,
+		&profiles.CreatedAt,
+		&profiles.UpdatedAt,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrProfileNotFound
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &profiles, nil
+}
+
+func (r *SQLRepository) Update(ctx context.Context, profile *CleanerProfile) error {
+	query := `
+		UPDATE cleaner_profiles
+		SET 
+			bio = $1,
+			location = $2,
+			country = $3,
+			city = $4,
+			region = $5,
+			postcode_area = $6,
+			availability_status = $7,
+			travel_radius_miles = $8, 
+			years_experience = $9,
+			hourly_rate = $10,
+			services_offered = $11,
+			reliability_score = $12,
+			badge = $13,
+			updated_at = $14
+		WHERE user_id = $15    	
+	`
+
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		profile.Bio,
+		profile.Location,
+		profile.Country,
+		profile.City,
+		profile.Region,
+		profile.PostcodeArea,
+		profile.AvailabilityStatus,
+		profile.TravelRadiusMiles,
+		profile.YearsExperience,
+		profile.HourlyRate,
+		profile.ServicesOffered,
+		profile.ReliabilityScore,
+		profile.Badge,
+		time.Now(),
+		profile.UserID,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrProfileNotFound
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) UpdateVerificationStatus(ctx context.Context, userID uint, status string, verified bool) error {
+	query := `
+		UPDATE cleaner_profiles
+		SET 
+			verification_status = $1,
+			is_verified = $2,
+			updated_at = $3
+		WHERE user_id = $4 	
+	`
+
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		status,
+		verified,
+		time.Now(),
+		userID,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrProfileNotFound
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) UpdateAvailabilityStatus(ctx context.Context, userID uint, status string) error {
+	query := `
+		UPDATE cleaner_profiles
+		SET
+			availability_status = $1,
+			updated_at = $2
+		WHERE user_id = $3	
+	`
+
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		status,
+		time.Now(),
+		userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrProfileNotFound
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) ([]CleanerProfile, error) {
+	query := `
+		SELECT
+			id, 
+			user_id,
+			bio,
+			location,
+			country,
+			city,
+			region,
+			postcode_area,
+			availability_status,
+			travel_radius_miles,
+			Jobs_Completed,
+			Jobs_Cancelled,
+			Response_Rate,
+			Reliability_Score,
+			Badge,
+			years_experience,
+			hourly_rate,
+			services_offered,
+			is_verified,
+			verification_status,
+			created_at,
+			updated_at 
+		FROM cleaner_profiles 
+		WHERE 1=1	
+	`
+
+	args := []interface{}{}
+	argPosition := 1
+
+	if req.ClientID > 0 {
+		query += `
+		AND  user_id NOT IN (
+			SELECT cleaner_id
+			FROM blocked_cleaners
+			WHERE client_id = $` + strconv.Itoa(argPosition) + `
+		)
+	`
+		args = append(args, req.ClientID)
+		argPosition++
+	}
+
+	if req.Country != "" {
+		query += " AND LOWER(country) = LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, req.Country)
+		argPosition++
+	}
+
+	if req.City != "" {
+		query += " AND LOWER(city) = LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, req.City)
+		argPosition++
+	}
+
+	if req.Region != "" {
+		query += " AND LOWER(region) = LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, req.Region)
+		argPosition++
+	}
+
+	if req.PostcodeArea != "" {
+		query += " AND LOWER(postcode_area) = LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, req.PostcodeArea)
+		argPosition++
+	}
+
+	if req.AvailabilityStatus != "" {
+		query += " AND LOWER(availability_status) = LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, req.AvailabilityStatus)
+		argPosition++
+	}
+
+	if req.ServicesOffered != "" {
+		query += " AND LOWER(services_offered) LIKE LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, "%"+req.ServicesOffered+"%")
+		argPosition++
+	}
+
+	if req.MinExperience > 0 {
+		query += " AND years_experience >= $" + strconv.Itoa(argPosition)
+		args = append(args, req.MinExperience)
+		argPosition++
+	}
+
+	if req.MaxHourlyRate > 0 {
+		query += " AND hourly_rate <= $" + strconv.Itoa(argPosition)
+		args = append(args, req.MaxHourlyRate)
+		argPosition++
+	}
+
+	if req.MaxTravelRadius > 0 {
+		query += " AND travel_radius_miles <= $" + strconv.Itoa(argPosition)
+		args = append(args, req.MaxTravelRadius)
+		argPosition++
+	}
+
+	if req.IsVerified != nil {
+		query += " AND is_verified = $" + strconv.Itoa(argPosition)
+		args = append(args, *req.IsVerified)
+		argPosition++
+	}
+
+	query += " ORDER BY is_verified DESC, years_experience DESC, created_at DESC"
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var profiles []CleanerProfile
+
+	for rows.Next() {
+		var profile CleanerProfile
+
+		err := rows.Scan(
+			&profile.ID,
+			&profile.UserID,
+			&profile.Bio,
+			&profile.Location,
+			&profile.Country,
+			&profile.City,
+			&profile.Region,
+			&profile.PostcodeArea,
+			&profile.AvailabilityStatus,
+			&profile.TravelRadiusMiles,
+			&profile.JobsCompleted,
+			&profile.JobsCancelled,
+			&profile.ResponseRate,
+			&profile.ReliabilityScore,
+			&profile.Badge,
+			&profile.YearsExperience,
+			&profile.HourlyRate,
+			&profile.ServicesOffered,
+			&profile.IsVerified,
+			&profile.VerificationStatus,
+			&profile.CreatedAt,
+			&profile.UpdatedAt,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		profiles = append(profiles, profile)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return profiles, nil
+}
+
+func (r *SQLRepository) IncrementJobsCompleted(ctx context.Context, userID uint) error {
+	query := `
+		UPDATE cleaner_profiles
+		SET 
+			jobs_completed = jobs_completed + 1,
+			updated_at = $1 
+		WHERE user_id = $2	
+	`
+
+	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
+
+	return err
+}
+
+func (r *SQLRepository) IncrementJobsCancelled(ctx context.Context, userID uint) error {
+	query := `
+		UPDATE cleaner_profiles
+		SET 
+			jobs_cancelled = jobs_cancelled + 1, 
+			updated_at = $1 
+		WHERE user_id = $2 	
+	`
+
+	_, err := r.db.ExecContext(ctx, query, time.Now(), userID)
+
+	return err
+}
+
+func (r *SQLRepository) RecalculateReputation(ctx context.Context, userID uint) error {
+	profile, err := r.GetByUserID(ctx, userID)
+	if err != nil {
+		return err
+	}
+
+	profile.ReliabilityScore = calculateReliabilityScore(profile)
+	profile.Badge = calculateCleanerBadge(profile)
+
+	query := `
+		UPDATE cleaner_profiles
+		SET 
+			reliability_score = $1, 
+			badge = $2, 
+			updated_at = $3 
+		WHERE user_id = $4 	
+	`
+
+	_, err = r.db.ExecContext(
+		ctx,
+		query,
+		profile.ReliabilityScore,
+		profile.Badge,
+		time.Now(),
+		userID,
+	)
+
+	return err
+}
+func (r *SQLRepository) GetCompletedJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
+	query := `
+		SELECT DISTINCT ON (a.id)
+			a.id,
+			a.job_id,
+			j.title,
+			b.status,
+			j.location,
+			COALESCE(b.completed_at, b.closed_at, b.updated_at)
+		FROM applications a
+		INNER JOIN jobs j ON j.id = a.job_id
+		INNER JOIN bookings b ON b.application_id = a.id
+		WHERE a.cleaner_id = $1
+		AND b.cleaner_id = $1
+		AND b.status IN ('completed', 'closed')
+		ORDER BY a.id, COALESCE(b.completed_at, b.closed_at, b.updated_at) DESC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var history []JobHistoryItem
+
+	for rows.Next() {
+		var item JobHistoryItem
+
+		err := rows.Scan(
+			&item.ApplicationID,
+			&item.JobID,
+			&item.JobTitle,
+			&item.Status,
+			&item.Location,
+			&item.CreatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		history = append(history, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return history, nil
+}
+
+func (r *SQLRepository) GetCancelledJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
+	query := `
+		SELECT DISTINCT ON (a.id)
+			a.id,
+			a.job_id,
+			j.title,
+			b.status,
+			j.location,
+			COALESCE(b.cancelled_at, b.updated_at)
+		FROM applications a
+		INNER JOIN jobs j ON j.id = a.job_id
+		INNER JOIN bookings b ON b.application_id = a.id
+		WHERE a.cleaner_id = $1
+		AND b.cleaner_id = $1
+		AND b.status = 'cancelled'
+		ORDER BY a.id, COALESCE(b.cancelled_at, b.updated_at) DESC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var history []JobHistoryItem
+
+	for rows.Next() {
+		var item JobHistoryItem
+
+		if err := rows.Scan(
+			&item.ApplicationID,
+			&item.JobID,
+			&item.JobTitle,
+			&item.Status,
+			&item.Location,
+			&item.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+
+		history = append(history, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return history, nil
+}
+
+func (r *SQLRepository) GetFullHistory(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
+	query := `
+		SELECT DISTINCT ON (a.id)
+			a.id,
+			a.job_id,
+			j.title,
+			COALESCE(b.status, a.status),
+			j.location,
+			COALESCE(
+				b.closed_at,
+				b.cancelled_at,
+				b.completed_at,
+				b.updated_at,
+				a.created_at
+			)
+		FROM applications a
+		INNER JOIN jobs j ON j.id = a.job_id
+		LEFT JOIN bookings b
+			ON b.application_id = a.id
+			AND b.cleaner_id = $1
+		WHERE a.cleaner_id = $1
+		ORDER BY
+			a.id,
+			COALESCE(
+				b.closed_at,
+				b.cancelled_at,
+				b.completed_at,
+				b.updated_at,
+				a.created_at
+			) DESC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var history []JobHistoryItem
+
+	for rows.Next() {
+		var item JobHistoryItem
+
+		if err := rows.Scan(
+			&item.ApplicationID,
+			&item.JobID,
+			&item.JobTitle,
+			&item.Status,
+			&item.Location,
+			&item.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+
+		history = append(history, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return history, nil
+}
+
+
+========================================
+FILE: internal\domain\profiles\service.go
+========================================
+package profiles
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+
+	reputationdomain "github.com/rodrigueghenda/jobira/internal/domain/reputation"
+)
+
+type Service struct {
+	repo              Repository
+	portfolioCounter  PortfolioCounter
+	reputationChecker ReputationChecker
+}
+
+type PortfolioCounter interface {
+	CountPortfolioPhotos(
+		ctx context.Context,
+		userID uint,
+	) (int, error)
+}
+
+type ReputationChecker interface {
+	GetByCleanerID(
+		ctx context.Context,
+		userID uint,
+	) (*reputationdomain.CleanerReputation, error)
+}
+
+func NewService(repo Repository) *Service {
+	return &Service{
+		repo: repo,
+	}
+}
+
+func (s *Service) SetPortfolioCounter(
+	counter PortfolioCounter,
+) {
+	s.portfolioCounter = counter
+}
+
+func (s *Service) SetReputationChecker(
+	checker ReputationChecker,
+) {
+	s.reputationChecker = checker
+}
+
+func (s *Service) Create(ctx context.Context, userID uint, req CreateProfileRequest) (*CleanerProfile, error) {
+	req.Bio = strings.TrimSpace(req.Bio)
+	req.Location = strings.TrimSpace(req.Location)
+	req.ServicesOffered = strings.TrimSpace(req.ServicesOffered)
+	req.AvailabilityStatus = strings.TrimSpace(req.AvailabilityStatus)
+
+	if req.AvailabilityStatus == "" {
+		req.AvailabilityStatus = "available_immediately"
+	}
+
+	if !isAllowedAvailabilityStatus(req.AvailabilityStatus) {
+		return nil, ErrInvalidAvailabilityStatus
+	}
+
+	if req.TravelRadiusMiles <= 0 {
+		req.TravelRadiusMiles = 10
+	}
+
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	if req.Bio == "" || req.Location == "" || req.ServicesOffered == "" {
+		return nil, ErrInvalidInput
+	}
+
+	profile := &CleanerProfile{
+		UserID:             userID,
+		Bio:                req.Bio,
+		Country:            req.Country,
+		City:               req.City,
+		Region:             req.Region,
+		PostcodeArea:       req.PostcodeArea,
+		AvailabilityStatus: req.AvailabilityStatus,
+		TravelRadiusMiles:  req.TravelRadiusMiles,
+		Location:           req.Location,
+		YearsExperience:    req.YearsExperience,
+		HourlyRate:         req.HourlyRate,
+		ServicesOffered:    req.ServicesOffered,
+		IsVerified:         false,
+		VerificationStatus: "pending",
+	}
+
+	if err := s.repo.Create(ctx, profile); err != nil {
+		return nil, err
+	}
+
+	return profile, nil
+}
+
+func (s *Service) GetMine(ctx context.Context, userID uint) (*CleanerProfile, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	profile, err := s.repo.GetByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.reputationChecker != nil {
+		reputation, err := s.reputationChecker.GetByCleanerID(ctx, userID)
+		if err == nil && reputation != nil {
+			profile.JobsCompleted = reputation.CompletedJobs
+			profile.JobsCancelled = reputation.CleanerCancellations
+			profile.ResponseRate = reputation.ResponseRate
+			profile.ReliabilityScore = reputation.ReliabilityScore
+			profile.Badge = reputation.Badge
+		}
+	}
+
+	return profile, nil
+}
+
+func (s *Service) GetMyProfileStrength(
+	ctx context.Context,
+	userID uint,
+) (*ProfileStrength, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	profile, err := s.repo.GetByUserID(
+		ctx,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	portfolioPhotoCount := 0
+
+	if s.portfolioCounter != nil {
+		portfolioPhotoCount, err = s.portfolioCounter.CountPortfolioPhotos(
+			ctx,
+			userID,
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	strength := calculateProfilesStrength(
+		profile,
+		portfolioPhotoCount,
+	)
+
+	return &strength, nil
+}
+
+func (s *Service) Update(ctx context.Context, userID uint, req UpdateProfileRequest) (*CleanerProfile, error) {
+	req.Bio = strings.TrimSpace(req.Bio)
+	req.Location = strings.TrimSpace(req.Location)
+	req.Country = strings.TrimSpace(req.Country)
+	req.City = strings.TrimSpace(req.City)
+	req.Region = strings.TrimSpace(req.Region)
+	req.PostcodeArea = strings.TrimSpace(req.PostcodeArea)
+	req.AvailabilityStatus = strings.TrimSpace(req.AvailabilityStatus)
+	req.ServicesOffered = strings.TrimSpace(req.ServicesOffered)
+
+	if req.Country == "" {
+		req.Country = "UK"
+	}
+
+	if req.City == "" {
+		req.City = "London"
+	}
+
+	if req.Region == "" {
+		req.Region = "unknown"
+	}
+
+	if req.PostcodeArea == "" {
+		req.PostcodeArea = "unknown"
+	}
+
+	if req.AvailabilityStatus == "" {
+		req.AvailabilityStatus = "available_immediately"
+	}
+
+	if req.TravelRadiusMiles <= 0 {
+		req.TravelRadiusMiles = 10
+	}
+
+	if !isAllowedAvailabilityStatus(req.AvailabilityStatus) {
+		return nil, ErrInvalidAvailabilityStatus
+	}
+
+	foundProfile, err := s.repo.GetByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	foundProfile.Bio = req.Bio
+	foundProfile.Location = req.Location
+	foundProfile.Country = req.Country
+	foundProfile.City = req.City
+	foundProfile.Region = req.Region
+	foundProfile.PostcodeArea = req.PostcodeArea
+	foundProfile.AvailabilityStatus = req.AvailabilityStatus
+	foundProfile.TravelRadiusMiles = req.TravelRadiusMiles
+	foundProfile.ReliabilityScore = calculateReliabilityScore(foundProfile)
+	foundProfile.Badge = calculateCleanerBadge(foundProfile)
+	foundProfile.YearsExperience = req.YearsExperience
+	foundProfile.HourlyRate = req.HourlyRate
+	foundProfile.ServicesOffered = req.ServicesOffered
+
+	if err := s.repo.Update(ctx, foundProfile); err != nil {
+		return nil, err
+	}
+
+	return s.repo.GetByUserID(ctx, userID)
+}
+
+func (s *Service) UpdateAvailabilityStatus(ctx context.Context, userID uint, status string) (*CleanerProfile, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	status = strings.TrimSpace(status)
+
+	if !isAllowedAvailabilityStatus(status) {
+		return nil, ErrInvalidAvailabilityStatus
+	}
+
+	if err := s.repo.UpdateAvailabilityStatus(
+		ctx,
+		userID,
+		status,
+	); err != nil {
+		return nil, err
+	}
+
+	return s.repo.GetByUserID(ctx, userID)
+}
+
+func isAllowedAvailabilityStatus(status string) bool {
+	if status == "available_immediately" {
+		return true
+	}
+
+	if status == "weekends_only" {
+		return true
+	}
+
+	if status == "evening_only" {
+		return true
+	}
+
+	if status == "weekdays_only" {
+		return true
+	}
+
+	if status == "part-time" {
+		return true
+	}
+
+	if status == "full_time" {
+		return true
+	}
+
+	if status == "not_available" {
+		return true
+	}
+
+	return false
+}
+
+func (s *Service) UpdateVerificationStatus(ctx context.Context, userID uint, status string) (*CleanerProfile, error) {
+	status = strings.TrimSpace(status)
+
+	if !isAllowedVerificationStatus(status) {
+		return nil, ErrInvalidVerificationState
+	}
+
+	verified := false
+
+	if status == "verified" {
+		verified = true
+	}
+
+	if err := s.repo.UpdateVerificationStatus(ctx, userID, status, verified); err != nil {
+		return nil, err
+	}
+
+	return s.repo.GetByUserID(ctx, userID)
+}
+
+func isAllowedVerificationStatus(status string) bool {
+	if status == "pending" {
+		return true
+	}
+
+	if status == "verified" {
+		return true
+	}
+
+	if status == "rejected" {
+		return true
+	}
+
+	return false
+}
+
+func (s *Service) Search(ctx context.Context, req SearchProfilesRequest) ([]SearchProfilesResult, error) {
+	req.Country = strings.TrimSpace(req.Country)
+	req.City = strings.TrimSpace(req.City)
+	req.Region = strings.TrimSpace(req.Region)
+	req.PostcodeArea = strings.TrimSpace(req.PostcodeArea)
+	req.AvailabilityStatus = strings.TrimSpace(req.AvailabilityStatus)
+	req.ServicesOffered = strings.TrimSpace(req.ServicesOffered)
+
+	profiles, err := s.repo.Search(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+
+	results := make([]SearchProfilesResult, 0, len(profiles))
+
+	for _, profile := range profiles {
+		score := calculateMatchScore(profile, req)
+
+		results = append(results, SearchProfilesResult{
+			CleanerProfile: profile,
+			MatchScore:     score,
+		})
+	}
+
+	sort.Slice(results, func(i, j int) bool {
+		return results[i].MatchScore > results[j].MatchScore
+	})
+
+	return results, nil
+}
+
+func calculateMatchScore(profile CleanerProfile, req SearchProfilesRequest) int {
+	score := 0
+
+	if req.PostcodeArea != "" && strings.EqualFold(profile.PostcodeArea, req.PostcodeArea) {
+		score += 30
+	}
+
+	if req.Region != "" && strings.EqualFold(profile.Region, req.Region) {
+		score += 20
+	}
+
+	if req.City != "" && strings.EqualFold(profile.City, req.City) {
+		score += 15
+	}
+
+	if req.AvailabilityStatus != "" && strings.EqualFold(profile.AvailabilityStatus, req.AvailabilityStatus) {
+		score += 15
+	}
+
+	if req.ServicesOffered != "" && strings.Contains(
+		strings.ToLower(profile.ServicesOffered),
+		strings.ToLower(req.ServicesOffered),
+	) {
+		score += 15
+	}
+
+	if profile.IsVerified {
+		score += 15
+	}
+
+	if profile.YearsExperience >= 3 {
+		score += 5
+	}
+
+	if req.MaxHourlyRate > 0 && profile.HourlyRate <= req.MaxHourlyRate {
+		score += 5
+	}
+
+	return score
+}
+
+func calculateReliabilityScore(profile *CleanerProfile) int {
+	score := 0
+
+	if profile.IsVerified {
+		score += 25
+	}
+
+	if profile.JobsCompleted >= 1 {
+		score += 20
+	}
+
+	if profile.JobsCompleted >= 10 {
+		score += 20
+	}
+
+	if profile.JobsCancelled == 0 {
+		score += 20
+	}
+
+	if profile.ResponseRate >= 80 {
+		score += 20
+	}
+
+	if score > 100 {
+		score = 100
+	}
+
+	return score
+}
+
+func calculateCleanerBadge(profile *CleanerProfile) string {
+	if profile.JobsCompleted >= 100 && profile.ReliabilityScore >= 90 {
+		return "Elite Cleaner"
+	}
+
+	if profile.JobsCompleted >= 25 && profile.ReliabilityScore >= 80 {
+		return "Trusted Cleaner"
+	}
+
+	if profile.ResponseRate >= 90 {
+		return "Fast Responder"
+	}
+
+	if strings.Contains(strings.ToLower(profile.ServicesOffered), "airbnb") {
+		return "Airbnb Specialist"
+	}
+
+	if profile.IsVerified {
+		return "Verified Cleaner"
+	}
+
+	return "New Cleaner"
+}
+
+func (s *Service) IncrementJobsCompleted(ctx context.Context, userID uint) error {
+	if userID == 0 {
+		return ErrInvalidInput
+	}
+
+	if err := s.repo.IncrementJobsCompleted(ctx, userID); err != nil {
+		return err
+	}
+
+	return s.repo.RecalculateReputation(ctx, userID)
+}
+
+func (s *Service) IncrementJobsCancelled(ctx context.Context, userID uint) error {
+	if userID == 0 {
+		return ErrInvalidInput
+	}
+
+	if err := s.repo.IncrementJobsCancelled(ctx, userID); err != nil {
+		return err
+	}
+
+	return s.repo.RecalculateReputation(ctx, userID)
+}
+
+func (s *Service) GetCompletedJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	return s.repo.GetCompletedJobs(ctx, userID)
+}
+
+func (s *Service) GetCancelledJobs(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	return s.repo.GetCancelledJobs(ctx, userID)
+}
+
+func calculateNewOnJobiraStatus(
+	profile *CleanerProfile,
+	now time.Time,
+) NewOnJobiraStatus {
+	if profile == nil || profile.CreatedAt.IsZero() {
+		return NewOnJobiraStatus{}
+	}
+
+	daysOnJobira := int(
+		now.Sub(profile.CreatedAt).Hours() / 24,
+	)
+
+	if daysOnJobira < 0 {
+		daysOnJobira = 0
+	}
+
+	isNew := daysOnJobira < 30 &&
+		profile.JobsCompleted < 3
+
+	label := ""
+	if isNew {
+		label = "New on Jobira"
+	}
+
+	return NewOnJobiraStatus{
+		IsNew:         isNew,
+		Label:         label,
+		JoinedAt:      profile.CreatedAt,
+		DaysOnJobira:  daysOnJobira,
+		JobsCompleted: profile.JobsCompleted,
+	}
+}
+
+func (s *Service) GetFullHistory(ctx context.Context, userID uint) ([]JobHistoryItem, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	return s.repo.GetFullHistory(ctx, userID)
+}
+
+func (s *Service) GetNewOnJobiraStatus(ctx context.Context, userID uint) (*NewOnJobiraStatus, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	profile, err := s.repo.GetByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	status := calculateNewOnJobiraStatus(
+		profile,
+		time.Now(),
+	)
+
+	return &status, nil
+}
+
+func calculateProfilesStrength(profile *CleanerProfile, portfolioPhotoCount int) ProfileStrength {
+	if profile == nil {
+		return ProfileStrength{
+			Items: []ProfileStrengthItem{},
+		}
+	}
+	items := []ProfileStrengthItem{
+		{
+			Code:      "bio",
+			Label:     "Add your bio",
+			Completed: strings.TrimSpace(profile.Bio) != "",
+			Points:    10,
+		},
+		{
+			Code:      "location",
+			Label:     "Add your location",
+			Completed: strings.TrimSpace(profile.Location) != "",
+			Points:    15,
+		},
+		{
+			Code:      "services",
+			Label:     "Add your cleaning services",
+			Completed: strings.TrimSpace(profile.ServicesOffered) != "",
+			Points:    15,
+		},
+		{
+			Code:  "availability",
+			Label: "Set your availability",
+			Completed: strings.TrimSpace(profile.AvailabilityStatus) != "" &&
+				profile.AvailabilityStatus != "not_available",
+			Points: 10,
+		},
+		{
+			Code:      "hourly_rate",
+			Label:     "Add your hourly rate",
+			Completed: profile.HourlyRate > 0,
+			Points:    10,
+		},
+		{
+			Code:      "experience",
+			Label:     "Add your experience",
+			Completed: profile.YearsExperience > 0,
+			Points:    10,
+		},
+		{
+			Code:      "travel_radius",
+			Label:     "Set your travel radius",
+			Completed: profile.TravelRadiusMiles > 0,
+			Points:    10,
+		},
+		{
+			Code:      "portfolio",
+			Label:     "Show your work",
+			Completed: portfolioPhotoCount >= 3,
+			Points:    20,
+		},
+	}
+
+	percentage := 0
+	completedItems := 0
+	nextAction := ""
+
+	for _, item := range items {
+		if item.Completed {
+			percentage += item.Points
+			completedItems++
+			continue
+		}
+
+		if nextAction == "" {
+			nextAction = item.Label
+		}
+	}
+
+	isComplete := percentage == 100
+
+	if isComplete {
+		nextAction = "Your profile is complete"
+	}
+
+	return ProfileStrength{
+		Percentage: percentage,
+
+		CompletedItems: completedItems,
+		TotalItems:     len(items),
+
+		Items: items,
+
+		NextAction: nextAction,
+
+		IsComplete: isComplete,
+	}
+}
+
+
+========================================
+FILE: internal\domain\matchscore\model.go
+========================================
+package matchscore
+
+type CandidateData struct {
+	ApplicationID uint `json:"application_id"`
+	JobID         uint `json:"job_id"`
+	ClientID      uint `json:"client_id"`
+	CleanerID     uint `json:"cleaner_id"`
+
+	CleanerName string `json:"cleaner_name"`
+
+	JobType     string `json:"job_type"`
+	JobLocation string `json:"job_location"`
+
+	CleanerLocation     string `json:"cleaner_location"`
+	CleanerPostcodeArea string `json:"cleaner_postcode_area"`
+	ServicesOffered     string `json:"services_offered"`
+
+	AvailabilityStatus string `json:"availability_status"`
+
+	IsVerified bool `json:"is_verified"`
+
+	ReliabilityScore int `json:"reliability_score"`
+
+	ResponseRate           int `json:"response_rate"`
+	AverageResponseMinutes int `json:"average_response_minutes"`
+
+	AverageRating float64 `json:"average_rating"`
+	TotalReviews  int     `json:"total_reviews"`
+
+	Badge string `json:"badge"`
+}
+
+type MatchScoreBreakdown struct {
+	ServiceFit   int `json:"service_fit"`
+	Availability int `json:"availabilty"`
+	Reliability  int `json:"reliabilty"`
+	Location     int `json:"location"`
+	Verification int `json:"verification"`
+	Response     int `json:"response"`
+}
+
+type MatchReason struct {
+	Code    string `json:"code"`
+	Label   string `json:"label"`
+	Message string `json:"message"`
+	Points  int    `json:"points"`
+}
+
+type CleanerMatch struct {
+	ApplicationID uint `json:"application_id"`
+	JobID         uint `json:"job_id"`
+	CleanerID     uint `json:"cleaner_id"`
+
+	CleanerName string `json:"cleaner_name"`
+
+	MatchScore int    `json:"match_score"`
+	MatchLabel string `json:"match_label"`
+
+	Rank int `json:"rank"`
+
+	IsTopOffer    bool `json:"is_top_offer"`
+	IsRecommended bool `json:"is_recommended"`
+
+	Breakdown MatchScoreBreakdown `json:"breakdown"`
+
+	WhyYoureSeeingThis []MatchReason `json:"why_youre_seeing_this"`
+
+	AverageRating float64 `json:"average_rating"`
+	TotalReviews  int     `json:"total_reviews"`
+
+	ReliabilityScore int `json:"reliability_score"`
+
+	ResponseRate           int `json:"response_rate"`
+	AverageResponseMinutes int `json:"average_response_minutes"`
+
+	IsVerified         bool   `json:"is_verified"`
+	AvailabilityStatus string `json:"availability_status"`
+	Badge              string `json:"badge"`
+}
+
+type JobMatches struct {
+	JobID uint `json:"job_id"`
+
+	TotalApplicants int `json:"total_applicants"`
+
+	TopOffer *CleanerMatch `json:"top_offer,omitempty"`
+
+	Matches []CleanerMatch `json:"matches"`
+}
+
+type JobCandidateData struct {
+	JobID     uint `json:"job_id"`
+	ClientID  uint `json:"client_id"`
+	CleanerID uint `json:"cleaner_id"`
+
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	JobLocation string `json:"job_location"`
+	JobType     string `json:"job_type"`
+	ListingType string `json:"listing_type"`
+	Budget      int    `json:"budget"`
+
+	CleanerLocation     string `json:"cleaner_location"`
+	CleanerPostcodeArea string `json:"cleaner_postcode_area"`
+	ServicesOffered     string `json:"services_offered"`
+	AvailabilityStatus  string `json:"availability_status"`
+}
+
+type JobMatchBreakdown struct {
+	ServiceFit int `json:"service_fit"`
+	Location   int `json:"location"`
+}
+
+type MatchedJob struct {
+	JobID    uint `json:"job_id"`
+	ClientID uint `json:"client_id"`
+
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Location    string `json:"location"`
+	JobType     string `json:"job_type"`
+	ListingType string `json:"listing_type"`
+	Budget      int    `json:"budget"`
+
+	MatchScore int    `json:"match_score"`
+	MatchLabel string `json:"match_label"`
+	Rank       int    `json:"rank"`
+
+	Breakdown JobMatchBreakdown `json:"breakdown"`
+
+	WhyYoureSeeingThis []MatchReason `json:"why_youre_seeing_this"`
+}
+
+type CleanerJobMatches struct {
+	CleanerID uint `json:"cleaner_id"`
+
+	TotalMatches int `json:"total_matches"`
+
+	Matches []MatchedJob `json:"matches"`
+}
+
+
+========================================
+FILE: internal\domain\matchscore\repository.go
+========================================
+package matchscore
+
+import "context"
+
+type Repository interface {
+	ListCandidates(ctx context.Context, jobID uint, clientID uint) ([]CandidateData, error)
+	JobBelongsToClient(ctx context.Context, jobID uint, clientID uint) (bool, error)
+
+	ListOpenJobsForCleaner(ctx context.Context, cleanerID uint) ([]JobCandidateData, error)
+}
+
+
+========================================
+FILE: internal\domain\matchscore\repository_sql.go
+========================================
+package matchscore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+type SQLRepository struct {
+	db *sql.DB
+}
+
+func NewSQLRepository(
+	db *sql.DB,
+) *SQLRepository {
+	return &SQLRepository{
+		db: db,
+	}
+}
+
+func (r *SQLRepository) JobBelongsToClient(ctx context.Context, jobID uint, clientID uint) (bool, error) {
+	query := `
+		SELECT EXISTS (
+			SELECT 1 
+			FROM jobs 
+			WHERE id = $1
+			AND client_id = $2
+		)
+	`
+
+	var exists bool
+
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		jobID,
+		clientID,
+	).Scan(
+		&exists,
+	)
+
+	if err != nil {
+		return false, err
+	}
+
+	return exists, nil
+}
+
+func (r *SQLRepository) ListCandidates(ctx context.Context, jobID uint, clientID uint) ([]CandidateData, error) {
+	query := `
+		SELECT 
+			a.id,
+			a.job_id,
+			j.client_id, 
+			a.cleaner_id,
+
+			COALESCE(u.full_name, ''), 
+
+			COALESCE(j.job_type, ''), 
+			COALESCE(j.location, ''), 
+
+			COALESCE(cp.location, ''), 
+			COALESCE(cp.postcode_area, ''), 
+			COALESCE(cp.services_offered, ''), 
+			COALESCE(cp.availability_status, ''), 
+
+			COALESCE(cp.is_verified, false), 
+
+			COALESCE(cr.reliability_score, 0), 
+			COALESCE(cr.response_rate, 0), 
+			COALESCE(cr.average_response_minutes, 0), 
+
+			COALESCE(cr.average_rating, 0), 
+			COALESCE(cr.total_reviews, 0),
+
+
+			COALESCE(cr.badge, '')
+		
+		FROM applications a 
+		
+		INNER JOIN jobs j 
+			ON j.id = a.job_id 
+
+		INNER JOIN users u 
+			ON u.id = a.cleaner_id  
+		
+		LEFT JOIN cleaner_profiles cp 
+			ON u.id = a.cleaner_id 
+		
+		LEFT JOIN cleaner_reputation cr 
+			ON cr.cleaner_id = a.cleaner_id 
+		
+		WHERE a.job_id = $1 
+		AND j.client_id = $2 
+		AND a.status IN (
+			'pending',
+			'shortlisted'
+		)	
+
+		ORDER BY a.created_at ASC 
+	`
+
+	rows, err := r.db.QueryContext(
+		ctx,
+		query,
+		jobID,
+		clientID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var candidates []CandidateData
+
+	for rows.Next() {
+		var candidate CandidateData
+
+		err := rows.Scan(
+			&candidate.ApplicationID,
+			&candidate.JobID,
+			&candidate.ClientID,
+			&candidate.CleanerID,
+
+			&candidate.CleanerName,
+
+			&candidate.JobType,
+			&candidate.JobLocation,
+
+			&candidate.CleanerLocation,
+			&candidate.CleanerPostcodeArea,
+			&candidate.ServicesOffered,
+			&candidate.AvailabilityStatus,
+
+			&candidate.IsVerified,
+
+			&candidate.ReliabilityScore,
+			&candidate.ResponseRate,
+			&candidate.AverageResponseMinutes,
+
+			&candidate.AverageRating,
+			&candidate.TotalReviews,
+
+			&candidate.Badge,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		candidates = append(candidates, candidate)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return candidates, nil
+}
+
+func (r *SQLRepository) ListOpenJobsForCleaner(ctx context.Context, cleanerID uint) ([]JobCandidateData, error) {
+	query := `
+		SELECT
+			j.id,
+			j.client_id,
+			$1,
+
+			COALESCE(j.title, ''),
+			COALESCE(j.description, ''),
+			COALESCE(j.location, ''),
+			COALESCE(j.job_type, ''),
+			COALESCE(j.listing_type, ''),
+			COALESCE(j.budget, 0),
+
+			COALESCE(cp.location, ''),
+			COALESCE(cp.postcode_area, ''),
+			COALESCE(cp.services_offered, ''),
+			COALESCE(cp.availability_status, '')
+
+		FROM jobs j
+		
+		INNER JOIN cleaner_profiles cp
+			ON cp.user_id = $1
+
+		WHERE j.status = 'open'
+		
+		AND j.client_id <> $1
+
+		AND NOT EXISTS (
+			SELECT 1
+			FROM applications a
+			WHERE a.job_id = j.id
+			AND a.cleaner_id = $1
+		)
+
+		AND NOT EXISTS (
+			SELECT 1
+			FROM blocked_cleaners bc
+			WHERE bc.client_id = j.client_id
+			AND bc.cleaner_id = $1
+		)
+
+		ORDER BY j.created_at DESC, j.id DESC
+	`
+
+	rows, err := r.db.QueryContext(
+		ctx,
+		query,
+		cleanerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	matches := make(
+		[]JobCandidateData,
+		0,
+	)
+
+	for rows.Next() {
+		var candidate JobCandidateData
+
+		if err := rows.Scan(
+			&candidate.JobID,
+			&candidate.ClientID,
+			&candidate.CleanerID,
+
+			&candidate.Title,
+			&candidate.Description,
+			&candidate.JobLocation,
+			&candidate.JobType,
+			&candidate.ListingType,
+			&candidate.Budget,
+
+			&candidate.CleanerLocation,
+			&candidate.CleanerPostcodeArea,
+			&candidate.ServicesOffered,
+			&candidate.AvailabilityStatus,
+		); err != nil {
+			return nil, err
+		}
+
+		matches = append(
+			matches,
+			candidate,
+		)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return matches, nil
+}
+
+func scanBoolResult(
+	row *sql.Row,
+) (bool, error) {
+	var value bool
+
+	err := row.Scan(
+		&value,
+	)
+
+	if errors.Is(
+		err, sql.ErrNoRows,
+	) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, err
+	}
+
+	return value, nil
+}
+
+
+========================================
+FILE: internal\domain\matchscore\service.go
+========================================
+package matchscore
+
+import (
+	"context"
+	"errors"
+	"math"
+	"sort"
+	"strings"
+)
+
+var (
+	ErrInvalidInput = errors.New("invalid input")
+	ErrForbidden    = errors.New("forbidden")
+	ErrJobNotFound  = errors.New("job not found")
+)
+
+type Service struct {
+	repo Repository
+}
+
+func NewService(
+	repo Repository,
+) *Service {
+	return &Service{
+		repo: repo,
+	}
+}
+
+func (s *Service) RankJobCandidates(ctx context.Context, jobID uint, clientID uint) (*JobMatches, error) {
+	if jobID == 0 || clientID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	ownsJob, err := s.repo.JobBelongsToClient(
+		ctx, jobID, clientID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if !ownsJob {
+		return nil, ErrForbidden
+	}
+
+	candidates, err := s.repo.ListCandidates(
+		ctx, jobID, clientID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	matches := make(
+		[]CleanerMatch,
+		0,
+		len(candidates),
+	)
+
+	for _, candidate := range candidates {
+		match := calculateCandidateMatch(
+			candidate,
+		)
+
+		matches = append(
+			matches,
+			match,
+		)
+	}
+
+	sort.SliceStable(
+		matches,
+		func(i int, j int) bool {
+			if matches[i].MatchScore ==
+				matches[j].MatchScore {
+				return matches[i].ReliabilityScore >
+					matches[j].ReliabilityScore
+			}
+
+			return matches[i].MatchScore >
+				matches[j].MatchScore
+		},
+	)
+
+	for i := range matches {
+		matches[i].Rank = i + 1
+
+		matches[i].IsTopOffer =
+			i == 0 &&
+				matches[i].MatchScore >= 70
+
+		matches[i].IsRecommended =
+			i < 3 &&
+				matches[i].MatchScore >= 70
+	}
+
+	result := &JobMatches{
+		JobID:           jobID,
+		TotalApplicants: len(matches),
+		Matches:         matches,
+	}
+
+	if len(matches) > 0 &&
+		matches[0].IsTopOffer {
+		topOffer := matches[0]
+
+		result.TopOffer = &topOffer
+	}
+
+	return result, nil
+}
+
+func (s *Service) RankJobsForCleaner(ctx context.Context, cleanerID uint) (*CleanerJobMatches, error) {
+	if cleanerID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	candidates, err := s.repo.ListOpenJobsForCleaner(
+		ctx,
+		cleanerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	matches := make(
+		[]MatchedJob,
+		0,
+		len(candidates),
+	)
+
+	for _, candidates := range candidates {
+		match := calculateJobMatch(
+			candidates,
+		)
+
+		if match.MatchScore == 0 {
+			continue
+		}
+
+		matches = append(
+			matches,
+			match,
+		)
+	}
+
+	sort.SliceStable(
+		matches,
+		func(i, j int) bool {
+			if matches[i].MatchScore == matches[j].MatchScore {
+				return matches[i].JobID > matches[j].JobID
+			}
+
+			return matches[i].MatchScore >
+				matches[j].MatchScore
+		},
+	)
+
+	for i := range matches {
+		matches[i].Rank = i + 1
+	}
+
+	return &CleanerJobMatches{
+		CleanerID:    cleanerID,
+		TotalMatches: len(matches),
+		Matches:      matches,
+	}, nil
+}
+
+func calculateJobMatch(candidate JobCandidateData) MatchedJob {
+	serviceFit := calculateJobServiceFitScore(
+		candidate.JobType,
+		candidate.ServicesOffered,
+	)
+
+	location := calculateJobLocationScore(
+		candidate.JobLocation,
+		candidate.CleanerLocation,
+		candidate.CleanerPostcodeArea,
+	)
+
+	total := clampScore(
+		serviceFit+location,
+		0,
+		100,
+	)
+
+	breakdown := JobMatchBreakdown{
+		ServiceFit: serviceFit,
+		Location:   location,
+	}
+
+	return MatchedJob{
+		JobID: candidate.JobID,
+
+		ClientID: candidate.ClientID,
+
+		Title:       candidate.Title,
+		Description: candidate.Description,
+		Location:    candidate.JobLocation,
+		JobType:     candidate.JobType,
+		ListingType: candidate.ListingType,
+		Budget:      candidate.Budget,
+
+		MatchScore: total,
+		MatchLabel: MatchLabel(total),
+
+		Breakdown: breakdown,
+
+		WhyYoureSeeingThis: buildJobMatchReasons(
+			breakdown,
+		),
+	}
+}
+
+func calculateJobServiceFitScore(jobType string, servicesOffered string) int {
+	jobType = normalizeMatchText(
+		jobType,
+	)
+
+	servicesOffered = normalizeMatchText(
+		servicesOffered,
+	)
+
+	if jobType == "" || servicesOffered == "" {
+		return 0
+	}
+
+	if strings.Contains(
+		servicesOffered,
+		jobType,
+	) {
+		return 60
+	}
+
+	jobWords := strings.Fields(
+		jobType,
+	)
+
+	if len(jobWords) == 0 {
+		return 0
+	}
+
+	matchedWords := 0
+	eligibleWords := 0
+
+	for _, word := range jobWords {
+		if len(word) < 3 {
+			continue
+		}
+
+		eligibleWords++
+
+		if strings.Contains(
+			servicesOffered,
+			word,
+		) {
+			matchedWords++
+		}
+	}
+
+	if eligibleWords == 0 {
+		return 0
+	}
+
+	if matchedWords == eligibleWords {
+		return 60
+	}
+
+	if matchedWords > 0 {
+		return 35
+	}
+
+	return 0
+}
+
+func calculateJobLocationScore(
+	jobLocation string,
+	cleanerLocation string,
+	postcodeArea string,
+) int {
+	jobLocation = normalizeMatchText(
+		jobLocation,
+	)
+
+	cleanerLocation = normalizeMatchText(
+		cleanerLocation,
+	)
+
+	postcodeArea = normalizeMatchText(
+		postcodeArea,
+	)
+
+	if jobLocation == "" {
+		return 0
+	}
+
+	if cleanerLocation != "" &&
+		jobLocation == cleanerLocation {
+		return 40
+	}
+
+	if postcodeArea != "" &&
+		containsMatchToken(
+			jobLocation,
+			postcodeArea,
+		) {
+		return 40
+	}
+
+	if cleanerLocation != "" &&
+		(strings.Contains(jobLocation, cleanerLocation) ||
+			strings.Contains(cleanerLocation, jobLocation)) {
+		return 25
+	}
+
+	return 0
+}
+
+func containsMatchToken(value string, token string) bool {
+	if value == "" || token == "" {
+		return false
+	}
+
+	for _, field := range strings.Fields(value) {
+		if field == token {
+			return true
+		}
+	}
+
+	return false
+}
+
+func buildJobMatchReasons(breakdown JobMatchBreakdown) []MatchReason {
+	reasons := make(
+		[]MatchReason,
+		0,
+		2,
+	)
+
+	if breakdown.ServiceFit > 0 {
+		message := "This job is relevant to services you offer."
+
+		if breakdown.ServiceFit >= 60 {
+			message = "This job matches a service you offer."
+		}
+
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "service_fit",
+				Label:   "Service match",
+				Message: message,
+				Points:  breakdown.ServiceFit,
+			},
+		)
+	}
+
+	if breakdown.Location > 0 {
+		message := "This job is relevant to your work location."
+
+		if breakdown.Location >= 40 {
+			message = "This job matches your location."
+		}
+
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "location",
+				Label:   "Location match",
+				Message: message,
+				Points:  breakdown.Location,
+			},
+		)
+	}
+
+	return reasons
+}
+
+func calculateCandidateMatch(
+	candidate CandidateData,
+) CleanerMatch {
+	breakdown := MatchScoreBreakdown{
+		ServiceFit: calculateServiceFitScore(
+			candidate.JobType,
+			candidate.ServicesOffered,
+		),
+
+		Availability: calculateAvailabilityScore(
+			candidate.AvailabilityStatus,
+		),
+
+		Reliability: calculateReliabilityPoints(
+			candidate.ReliabilityScore,
+		),
+
+		Location: calculateLocationScore(
+			candidate.JobLocation,
+			candidate.CleanerLocation,
+			candidate.CleanerPostcodeArea,
+		),
+
+		Verification: calculateVerificationScore(
+			candidate.IsVerified,
+		),
+
+		Response: calculateResponseScore(
+			candidate.ResponseRate,
+			candidate.AverageResponseMinutes,
+		),
+	}
+
+	total := breakdown.ServiceFit +
+		breakdown.Availability +
+		breakdown.Reliability +
+		breakdown.Location +
+		breakdown.Verification +
+		breakdown.Response
+
+	total = clampScore(
+		total,
+		0,
+		100,
+	)
+
+	return CleanerMatch{
+		ApplicationID: candidate.ApplicationID,
+		JobID:         candidate.JobID,
+		CleanerID:     candidate.CleanerID,
+
+		CleanerName: candidate.CleanerName,
+
+		MatchScore: total,
+		MatchLabel: MatchLabel(
+			total,
+		),
+
+		Breakdown: breakdown,
+
+		WhyYoureSeeingThis: buildMatchReasons(
+			breakdown,
+		),
+
+		AverageRating: candidate.AverageRating,
+		TotalReviews:  candidate.TotalReviews,
+
+		ReliabilityScore: candidate.ReliabilityScore,
+
+		ResponseRate: candidate.ResponseRate,
+
+		AverageResponseMinutes: candidate.AverageResponseMinutes,
+
+		IsVerified: candidate.IsVerified,
+
+		AvailabilityStatus: candidate.AvailabilityStatus,
+
+		Badge: candidate.Badge,
+	}
+}
+
+func buildMatchReasons(
+	breakdown MatchScoreBreakdown,
+) []MatchReason {
+	reasons := make(
+		[]MatchReason,
+		0,
+		6,
+	)
+
+	if breakdown.ServiceFit > 0 {
+		message := "This cleaner offers services relevant to this job."
+
+		if breakdown.ServiceFit >= 25 {
+			message = "This cleaner offers the service required for this job."
+		}
+
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "service_fit",
+				Label:   "Service match",
+				Message: message,
+				Points:  breakdown.ServiceFit,
+			},
+		)
+	}
+
+	if breakdown.Availability > 0 {
+		message := "This cleaner has some availability for work."
+
+		if breakdown.Availability >= 25 {
+			message = "This cleaner is currently available for work."
+		}
+
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "availability",
+				Label:   "Availability",
+				Message: message,
+				Points:  breakdown.Availability,
+			},
+		)
+	}
+
+	if breakdown.Location > 0 {
+		message := "This cleaner works near the job location."
+
+		if breakdown.Location >= 15 {
+			message = "This cleaner matches the job location."
+		}
+
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "location",
+				Label:   "Location match",
+				Message: message,
+				Points:  breakdown.Location,
+			},
+		)
+	}
+
+	if breakdown.Reliability > 0 {
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "reliability",
+				Label:   "Reliability",
+				Message: "This cleaner's reliability history contributes to the match.",
+				Points:  breakdown.Reliability,
+			},
+		)
+	}
+
+	if breakdown.Verification > 0 {
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "verification",
+				Label:   "Verified profile",
+				Message: "This cleaner has a verified profile.",
+				Points:  breakdown.Verification,
+			},
+		)
+	}
+
+	if breakdown.Response > 0 {
+		reasons = append(
+			reasons,
+			MatchReason{
+				Code:    "response",
+				Label:   "Responsive",
+				Message: "This cleaner's response history contributes to the match.",
+				Points:  breakdown.Response,
+			},
+		)
+	}
+
+	return reasons
+}
+
+func calculateServiceFitScore(jobType string, servicesOffered string) int {
+	jobType = normalizeMatchText(
+		jobType,
+	)
+
+	servicesOffered = normalizeMatchText(
+		servicesOffered,
+	)
+
+	if jobType == "" || servicesOffered == "" {
+		return 0
+	}
+
+	if strings.Contains(servicesOffered, jobType) {
+		return 25
+	}
+
+	jobWords := strings.Fields(
+		jobType,
+	)
+
+	if len(jobWords) == 0 {
+		return 0
+	}
+
+	matchedWords := 0
+
+	for _, word := range jobWords {
+		if len(word) < 3 {
+			continue
+		}
+
+		if strings.Contains(
+			servicesOffered,
+			word,
+		) {
+			matchedWords++
+		}
+	}
+
+	if matchedWords == len(jobWords) {
+		return 25
+	}
+
+	if matchedWords > 0 {
+		return 15
+	}
+
+	return 0
+}
+
+func calculateAvailabilityScore(status string) int {
+	status = normalizeMatchText(
+		status,
+	)
+
+	switch status {
+	case "available now":
+		return 25
+
+	case "availability today":
+		return 25
+
+	case "available":
+		return 25
+
+	case "today":
+		return 25
+
+	case "limited availability":
+		return 15
+
+	case "limited":
+		return 15
+
+	case "busy":
+		return 5
+
+	case "unavailability":
+		return 0
+
+	default:
+		return 0
+	}
+}
+
+func calculateReliabilityPoints(
+	reliabilityScore int,
+) int {
+	reliabilityScore = clampScore(
+		reliabilityScore,
+		0,
+		100,
+	)
+
+	points := (float64(reliabilityScore) / 100.0) * 20.0
+
+	return int(
+		math.Round(points),
+	)
+}
+
+func calculateLocationScore(jobLocation string, cleanerLocation string, postcodeArea string) int {
+	jobLocation = normalizeMatchText(
+		jobLocation,
+	)
+
+	cleanerLocation = normalizeMatchText(
+		cleanerLocation,
+	)
+
+	postcodeArea = normalizeMatchText(
+		postcodeArea,
+	)
+
+	if jobLocation == "" {
+		return 0
+	}
+
+	if cleanerLocation != "" &&
+		jobLocation == cleanerLocation {
+		return 15
+	}
+
+	if postcodeArea != "" &&
+		strings.Contains(
+			jobLocation,
+			postcodeArea,
+		) {
+		return 15
+	}
+
+	if cleanerLocation != "" &&
+		jobLocation == cleanerLocation {
+		return 15
+	}
+
+	if postcodeArea != "" &&
+		strings.Contains(
+			jobLocation,
+			postcodeArea,
+		) {
+		return 15
+	}
+
+	if cleanerLocation != "" &&
+		(strings.Contains(jobLocation, cleanerLocation) ||
+			strings.Contains(cleanerLocation, jobLocation)) {
+		return 10
+	}
+
+	return 0
+
+}
+
+func calculateVerificationScore(
+	verified bool,
+) int {
+	if verified {
+		return 10
+	}
+
+	return 0
+}
+
+func calculateResponseScore(
+	responseRate int,
+	averageMinutes int,
+) int {
+	responseRate = clampScore(
+		responseRate,
+		0,
+		100,
+	)
+
+	points := 0
+
+	switch {
+	case responseRate >= 90:
+		points += 3
+
+	case responseRate >= 75:
+		points += 2
+
+	case responseRate >= 50:
+		points++
+	}
+
+	if averageMinutes > 0 {
+		switch {
+		case averageMinutes <= 15:
+			points += 2
+
+		case averageMinutes <= 60:
+			points++
+		}
+	}
+
+	return clampScore(
+		points,
+		0,
+		5,
+	)
+}
+
+func MatchLabel(score int) string {
+	switch {
+	case score >= 90:
+		return "Excellent Match"
+
+	case score >= 80:
+		return "Strong Match"
+
+	case score >= 70:
+		return "Good Match"
+
+	case score >= 50:
+		return "Potential Match"
+
+	default:
+		return "Low Match"
+	}
+}
+
+func normalizeMatchText(
+	value string,
+) string {
+	value = strings.TrimSpace(
+		strings.ToLower(value),
+	)
+
+	replacer := strings.NewReplacer(
+		"_", " ",
+		"-", " ",
+		"/", " ",
+		",", " ",
+	)
+
+	value = replacer.Replace(
+		value,
+	)
+
+	return strings.Join(
+		strings.Fields(value),
+		" ",
+	)
+}
+
+func clampScore(value int, minimum int, maximum int) int {
+	if value < minimum {
+		return minimum
+	}
+
+	if value > maximum {
+		return maximum
+	}
+
+	return value
+}
+
+
+========================================
+FILE: internal\domain\jobs\model.go
+========================================
+package jobs
+
+import "time"
+
+const (
+	StatusOpen = "open"
+	StatusPaused = "paused"
+	StatusClosed = "closed"
+	StatusPendingPayment = "pending_payment"
+)
+
+type Job struct {
+	ID          uint      `json:"id"`
+	ClientID    uint      `json:"client_id"`
+	CompanyID   *uint     `json:"company_id,omitempty"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Location    string    `json:"location"`
+	JobType     string    `json:"job_type"`
+	ListingType string    `json:"listing_type"`
+	Budget      int       `json:"budget"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type AdminJobFilters struct {
+	Search      string
+	Status      string
+	JobType     string
+	ListingType string
+	ClientID    uint
+	Limit       int
+	Offset      int
+}
+
+type AdminJobListResponse struct {
+	Jobs   []Job `json:"jobs"`
+	Total  int   `json:"total"`
+	Limit  int   `json:"limit"`
+	Offset int   `json:"offset"`
+}
+
+
+========================================
+FILE: internal\domain\jobs\repository_sql.go
+========================================
+package jobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"time"
+)
+
+type SQLRepository struct {
+	db *sql.DB
+}
+
+func NewSQLRepository(db *sql.DB) *SQLRepository {
+	return &SQLRepository{db: db}
+}
+
+func (r *SQLRepository) Create(ctx context.Context, job *Job) error {
+	query := `
+	INSERT INTO jobs (
+		client_id,
+		company_id,
+		title,
+		description,
+		location,
+		job_type,
+		listing_type,
+		budget,
+		status,
+		created_at,
+		updated_at
+	)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	RETURNING id
+	`
+
+	now := time.Now()
+
+	if job.Status == "" {
+		job.Status = "open"
+	}
+	
+	job.CreatedAt = now
+	job.UpdatedAt = now
+
+	return r.db.QueryRowContext(
+		ctx,
+		query,
+		job.ClientID,
+		job.CompanyID,
+		job.Title,
+		job.Description,
+		job.Location,
+		job.JobType,
+		job.ListingType,
+		job.Budget,
+		job.Status,
+		job.CreatedAt,
+		job.UpdatedAt,
+	).Scan(&job.ID)
+}
+
+func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Job, error) {
+	query := `
+	SELECT
+		id,
+		client_id,
+		company_id,
+		title,
+		description,
+		location,
+		job_type,
+		listing_type,
+		budget,
+		status,
+		created_at,
+		updated_at
+	FROM jobs
+	WHERE id = $1
+	LIMIT 1
+`
+
+	var job Job
+
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&job.ID,
+		&job.ClientID,
+		&job.CompanyID,
+		&job.Title,
+		&job.Description,
+		&job.Location,
+		&job.JobType,
+		&job.ListingType,
+		&job.Budget,
+		&job.Status,
+		&job.CreatedAt,
+		&job.UpdatedAt,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrJobNotFound
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &job, nil
+}
+
+func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
+	query := `
+		SELECT
+			id,
+			client_id,
+			company_id,
+			title,
+			description, 
+			location,
+			job_type,
+			listing_type,
+			budget,
+			status, 
+			created_at,
+			updated_at
+		FROM jobs
+		WHERE status = 'open'
+		ORDER BY created_at DESC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var jobs []Job
+
+	for rows.Next() {
+		var job Job
+
+		err := rows.Scan(
+			&job.ID,
+			&job.ClientID,
+			&job.CompanyID,
+			&job.Title,
+			&job.Description,
+			&job.Location,
+			&job.JobType,
+			&job.ListingType,
+			&job.Budget,
+			&job.Status,
+			&job.CreatedAt,
+			&job.UpdatedAt,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		jobs = append(jobs, job)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return jobs, nil
+}
+
+func (r *SQLRepository) ListByClientID(ctx context.Context, clientID uint) ([]Job, error) {
+	query := `
+		SELECT
+			id,
+			client_id,
+			company_id,
+			title,
+			description,
+			location,
+			job_type,
+			listing_type,
+			budget,
+			status,
+			created_at,
+			updated_at
+		FROM jobs
+		WHERE client_id = $1
+		ORDER BY created_at DESC	
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, clientID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var jobs []Job
+
+	for rows.Next() {
+		var job Job
+
+		err := rows.Scan(
+			&job.ID,
+			&job.ClientID,
+			&job.CompanyID,
+			&job.Title,
+			&job.Description,
+			&job.Location,
+			&job.JobType,
+			&job.ListingType,
+			&job.Budget,
+			&job.Status,
+			&job.CreatedAt,
+			&job.UpdatedAt,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		jobs = append(jobs, job)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return jobs, nil
+}
+
+func (r *SQLRepository) Update(ctx context.Context, job *Job) error {
+	query := `
+		UPDATE jobs
+		SET
+			title = $1,
+			description = $2,
+			location = $3,
+			job_type = $4,
+			listing_type = $5,
+			budget = $6,
+			status = $7,
+			updated_at = $8
+		WHERE id = $9 	
+	`
+
+	job.UpdatedAt = time.Now()
+
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		job.Title,
+		job.Description,
+		job.Location,
+		job.JobType,
+		job.ListingType,
+		job.Budget,
+		job.Status,
+		job.UpdatedAt,
+		job.ID,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrJobNotFound
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) Delete(ctx context.Context, id uint) error {
+	query := `
+		DELETE FROM jobs
+		WHERE id = $1		
+	`
+
+	results, err := r.db.ExecContext(ctx, query, id)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := results.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrJobNotFound
+	}
+
+	return nil
+}
+
+func (r *SQLRepository) Search(ctx context.Context, req SearchJobRequest) ([]Job, error) {
+	query := `
+		SELECT
+			id,
+			client_id,
+			company_id,
+			title,
+			description,
+			location, 
+			job_type, 
+			listing_type,
+			budget,
+			status, 
+			created_at,
+			updated_at 
+		FROM jobs
+		WHERE status = 'open'
+	`
+
+	args := []interface{}{}
+	argPosition := 1
+
+	if req.Location != "" {
+		query += " AND LOWER(location) LIKE LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, "%"+req.Location+"%")
+		argPosition++
+	}
+
+	if req.JobType != "" {
+		query += " AND LOWER(job_type) LIKE LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, req.JobType)
+		argPosition++
+	}
+
+	if req.ListingType != "" {
+		query += " AND LOWER(listing_type) = LOWER($" + strconv.Itoa(argPosition) + ")"
+		args = append(args, req.ListingType)
+		argPosition++
+	}
+
+	if req.MinBudget > 0 {
+		query += " AND budget >= $" + strconv.Itoa(argPosition)
+		args = append(args, req.MinBudget)
+		argPosition++
+	}
+
+	query += " ORDER BY created_at DESC"
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var jobs []Job
+
+	for rows.Next() {
+		var job Job
+
+		err := rows.Scan(
+			&job.ID,
+			&job.ClientID,
+			&job.CompanyID,
+			&job.Title,
+			&job.Description,
+			&job.Location,
+			&job.JobType,
+			&job.ListingType,
+			&job.Budget,
+			&job.Status,
+			&job.CreatedAt,
+			&job.UpdatedAt,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		jobs = append(jobs, job)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return jobs, nil
+}
+
+func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminJobFilters) ([]Job, int, error) {
+	bashWhere := `
+		FROM jobs
+		WHERE 1 = 1
+	`
+
+	args := []interface{}{}
+	argsPosition := 1
+
+	if filters.Search != "" {
+		bashWhere += `
+			AND (
+				LOWER(title) LIKE LOWER($` + strconv.Itoa(argsPosition) + `)
+				OR LOWER(description) LIKE LOWER($` + strconv.Itoa(argsPosition) + `)
+				OR LOWER(location) LIKE LOWER($` + strconv.Itoa(argsPosition) + `)
+			)
+		`
+		args = append(args, "%"+filters.Search+"%")
+		argsPosition++
+	}
+
+	if filters.Status != "" {
+		bashWhere += `
+			AND LOWER(status) = LOWER($` + strconv.Itoa(argsPosition) + `)
+		`
+
+		args = append(args, filters.Status)
+		argsPosition++
+	}
+
+	if filters.JobType != "" {
+		bashWhere += `
+		AND LOWER(job_type) = LOWER($` + strconv.Itoa(argsPosition) + `)
+	`
+
+		args = append(args, filters.JobType)
+		argsPosition++
+	}
+
+	if filters.ListingType != "" {
+		bashWhere += `
+			AND LOWER(listing_type) = LOWER($` + strconv.Itoa(argsPosition) + `)
+		`
+		args = append(args, filters.ListingType)
+		argsPosition++
+	}
+
+	if filters.ClientID > 0 {
+		bashWhere += `
+			AND client_id = $` + strconv.Itoa(argsPosition)
+		args = append(args, filters.ClientID)
+		argsPosition++
+	}
+
+	countQuery := `
+		SELECT COUNT(*)
+	` + bashWhere
+
+	var total int
+
+	if err := r.db.QueryRowContext(
+		ctx,
+		countQuery,
+		args...,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	query := `
+		SELECT
+			id,
+			client_id,
+			company_id,
+			title, 
+			description,
+			location,
+			job_type,
+			listing_type,
+			budget,
+			status,
+			created_at,
+			updated_at
+	` + bashWhere + `
+		ORDER BY created_at DESC, id DESC
+		LIMIT $` + strconv.Itoa(argsPosition) + `
+		OFFSET $` + strconv.Itoa(argsPosition+1)
+
+	queryArgs := append(
+		append([]interface{}{}, args...),
+		filters.Limit,
+		filters.Offset,
+	)
+
+	rows, err := r.db.QueryContext(
+		ctx,
+		query,
+		queryArgs...,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	jobs := make([]Job, 0)
+
+	for rows.Next() {
+		var job Job
+
+		if err := rows.Scan(
+			&job.ID,
+			&job.ClientID,
+			&job.CompanyID,
+			&job.Title,
+			&job.Description,
+			&job.Location,
+			&job.JobType,
+			&job.ListingType,
+			&job.Budget,
+			&job.Status,
+			&job.CreatedAt,
+			&job.UpdatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+
+		jobs = append(jobs, job)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return jobs, total, nil
+}
+
+
+========================================
+FILE: internal\domain\availablenow\model.go
+========================================
+package availablenow
+
+import "time"
+
+type CleanerAvailableNow struct {
+	ID               uint      `json:"id"`
+	CleanerID        uint      `json:"cleaner_id"`
+	IsAvailable      bool      `json:"is_available"`
+	AvailableFrom    time.Time `json:"available_from"`
+	AvailableUntil   time.Time `json:"available_until"`
+	Location         string    `json:"location"`
+	TravelRadiusMiles int       `json:"travel_radius_miles"`
+	JobTypes         []string  `json:"job_types"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+type AvailableCleaner struct {
+	CleanerID              uint      `json:"cleaner_id"`
+	FullName               string    `json:"full_name"`
+	Location               string    `json:"location"`
+	TravelRadiusMiles      int       `json:"travel_radius_miles"`
+	AvailableUntil         time.Time `json:"available_until"`
+	JobTypes               []string  `json:"job_types"`
+	AverageRating          float64   `json:"average_rating"`
+	TotalReviews           int       `json:"total_reviews"`
+	ReliabilityScore       int       `json:"reliability_score"`
+	Badge                  string    `json:"badge"`
+	IsVerified             bool      `json:"is_verified"`
+	DBSVerified            bool      `json:"dbs_verified"`
+	UsuallyRespondsMinutes int       `json:"usually_responds_minutes"`
+}
+
+
+========================================
+FILE: internal\domain\availablenow\repository_sql.go
+========================================
+package availablenow
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/lib/pq"
+)
+
+type SQLRepository struct {
+	db *sql.DB
+}
+
+func NewSQLRepository(db *sql.DB) *SQLRepository {
+	return &SQLRepository{
+		db: db,
+	}
+}
+
+func (r *SQLRepository) Upsert(ctx context.Context, availability *CleanerAvailableNow) error {
+	query := `
+		INSERT INTO cleaner_available_now (
+			cleaner_id,
+			is_available,
+			available_from,
+			available_until,
+			location,
+			travel_radius_miles,
+			job_types,
+			created_at,
+			updated_at
+		)
+	VALUES (
+		$1, $2, $3, $4, $5, $6, $7, $8, $8
+	)
+		ON CONFLICT (cleaner_id)
+		DO UPDATE SET
+        		is_available = EXCLUDED.is_available,
+        		available_from = EXCLUDED.available_from,
+        		available_until = EXCLUDED.available_until,
+        		location = EXCLUDED.location,
+        		travel_radius_miles = EXCLUDED.travel_radius_miles,
+        		job_types = EXCLUDED.job_types,
+       			updated_at = EXCLUDED.updated_at 
+		RETURNING 
+			id,
+			created_at, 
+			updated_at	
+	`
+
+	now := time.Now()
+
+	return r.db.QueryRowContext(
+		ctx,
+		query,
+		availability.CleanerID,
+		availability.IsAvailable,
+		availability.AvailableFrom,
+		availability.AvailableUntil,
+		availability.Location,
+		availability.TravelRadiusMiles,
+		pq.Array(availability.JobTypes),
+		now,
+	).Scan(
+		&availability.ID,
+		&availability.CreatedAt,
+		&availability.UpdatedAt,
+	)
+}
+
+func (r *SQLRepository) GetByCleanerID(ctx context.Context, cleanerID uint) (*CleanerAvailableNow, error) {
+	query := `
+		SELECT 
+			id, 
+			cleaner_id, 
+			is_available,
+			available_from, 
+			available_until, 
+			location, 
+			travel_radius_miles,
+			job_types,
+			created_at, 
+			updated_at
+		FROM cleaner_available_now
+		WHERE cleaner_id = $1
+		LIMIT 1	
+	`
+
+	var availability CleanerAvailableNow
+
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		cleanerID,
+	).Scan(
+		&availability.ID,
+		&availability.CleanerID,
+		&availability.IsAvailable,
+		&availability.AvailableFrom,
+		&availability.AvailableUntil,
+		&availability.Location,
+		&availability.TravelRadiusMiles,
+		pq.Array(&availability.JobTypes),
+		&availability.CreatedAt,
+		&availability.UpdatedAt,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrAvailableNowNotFound
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &availability, nil
+}
+
+func (r *SQLRepository) Disable(ctx context.Context, cleanerID uint) error {
+	query := `
+		UPDATE cleaner_available_now
+		SET 
+			is_available = FALSE, 
+			updated_at = $1 
+		WHERE cleaner_id = $2	
+	`
+
+	result, err := r.db.ExecContext(
+		ctx,
+		query,
+		time.Now(),
+		cleanerID,
+	)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrAvailableNowNotFound
+	}
+
+	return nil
+}
+func (r *SQLRepository) ListAvailableCleaners(
+	ctx context.Context,
+	search AvailableNowSearchRequest,
+	now time.Time,
+) ([]AvailableCleaner, error) {
+	query := `
+		SELECT
+			can.cleaner_id,
+			u.full_name,
+			can.location,
+			can.travel_radius_miles,
+			can.available_until,
+			can.job_types,
+
+			COALESCE(
+				cr.average_rating,
+				0
+			),
+
+			COALESCE(
+				cr.total_reviews,
+				0
+			),
+
+			COALESCE(
+				cp.reliability_score,
+				0
+			),
+
+			COALESCE(
+				cp.badge,
+				cr.badge,
+				'New Cleaner'
+			),
+
+			COALESCE(
+				cp.is_verified,
+				FALSE
+			),
+
+			EXISTS (
+				SELECT 1
+				FROM verification_requests vr
+				WHERE vr.user_id = can.cleaner_id
+				AND vr.verification_type = 'dbs'
+				AND vr.status = 'approved'
+			) AS dbs_verified,
+
+			COALESCE(
+				cr.average_response_minutes,
+				0
+			)
+
+		FROM cleaner_available_now can
+
+		JOIN users u
+			ON u.id = can.cleaner_id
+
+		LEFT JOIN cleaner_profiles cp
+			ON cp.user_id = can.cleaner_id
+
+		LEFT JOIN cleaner_reputation cr
+			ON cr.cleaner_id = can.cleaner_id
+
+		WHERE can.is_available = TRUE
+
+		AND can.available_from <= $1
+
+		AND can.available_until > $1
+
+		AND (
+			$2 = ''
+			OR LOWER(can.location)
+				LIKE LOWER(
+					'%' || $2 || '%'
+				)
+		)
+
+		AND (
+			$3 = ''
+			OR $3 = ANY(can.job_types)
+		)
+
+		AND (
+			$4 = 0
+			OR COALESCE(
+				cr.average_rating,
+				0
+			) >= $4
+		)
+
+		AND (
+			$5 = FALSE
+			OR COALESCE(
+				cp.is_verified,
+				FALSE
+			) = TRUE
+		)
+
+		AND (
+			$6 = FALSE
+			OR EXISTS (
+				SELECT 1
+				FROM verification_requests vr
+				WHERE vr.user_id = can.cleaner_id
+				AND vr.verification_type = 'dbs'
+				AND vr.status = 'approved'
+			)
+		)
+
+		ORDER BY
+			COALESCE(
+				cp.reliability_score,
+				0
+			) DESC,
+
+			COALESCE(
+				cr.average_rating,
+				0
+			) DESC,
+
+			can.available_until ASC
+
+		LIMIT $7
+		OFFSET $8
+	`
+
+	rows, err := r.db.QueryContext(
+		ctx,
+		query,
+		now,
+		search.Location,
+		search.JobType,
+		search.MinimumRating,
+		search.VerifiedOnly,
+		search.DBSRequired,
+		search.Limit,
+		search.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	cleaners := make(
+		[]AvailableCleaner,
+		0,
+	)
+
+	for rows.Next() {
+		var cleaner AvailableCleaner
+
+		if err := rows.Scan(
+			&cleaner.CleanerID,
+			&cleaner.FullName,
+			&cleaner.Location,
+			&cleaner.TravelRadiusMiles,
+			&cleaner.AvailableUntil,
+			pq.Array(
+				&cleaner.JobTypes,
+			),
+			&cleaner.AverageRating,
+			&cleaner.TotalReviews,
+			&cleaner.ReliabilityScore,
+			&cleaner.Badge,
+			&cleaner.IsVerified,
+			&cleaner.DBSVerified,
+			&cleaner.UsuallyRespondsMinutes,
+		); err != nil {
+			return nil, err
+		}
+
+		cleaners = append(
+			cleaners,
+			cleaner,
+		)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return cleaners, nil
+}
+
+========== DATABASE STRUCTURE ==========
+      table_name       |     column_name     |          data_type          
+-----------------------+---------------------+-----------------------------
+ cleaner_available_now | id                  | bigint
+ cleaner_available_now | cleaner_id          | bigint
+ cleaner_available_now | is_available        | boolean
+ cleaner_available_now | available_from      | timestamp without time zone
+ cleaner_available_now | available_until     | timestamp without time zone
+ cleaner_available_now | location            | text
+ cleaner_available_now | travel_radius_miles | integer
+ cleaner_available_now | job_types           | ARRAY
+ cleaner_available_now | created_at          | timestamp without time zone
+ cleaner_available_now | updated_at          | timestamp without time zone
+ cleaner_profiles      | id                  | bigint
+ cleaner_profiles      | user_id             | bigint
+ cleaner_profiles      | bio                 | text
+ cleaner_profiles      | location            | text
+ cleaner_profiles      | years_experience    | integer
+ cleaner_profiles      | hourly_rate         | integer
+ cleaner_profiles      | services_offered    | text
+ cleaner_profiles      | is_verified         | boolean
+ cleaner_profiles      | verification_status | text
+ cleaner_profiles      | created_at          | timestamp without time zone
+ cleaner_profiles      | updated_at          | timestamp without time zone
+ cleaner_profiles      | country             | text
+ cleaner_profiles      | city                | text
+ cleaner_profiles      | region              | text
+ cleaner_profiles      | postcode_area       | text
+ cleaner_profiles      | availability_status | text
+ cleaner_profiles      | travel_radius_miles | integer
+ cleaner_profiles      | jobs_completed      | integer
+ cleaner_profiles      | jobs_cancelled      | integer
+ cleaner_profiles      | response_rate       | integer
+ cleaner_profiles      | reliability_score   | integer
+ cleaner_profiles      | badge               | text
+ jobs                  | id                  | bigint
+ jobs                  | client_id           | bigint
+ jobs                  | title               | text
+ jobs                  | description         | text
+ jobs                  | location            | text
+ jobs                  | job_type            | text
+ jobs                  | budget              | integer
+ jobs                  | status              | text
+ jobs                  | created_at          | timestamp without time zone
+ jobs                  | updated_at          | timestamp without time zone
+ jobs                  | listing_type        | text
+ jobs                  | company_id          | bigint
+(44 rows)
+

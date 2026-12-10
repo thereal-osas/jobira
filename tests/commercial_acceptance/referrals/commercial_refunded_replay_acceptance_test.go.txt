@@ -1,0 +1,169 @@
+package referrals
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestCommercialRefundedReplayAcceptance(t *testing.T) {
+	ctx := context.Background()
+	dsn := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+
+	if !strings.Contains(dsn, "@localhost:5433/jobira_test?") {
+		t.Fatal("Unsafe database")
+	}
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var database string
+
+	if err := db.QueryRowContext(
+		ctx, "SELECT current_database()",
+	).Scan(&database); err != nil || database != "jobira_test" {
+		t.Fatal("Unexpected database", database, err)
+	}
+
+	t.Log("GREEN: Isolated database verified")
+
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{
+		ReadOnly: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	var payment CommercialSubscriptionPayment
+	var refunded bool
+	var authorizationStatus string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT p.stripe_invoice_id,
+               p.user_id,
+               p.plan_id,
+               p.stripe_customer_id,
+               p.stripe_subscription_id,
+               p.stripe_price_id,
+               p.account_family,
+               p.billing_interval,
+               p.currency,
+               p.amount_paid_pence,
+               p.paid_at,
+               p.fully_refunded,
+               a.status
+        FROM commercial_subscription_payments p
+        JOIN commercial_referral_payment_authorizations a
+          ON a.stripe_invoice_id = p.stripe_invoice_id
+        WHERE p.stripe_invoice_id =
+            'in_1Uik5FPfTDy9rsFrb7W5eQ6C'
+    `).Scan(
+		&payment.InvoiceID,
+		&payment.UserID,
+		&payment.PlanID,
+		&payment.CustomerID,
+		&payment.SubscriptionID,
+		&payment.PriceID,
+		&payment.AccountFamily,
+		&payment.BillingInterval,
+		&payment.Currency,
+		&payment.AmountPaidPence,
+		&payment.PaidAt,
+		&refunded,
+		&authorizationStatus,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !refunded || authorizationStatus != "paid" {
+		t.Fatal("Unexpected historical payment state")
+	}
+
+	t.Log("GREEN: Refunded historical authorization verified")
+
+	verify := func(
+		name string,
+		p CommercialSubscriptionPayment,
+		historical bool,
+		expected bool,
+	) {
+		t.Helper()
+
+		var accepted bool
+
+		err := tx.QueryRowContext(
+			ctx,
+			commercialAuthorizationPaymentCheck,
+			p.InvoiceID,
+			p.UserID,
+			p.PlanID,
+			p.CustomerID,
+			p.SubscriptionID,
+			p.PriceID,
+			p.AccountFamily,
+			p.AmountPaidPence,
+			p.PaidAt.UTC().Truncate(time.Second),
+			historical,
+		).Scan(&accepted)
+
+		if err != nil || accepted != expected {
+			t.Fatalf(
+				"%s: accepted=%v expected=%v error=%v",
+				name, accepted, expected, err,
+			)
+		}
+
+		t.Log("GREEN:", name)
+	}
+
+	verify("Historical refunded payment accepted",
+		payment, true, true)
+
+	verify("New consumption against refunded payment denied",
+		payment, false, false)
+
+	wrong := payment
+	wrong.UserID++
+	verify("Incorrect user denied", wrong, true, false)
+
+	wrong = payment
+	wrong.PlanID++
+	verify("Incorrect plan denied", wrong, true, false)
+
+	wrong = payment
+	wrong.CustomerID = "cus_wrong_replay"
+	verify("Incorrect customer denied", wrong, true, false)
+
+	wrong = payment
+	wrong.SubscriptionID = "sub_wrong_replay"
+	verify("Incorrect subscription denied", wrong, true, false)
+
+	wrong = payment
+	wrong.PriceID = "price_wrong_replay"
+	verify("Incorrect price denied", wrong, true, false)
+
+	wrong = payment
+	wrong.AmountPaidPence++
+	verify("Incorrect payment amount denied", wrong, true, false)
+
+	wrong = payment
+	wrong.PaidAt = wrong.PaidAt.Add(time.Second)
+	verify("Incorrect payment timestamp denied", wrong, true, false)
+
+	wrong = payment
+	wrong.InvoiceID = "in_wrong_replay"
+	verify("Incorrect invoice denied", wrong, true, false)
+
+	t.Log("214J.7S.2 REFUNDED REPLAY ACCEPTANCE GREEN")
+}

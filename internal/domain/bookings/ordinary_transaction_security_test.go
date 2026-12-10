@@ -1,0 +1,317 @@
+package bookings
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+)
+
+func TestOrdinaryBookingTransactionSecurity(t *testing.T) {
+	companyID := uint(25)
+	propertyID := uint(40)
+	databaseErr := errors.New("database unavailable")
+
+	tests := []struct {
+		name  string
+		stage string
+	}{
+		{"transaction_begin_failure", "begin_error"},
+		{"deleted_client", "client_missing"},
+		{"client_database_failure", "client_error"},
+		{"deleted_cleaner", "cleaner_missing"},
+		{"cleaner_database_failure", "cleaner_error"},
+		{"deleted_job", "job_missing"},
+		{"job_database_failure", "job_error"},
+		{"changed_job_owner", "job_owner"},
+		{"changed_job_company", "job_company"},
+		{"changed_job_property", "job_property"},
+		{"deleted_company", "company_missing"},
+		{"company_database_failure", "company_error"},
+		{"removed_membership", "member_missing"},
+		{"membership_database_failure", "member_error"},
+		{"demoted_company_manager", "member_role"},
+		{"inactive_company_manager", "member_status"},
+		{"deleted_property", "property_missing"},
+		{"deactivated_property", "property_inactive"},
+		{"property_database_failure", "property_error"},
+		{"booking_insert_failure", "insert_error"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+
+			ctx := context.Background()
+			repo := NewSQLRepository(db)
+
+			booking := &Booking{
+				JobID:           10,
+				ClientID:        5,
+				CleanerID:       30,
+				HiringCompanyID: &companyID,
+				PropertyID:      &propertyID,
+				Status:          "pending",
+			}
+
+			wantErr := error(ErrForbidden)
+			proceed := true
+
+			if tt.stage == "begin_error" {
+				mock.ExpectBegin().
+					WillReturnError(databaseErr)
+
+				wantErr = databaseErr
+				proceed = false
+			} else {
+				mock.ExpectBegin()
+				expectDealFlowJobLock(mock, booking)
+			}
+
+			// Lock booking participants first.
+
+			if proceed {
+				participants := []struct {
+					id   uint
+					name string
+				}{
+					{booking.ClientID, "client"},
+					{booking.CleanerID, "cleaner"},
+				}
+
+				for _, participant := range participants {
+					query := mock.ExpectQuery(
+						`SELECT id\s+FROM users\s+WHERE id = \$1\s+FOR KEY SHARE`,
+					).WithArgs(participant.id)
+
+					switch tt.stage {
+					case participant.name + "_missing":
+						query.WillReturnError(sql.ErrNoRows)
+						proceed = false
+
+					case participant.name + "_error":
+						query.WillReturnError(databaseErr)
+						wantErr = databaseErr
+						proceed = false
+
+					default:
+						query.WillReturnRows(
+							sqlmock.NewRows(
+								[]string{"id"},
+							).AddRow(participant.id),
+						)
+					}
+
+					if !proceed {
+						break
+					}
+				}
+			}
+
+			// Lock the company.
+
+			if proceed {
+				query := mock.ExpectQuery(
+					`SELECT owner_id\s+FROM companies\s+WHERE id = \$1\s+FOR SHARE`,
+				).WithArgs(companyID)
+
+				switch tt.stage {
+				case "company_missing":
+					query.WillReturnError(sql.ErrNoRows)
+					proceed = false
+
+				case "company_error":
+					query.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+
+				default:
+					query.WillReturnRows(
+						sqlmock.NewRows(
+							[]string{"owner_id"},
+						).AddRow(5),
+					)
+				}
+			}
+
+			// Revalidate company membership.
+
+			if proceed {
+				query := mock.ExpectQuery(
+					`SELECT role, status\s+FROM company_members\s+WHERE company_id = \$1\s+AND user_id = \$2\s+FOR SHARE`,
+				).WithArgs(companyID, booking.ClientID)
+
+				switch tt.stage {
+				case "member_missing":
+					query.WillReturnError(sql.ErrNoRows)
+					proceed = false
+
+				case "member_error":
+					query.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+
+				default:
+					role := "owner"
+					status := "active"
+
+					if tt.stage == "member_role" {
+						role = "cleaner"
+						proceed = false
+					}
+
+					if tt.stage == "member_status" {
+						status = "inactive"
+						proceed = false
+					}
+
+					query.WillReturnRows(
+						sqlmock.NewRows(
+							[]string{"role", "status"},
+						).AddRow(role, status),
+					)
+				}
+			}
+
+			// Lock and revalidate the property.
+
+			if proceed {
+				query := mock.ExpectQuery(
+					`SELECT owner_user_id,\s+company_id,\s+is_active\s+FROM property_profiles\s+WHERE id = \$1\s+FOR SHARE`,
+				).WithArgs(propertyID)
+
+				switch tt.stage {
+				case "property_missing":
+					query.WillReturnError(sql.ErrNoRows)
+					proceed = false
+
+				case "property_error":
+					query.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+
+				default:
+					active := tt.stage != "property_inactive"
+
+					query.WillReturnRows(
+						sqlmock.NewRows(
+							[]string{
+								"owner_user_id",
+								"company_id",
+								"is_active",
+							},
+						).AddRow(5, companyID, active),
+					)
+
+					proceed = active
+				}
+			}
+
+			// Lock and revalidate job attribution last.
+
+			if proceed {
+				query := mock.ExpectQuery(
+					`SELECT client_id, company_id, property_id\s+FROM jobs\s+WHERE id = \$1\s+FOR SHARE`,
+				).WithArgs(booking.JobID)
+
+				switch tt.stage {
+				case "job_missing":
+					query.WillReturnError(sql.ErrNoRows)
+					proceed = false
+
+				case "job_error":
+					query.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+
+				default:
+					owner := uint(5)
+					company := uint(25)
+					property := uint(40)
+
+					switch tt.stage {
+					case "job_owner":
+						owner = 99
+						proceed = false
+
+					case "job_company":
+						company = 99
+						proceed = false
+
+					case "job_property":
+						property = 99
+						proceed = false
+					}
+
+					query.WillReturnRows(
+						sqlmock.NewRows(
+							[]string{
+								"client_id",
+								"company_id",
+								"property_id",
+							},
+						).AddRow(owner, company, property),
+					)
+				}
+			}
+
+			if proceed {
+				if tt.stage != "insert_error" {
+					t.Fatal("unexpected INSERT permission")
+				}
+
+				mock.ExpectQuery(
+					`INSERT INTO bookings`,
+				).WithArgs(
+					booking.JobID,
+					booking.PropertyID,
+					booking.ApplicationID,
+					booking.ClientID,
+					booking.CleanerID,
+					booking.HiringCompanyID,
+					booking.ProviderCompanyID,
+					booking.Status,
+					booking.ScheduledAt,
+					booking.ScheduledEndAt,
+					sqlmock.AnyArg(),
+				).WillReturnError(databaseErr)
+
+				wantErr = databaseErr
+			}
+
+			if tt.stage != "begin_error" {
+				mock.ExpectRollback()
+			}
+
+			err = repo.Create(ctx, booking)
+
+			if !errors.Is(err, wantErr) {
+				t.Fatalf(
+					"expected %v, got %v",
+					wantErr,
+					err,
+				)
+			}
+
+			if booking.ID != 0 {
+				t.Fatal("failed booking received an ID")
+			}
+
+			if !booking.CreatedAt.Equal(time.Time{}) ||
+				!booking.UpdatedAt.Equal(time.Time{}) {
+				t.Fatal("failed booking received timestamps")
+			}
+
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

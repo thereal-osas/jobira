@@ -1,0 +1,106 @@
+package billing
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestCommercialEnabledRecoveryAcceptance(t *testing.T) {
+	if !commercialReferralBillingReleased {
+		t.Fatal("Isolated release gate is closed")
+	}
+
+	t.Log("GREEN: Isolated financial gate enabled")
+
+	dsn := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+
+	if !strings.Contains(dsn, "@localhost:5433/jobira_test?") {
+		t.Fatal("Unsafe acceptance database")
+	}
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 15*time.Second,
+	)
+	defer cancel()
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var database string
+
+	if err := db.QueryRowContext(ctx,
+		"SELECT current_database()",
+	).Scan(&database); err != nil || database != "jobira_test" {
+		t.Fatal("Unexpected database", database, err)
+	}
+
+	t.Log("GREEN: Isolated database verified")
+
+	repository := &SQLRepository{db: db}
+
+	reservations, err :=
+		repository.ListExpiredRevokedCommercialReservations(ctx)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Recovery repository executed successfully")
+
+	if len(reservations) != 0 {
+		t.Fatalf(
+			"Expected no pending recovery fixtures, found %d",
+			len(reservations),
+		)
+	}
+
+	t.Log("GREEN: No unresolved revoked reservation fixtures")
+
+	service := NewService(
+		repository,
+		StripeConfig{
+			SecretKey: os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY"),
+		},
+		nil,
+		nil,
+	)
+
+	if err := service.reconcileRevokedCommercialReservations(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Enabled recovery service completed")
+
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	defer stopWorker()
+
+	done := service.StartCommercialRecoveryWorker(workerCtx)
+
+	select {
+	case <-done:
+		t.Fatal("Enabled worker stopped prematurely")
+	default:
+	}
+
+	t.Log("GREEN: Enabled worker started")
+
+	stopWorker()
+
+	select {
+	case <-done:
+		t.Log("GREEN: Enabled worker shut down cleanly")
+	case <-time.After(5 * time.Second):
+		t.Fatal("Worker shutdown timed out")
+	}
+
+	t.Log("214J.7W ENABLED RECOVERY ACCEPTANCE GREEN")
+}

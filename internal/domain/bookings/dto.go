@@ -1,11 +1,16 @@
 package bookings
 
 type CreateBookingRequest struct {
-	JobID          uint   `json:"job_id"`
-	ApplicationID  *uint  `json:"application_id"`
-	CleanerID      uint   `json:"cleaner_id"`
-	ScheduledAt    string `json:"scheduled_at"`
-	ScheduledEndAt string `json:"scheduled_end_at"`
+	JobID             uint   `json:"job_id"`
+	ApplicationID     *uint  `json:"application_id"`
+	CleanerID         uint   `json:"cleaner_id"`
+	ScheduledAt       string `json:"scheduled_at"`
+	ScheduledEndAt    string `json:"scheduled_end_at"`
+	ProviderCompanyID *uint  `json:"provider_company_id,omitempty"`
+}
+
+type ConfirmBookingRequest struct {
+	ProviderCompanyID *uint `json:"provider_company_id,omitempty"`
 }
 
 type CancelBookingRequest struct {

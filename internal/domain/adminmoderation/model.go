@@ -23,3 +23,9 @@ type BlockedCleanerAdminView struct {
 	Reason    string    `json:"reason"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+type NoShowReviewAdminView struct {
+	CleanerID uint `json:"cleaner_id"`
+	ConfirmedNoShows int `json:"confirmed_no_shows"`
+	LastConfirmedAt time.Time `json:"last_confirmed_at"`
+}

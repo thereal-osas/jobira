@@ -325,23 +325,18 @@ func TestCanApply_MonetisationDisabled(t *testing.T) {
 		usage: &UserUsage{
 			UserID:               5,
 			ApplicationCount:     999,
+			FreeApplicationsUsed: 999,
 			FreeApplicationLimit: 5,
 			MonetisationEnabled:  false,
 		},
 	}
 
-	service := NewService(repo)
-
-	err := service.CanApply(
-		context.Background(),
-		5,
+	err := NewService(repo).CanApply(
+		context.Background(), 5,
 	)
 
-	if err != nil {
-		t.Fatalf(
-			"expected unrestricted access got %v",
-			err,
-		)
+	if !errors.Is(err, ErrApplicationLimitReached) {
+		t.Fatalf("expected exhausted allowance, got %v", err)
 	}
 }
 
@@ -506,6 +501,7 @@ func TestCanApply_NoSubscriptionFreeLimitReached(
 			usage: &UserUsage{
 				UserID:               5,
 				ApplicationCount:     5,
+				FreeApplicationsUsed: 5,
 				FreeApplicationLimit: 5,
 				MonetisationEnabled:  true,
 			},
@@ -537,6 +533,7 @@ func TestCanApply_NoSubscriptionFreeAccessAllowed(
 			usage: &UserUsage{
 				UserID:               5,
 				ApplicationCount:     4,
+				FreeApplicationsUsed: 4,
 				FreeApplicationLimit: 5,
 				MonetisationEnabled:  true,
 			},

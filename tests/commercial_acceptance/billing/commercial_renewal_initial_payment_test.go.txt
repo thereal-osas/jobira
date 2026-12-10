@@ -1,0 +1,144 @@
+package billing
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stripe/stripe-go/v86"
+	stripeinvoice "github.com/stripe/stripe-go/v86/invoice"
+)
+
+func TestCommercialRenewalInitialPayment(t *testing.T) {
+	databaseURL := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+	invoiceID := os.Getenv("JOBIRA_RENEWAL_INITIAL_INVOICE")
+	customerID := os.Getenv("JOBIRA_RENEWAL_CUSTOMER")
+	subscriptionID := os.Getenv("JOBIRA_RENEWAL_SUBSCRIPTION")
+
+	if !strings.Contains(databaseURL, "@localhost:5433/jobira_test?") ||
+		!strings.HasPrefix(key, "sk_test_") ||
+		!strings.HasPrefix(invoiceID, "in_") ||
+		!strings.HasPrefix(customerID, "cus_") ||
+		!strings.HasPrefix(subscriptionID, "sub_") ||
+		!commercialReferralBillingReleased {
+		t.Fatal("Unsafe or incomplete acceptance environment")
+	}
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		90*time.Second,
+	)
+	defer cancel()
+
+	stripe.Key = key
+
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	repository := &SQLRepository{db: db}
+
+	service := NewService(
+		repository,
+		StripeConfig{SecretKey: key},
+		nil,
+		nil,
+	)
+
+	params := &stripe.InvoiceParams{}
+	params.Context = ctx
+
+	invoice, err := stripeinvoice.Get(invoiceID, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if invoice.Livemode ||
+		invoice.ID != invoiceID ||
+		invoice.Customer == nil ||
+		invoice.Customer.ID != customerID ||
+		invoice.Parent == nil ||
+		invoice.Parent.SubscriptionDetails == nil ||
+		invoice.Parent.SubscriptionDetails.Subscription == nil ||
+		invoice.Parent.SubscriptionDetails.Subscription.ID != subscriptionID ||
+		string(invoice.Status) != "paid" ||
+		string(invoice.BillingReason) != "subscription_create" ||
+		string(invoice.Currency) != "gbp" ||
+		invoice.AmountPaid != 899 ||
+		invoice.Total != 899 ||
+		invoice.AmountRemaining != 0 ||
+		len(invoice.Discounts) != 0 {
+		t.Fatal("Initial referrer invoice mismatch")
+	}
+
+	t.Log("GREEN: actual initial referrer payment verified")
+
+	raw, err := json.Marshal(invoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	event := stripe.Event{
+		Type: "invoice.paid",
+		Data: &stripe.EventData{Raw: raw},
+	}
+
+	if err := service.handleVerifiedWebhookEvent(
+		ctx, event,
+	); err != nil {
+		t.Fatalf("Initial payment processing: %v", err)
+	}
+
+	t.Log("GREEN: initial referrer invoice processed")
+
+	var count int
+
+	err = db.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_subscription_payments
+        WHERE user_id = 2744
+          AND stripe_invoice_id = $1
+    `, invoiceID).Scan(&count)
+
+	if err != nil || count != 1 {
+		t.Fatalf(
+			"Initial payment persistence: count=%d error=%v",
+			count, err,
+		)
+	}
+
+	t.Log("GREEN: initial payment persisted exactly once")
+
+	var status string
+	var percentage int
+
+	err = db.QueryRowContext(ctx, `
+        SELECT status, discount_percentage
+        FROM commercial_referral_discount_rewards
+        WHERE id = 2
+          AND beneficiary_user_id = 2744
+          AND reward_kind = 'earned'
+    `).Scan(&status, &percentage)
+
+	if err != nil || status != "available" || percentage != 20 {
+		t.Fatalf(
+			"Earned reward changed: status=%s percentage=%d error=%v",
+			status, percentage, err,
+		)
+	}
+
+	t.Log("GREEN: earned 20 percent reward remains available")
+	t.Log("GREEN: referrer ready for discounted renewal")
+}

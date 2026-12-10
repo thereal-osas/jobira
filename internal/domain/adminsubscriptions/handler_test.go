@@ -253,6 +253,21 @@ func TestHandler_CreatePlan_InternalServerError(
 }
 
 func TestHandler_UpdatePlan_Success(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("PUT", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.UpdatePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	repo := &mockRepository{
 		updatePlanFn: func(
 			context.Context,
@@ -302,6 +317,21 @@ func TestHandler_UpdatePlan_Success(t *testing.T) {
 }
 
 func TestHandler_UpdatePlan_InvalidID(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("PUT", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.UpdatePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	handler := NewHandler(
 		NewService(&mockRepository{}),
 	)
@@ -332,6 +362,21 @@ func TestHandler_UpdatePlan_InvalidID(t *testing.T) {
 }
 
 func TestHandler_UpdatePlan_InvalidBody(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("PUT", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.UpdatePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	handler := NewHandler(
 		NewService(&mockRepository{}),
 	)
@@ -364,6 +409,21 @@ func TestHandler_UpdatePlan_InvalidBody(t *testing.T) {
 func TestHandler_UpdatePlan_InvalidInput(
 	t *testing.T,
 ) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("PUT", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.UpdatePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	handler := NewHandler(
 		NewService(&mockRepository{}),
 	)
@@ -399,6 +459,21 @@ func TestHandler_UpdatePlan_InvalidInput(
 }
 
 func TestHandler_UpdatePlan_NotFound(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("PUT", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.UpdatePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	repo := &mockRepository{
 		updatePlanFn: func(
 			context.Context,
@@ -443,6 +518,21 @@ func TestHandler_UpdatePlan_NotFound(t *testing.T) {
 }
 
 func TestHandler_DisablePlan_Success(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("DELETE", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.DisablePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	repo := &mockRepository{
 		disablePlanFn: func(
 			context.Context,
@@ -482,6 +572,21 @@ func TestHandler_DisablePlan_Success(t *testing.T) {
 }
 
 func TestHandler_DisablePlan_InvalidID(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("DELETE", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.DisablePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	handler := NewHandler(
 		NewService(&mockRepository{}),
 	)
@@ -512,6 +617,21 @@ func TestHandler_DisablePlan_InvalidID(t *testing.T) {
 }
 
 func TestHandler_DisablePlan_NotFound(t *testing.T) {
+
+	if subscriptionPlanChangesLocked() {
+		handler := &Handler{}
+		req := httptest.NewRequest("DELETE", "/plans/1", nil)
+		rec := httptest.NewRecorder()
+
+		handler.DisablePlan(rec, req)
+
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected launch restriction 409, got %d", rec.Code)
+		}
+
+		return
+	}
+
 	repo := &mockRepository{
 		disablePlanFn: func(
 			context.Context,
@@ -820,6 +940,40 @@ func TestHandler_UpdateUserSubscription_InvalidStatus(
 			"expected status %d, got %d",
 			http.StatusBadRequest,
 			rec.Code,
+		)
+	}
+}
+func TestHandler_UpdateUserSubscription_StripeManagedConflict(t *testing.T) {
+	repo := &mockRepository{
+		createOrUpdateUserSubscriptionFn: func(
+			context.Context,
+			uint,
+			uint,
+			string,
+		) error {
+			return ErrStripeManagedSubscription
+		},
+	}
+
+	handler := NewHandler(NewService(repo))
+
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/admin/subscriptions/users/8",
+		bytes.NewBufferString(`{"plan_id":2,"status":"active"}`),
+	)
+
+	req = adminSubscriptionsRequestWithParam(req, "userID", "8")
+
+	rec := httptest.NewRecorder()
+	handler.UpdateUserSubscription(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusConflict,
+			rec.Code,
+			rec.Body.String(),
 		)
 	}
 }

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	jobsdomain "github.com/rodrigueghenda/jobira/internal/domain/jobs"
+	"github.com/rodrigueghenda/jobira/internal/domain/profilemedia"
 	reputationdomain "github.com/rodrigueghenda/jobira/internal/domain/reputation"
 	usersdomain "github.com/rodrigueghenda/jobira/internal/domain/users"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
@@ -20,6 +22,10 @@ type Handler struct {
 
 type DashboardMessage struct {
 	Message string `json:"message"`
+}
+
+type moderateMediaRequest struct {
+	Reason string `json:"reason"`
 }
 
 func NewHandler(service *Service) *Handler {
@@ -207,9 +213,15 @@ func (h *Handler) ReactivateUser(
 		return
 	}
 
+	currentUser, identityErr := identity.FromContext(r.Context())
+	if identityErr != nil || currentUser.UserID == 0 {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
 	user, err := h.service.ReactivateUser(
 		r.Context(),
-		userID,
+		userID, currentUser.UserID,
 	)
 	if err != nil {
 		switch {
@@ -292,6 +304,76 @@ func (h *Handler) ListJobs(w http.ResponseWriter, r *http.Request) {
 		http.StatusOK,
 		result,
 	)
+}
+
+func (h *Handler) ApprovedMedia(w http.ResponseWriter, r *http.Request) {
+	h.moderateMedia(w, r, profilemedia.ModerationApproved)
+}
+
+func (h *Handler) RejectMedia(w http.ResponseWriter, r *http.Request) {
+	h.moderateMedia(w, r, profilemedia.ModerationRejected)
+}
+
+func (h *Handler) moderateMedia(w http.ResponseWriter, r *http.Request, status profilemedia.ModerationStatus,
+) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil || currentUser.UserID == 0 {
+		response.Error(w, http.StatusUnauthorized, "unautorized")
+		return
+	}
+
+	mediaID, err := strconv.ParseUint(
+		chi.URLParam(r, "mediaID"), 10, 64,
+	)
+	if err != nil || mediaID == 0 {
+		response.Error(w, http.StatusBadRequest, "invalid media id")
+		return
+	}
+
+	var req moderateMediaRequest
+
+	if r.Body != nil {
+		err = json.NewDecoder(r.Body).Decode(&req)
+		if err != nil {
+			response.Error(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+
+	req.Reason = strings.TrimSpace(req.Reason)
+
+	if status == profilemedia.ModerationRejected && req.Reason == "" {
+		response.Error(w, http.StatusBadRequest, "rejection reason required")
+		return
+	}
+
+	err = h.service.ModerateMedia(
+		r.Context(),
+		uint(mediaID),
+		currentUser.UserID,
+		status,
+		req.Reason,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, profilemedia.ErrInvalidInput),
+			errors.Is(err, profilemedia.ErrInvalidModerationDecision):
+			response.Error(w, http.StatusBadRequest, err.Error())
+
+		case errors.Is(err, profilemedia.ErrMediaNotFound):
+			response.Error(w, http.StatusNotFound, "media not found")
+
+		default:
+			response.Error(w, http.StatusInternalServerError, "failed to moderate media")
+		}
+		return
+	}
+
+	response.JSON(w, http.StatusOK, map[string]interface{}{
+		"media_id": mediaID,
+		"status":   status,
+		"message":  "media moderation completed",
+	})
 }
 
 func parseAdminJobFilters(

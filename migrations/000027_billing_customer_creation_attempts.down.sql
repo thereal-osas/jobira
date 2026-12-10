@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS public.billing_customer_creation_attempts;

@@ -239,7 +239,8 @@ func TestSQLRepository_GetConversationByID_Success(
 	query := regexp.QuoteMeta(`
 		SELECT 
 			id, 
-			booking_id, 
+			COALESCE(booking_id, 0),
+			application_id,
 			client_id,
 			cleaner_id,
 			status, 
@@ -256,7 +257,7 @@ func TestSQLRepository_GetConversationByID_Success(
 			sqlmock.NewRows(
 				[]string{
 					"id",
-					"booking_id",
+					"booking_id", "application_id",
 					"client_id",
 					"cleaner_id",
 					"status",
@@ -266,7 +267,7 @@ func TestSQLRepository_GetConversationByID_Success(
 				},
 			).AddRow(
 				1,
-				5,
+				5, nil,
 				10,
 				11,
 				"active",
@@ -316,7 +317,8 @@ func TestSQLRepository_GetConversationByID_NotFound(
 	query := regexp.QuoteMeta(`
 		SELECT 
 			id, 
-			booking_id, 
+			COALESCE(booking_id, 0),
+			application_id,
 			client_id,
 			cleaner_id,
 			status, 
@@ -359,7 +361,8 @@ func TestSQLRepository_GetConversationByID_DatabaseError(
 	query := regexp.QuoteMeta(`
 		SELECT 
 			id, 
-			booking_id, 
+			COALESCE(booking_id, 0),
+			application_id,
 			client_id,
 			cleaner_id,
 			status, 
@@ -398,7 +401,8 @@ func TestSQLRepository_GetConversationByBookingID_Success(
 	query := regexp.QuoteMeta(`
 		SELECT
 			id, 
-			booking_id,
+			COALESCE(booking_id, 0),
+			application_id,
 			client_id,
 			cleaner_id, 
 			status, 
@@ -415,7 +419,7 @@ func TestSQLRepository_GetConversationByBookingID_Success(
 			sqlmock.NewRows(
 				[]string{
 					"id",
-					"booking_id",
+					"booking_id", "application_id",
 					"client_id",
 					"cleaner_id",
 					"status",
@@ -425,7 +429,7 @@ func TestSQLRepository_GetConversationByBookingID_Success(
 				},
 			).AddRow(
 				1,
-				5,
+				5, nil,
 				10,
 				11,
 				"active",
@@ -469,7 +473,8 @@ func TestSQLRepository_GetConversationByBookingID_NotFound(
 	query := regexp.QuoteMeta(`
 		SELECT
 			id, 
-			booking_id,
+			COALESCE(booking_id, 0),
+			application_id,
 			client_id,
 			cleaner_id, 
 			status, 
@@ -513,7 +518,8 @@ func TestSQLRepository_GetConversationByBookingID_Error(
 	query := regexp.QuoteMeta(`
 		SELECT
 			id, 
-			booking_id,
+			COALESCE(booking_id, 0),
+			application_id,
 			client_id,
 			cleaner_id, 
 			status, 
@@ -544,7 +550,7 @@ func TestSQLRepository_GetConversationByBookingID_Error(
 func conversationSummaryColumns() []string {
 	return []string{
 		"id",
-		"booking_id",
+		"booking_id", "application_id",
 		"client_id",
 		"cleaner_id",
 		"status",
@@ -575,7 +581,7 @@ func TestSQLRepository_ListConversationByUserID_Success(
 				conversationSummaryColumns(),
 			).AddRow(
 				1,
-				5,
+				5, nil,
 				10,
 				11,
 				"active",
@@ -588,7 +594,7 @@ func TestSQLRepository_ListConversationByUserID_Success(
 				now,
 			).AddRow(
 				2,
-				6,
+				6, nil,
 				10,
 				12,
 				"active",
@@ -718,7 +724,7 @@ func TestSQLRepository_ListConversationByUserID_ScanError(
 				conversationSummaryColumns(),
 			).AddRow(
 				"invalid-id",
-				5,
+				5, nil,
 				10,
 				11,
 				"active",
@@ -756,7 +762,7 @@ func TestSQLRepository_ListConversationByUserID_RowsError(
 	).
 		AddRow(
 			1,
-			5,
+			5, nil,
 			10,
 			11,
 			"active",
@@ -817,6 +823,14 @@ func TestSQLRepository_CreateMessage_Success(t *testing.T) {
 	}
 
 	mock.ExpectBegin()
+
+	mock.ExpectQuery(
+		`(?s)SELECT CASE.*application_id IS NULL.*FROM conversations c.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner`,
+	).
+		WithArgs(message.ConversationID, message.SenderID).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"allowed"}).AddRow(true),
+		)
 
 	mock.ExpectQuery(
 		`(?s)INSERT INTO messages.*RETURNING.*id.*is_read.*read_at.*created_at.*updated_at`,
@@ -916,6 +930,14 @@ func TestSQLRepository_CreateMessage_InsertFails(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(
+		`(?s)SELECT CASE.*application_id IS NULL.*FROM conversations c.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner`,
+	).
+		WithArgs(message.ConversationID, message.SenderID).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"allowed"}).AddRow(true),
+		)
+
+	mock.ExpectQuery(
 		`(?s)INSERT INTO messages.*RETURNING.*id.*is_read.*read_at.*created_at.*updated_at`,
 	).
 		WithArgs(
@@ -957,6 +979,14 @@ func TestSQLRepository_CreateMessage_UpdateFails(t *testing.T) {
 	}
 
 	mock.ExpectBegin()
+
+	mock.ExpectQuery(
+		`(?s)SELECT CASE.*application_id IS NULL.*FROM conversations c.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner`,
+	).
+		WithArgs(message.ConversationID, message.SenderID).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"allowed"}).AddRow(true),
+		)
 
 	mock.ExpectQuery(
 		`(?s)INSERT INTO messages.*RETURNING.*id.*is_read.*read_at.*created_at.*updated_at`,
@@ -1027,6 +1057,14 @@ func TestSQLRepository_CreateMessage_RowsAffectedFails(
 	}
 
 	mock.ExpectBegin()
+
+	mock.ExpectQuery(
+		`(?s)SELECT CASE.*application_id IS NULL.*FROM conversations c.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner`,
+	).
+		WithArgs(message.ConversationID, message.SenderID).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"allowed"}).AddRow(true),
+		)
 
 	mock.ExpectQuery(
 		`(?s)INSERT INTO messages.*RETURNING.*id.*is_read.*read_at.*created_at.*updated_at`,
@@ -1100,6 +1138,14 @@ func TestSQLRepository_CreateMessage_ConversationNotFound(
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(
+		`(?s)SELECT CASE.*application_id IS NULL.*FROM conversations c.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner`,
+	).
+		WithArgs(message.ConversationID, message.SenderID).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"allowed"}).AddRow(true),
+		)
+
+	mock.ExpectQuery(
 		`(?s)INSERT INTO messages.*RETURNING.*id.*is_read.*read_at.*created_at.*updated_at`,
 	).
 		WithArgs(
@@ -1168,6 +1214,14 @@ func TestSQLRepository_CreateMessage_CommitFails(t *testing.T) {
 	}
 
 	mock.ExpectBegin()
+
+	mock.ExpectQuery(
+		`(?s)SELECT CASE.*application_id IS NULL.*FROM conversations c.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner`,
+	).
+		WithArgs(message.ConversationID, message.SenderID).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"allowed"}).AddRow(true),
+		)
 
 	mock.ExpectQuery(
 		`(?s)INSERT INTO messages.*RETURNING.*id.*is_read.*read_at.*created_at.*updated_at`,

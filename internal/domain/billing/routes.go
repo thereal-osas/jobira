@@ -17,6 +17,7 @@ func RegisterRoutes(
 		r.Post("/checkout", handler.CreateCheckoutSession)
 		r.Post("/portal", handler.CreateBillingPortalSession)
 		r.Post("/promo/validate", handler.ValidatePromoCode)
+		r.Post("/company/seats/purchase", handler.PurchaseCompanySeats)
 	})
 
 	r.Post("/stripe/webhook", handler.StripeWebhook)

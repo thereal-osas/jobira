@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
@@ -452,6 +451,7 @@ func TestHandler_BookAgain_Success(t *testing.T) {
 				CleanerID:         input.CleanerID,
 				JobID:             input.JobID,
 				ScheduledAt:       input.ScheduledAt,
+				ScheduledEndAt:    &input.ScheduledEndAt,
 				Status:            input.Status,
 				Message:           input.Message,
 			}, nil
@@ -639,13 +639,11 @@ func TestHandler_BookAgain_InternalServerError(t *testing.T) {
 			}, nil
 		},
 
-		createRepeatBookingsFn: func(
-			context.Context,
-			*BookingSnapshot,
-			time.Time,
-			time.Time,
-		) (uint, error) {
-			return 0, expectedErr
+		createBookAgainTransactionFn: func(
+			ctx context.Context,
+			input BookAgainTransaction,
+		) (*RepeatBookingRequest, error) {
+			return nil, expectedErr
 		},
 	}
 

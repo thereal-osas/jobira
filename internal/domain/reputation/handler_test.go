@@ -461,3 +461,48 @@ func TestRegisterRoutes_MissingCleanerID(t *testing.T) {
 		)
 	}
 }
+
+func TestHandler_SoloLeaderboard_UsesSoloAccountType(t *testing.T) {
+	repositoryCalled := false
+
+	repository := &mockRepository{
+		listLeaderboardFn: func(
+			ctx context.Context,
+			filters LeaderboardFilters,
+		) ([]LeaderboardEntry, error) {
+			repositoryCalled = true
+
+			if filters.AccountType != "solo" {
+				t.Fatalf(
+					"expected solo account type, got %q",
+					filters.AccountType,
+				)
+			}
+
+			return []LeaderboardEntry{}, nil
+		},
+	}
+
+	router := newReputationTestRouter(repository)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/reputation/leaderboard/solo",
+		nil,
+	)
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected HTTP 200, got %d; body: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if !repositoryCalled {
+		t.Fatal("expected leaderboard repository to be called")
+	}
+}

@@ -1,0 +1,7 @@
+DROP INDEX commercial_referral_auth_expired_lookup;
+
+DROP INDEX commercial_referral_auth_live_reward;
+
+ALTER TABLE commercial_referral_payment_authorizations
+ADD CONSTRAINT commercial_referral_payment_authorizations_reward_id_key
+UNIQUE (reward_id);

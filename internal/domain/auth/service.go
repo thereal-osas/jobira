@@ -24,18 +24,14 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 	req.Password = strings.TrimSpace(req.Password)
-	req.Role = strings.TrimSpace(strings.ToLower(req.Role))
 
 	if req.FullName == "" || req.Email == "" || req.Password == "" {
 		return nil, ErrInvalidInput
 	}
 
-	if req.Role == "" {
-		req.Role = RoleClient
-	}
-
-	if req.Role != RoleClient && req.Role != RoleCleaner {
-		return nil, ErrInvalidRole
+	family, role, err := resolveRegistrationFamily(req.AccountFamily)
+	if err != nil {
+		return nil, err
 	}
 
 	hashedPassword, err := password.Hash(req.Password)
@@ -44,10 +40,11 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	}
 
 	user := &User{
-		FullName:     req.FullName,
-		Email:        req.Email,
-		PasswordHash: hashedPassword,
-		Role:         req.Role,
+		FullName:      req.FullName,
+		Email:         req.Email,
+		PasswordHash:  hashedPassword,
+		Role:          role,
+		AccountFamily: family,
 	}
 
 	if err := s.repo.CreateUser(ctx, user); err != nil {
@@ -62,11 +59,12 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	return &AuthResponse{
 		Token: token,
 		User: UserPayload{
-			ID:         user.ID,
-			FullName:   user.FullName,
-			Email:      user.Email,
-			Role:       user.Role,
-			PublicCode: user.PublicCode,
+			ID:            user.ID,
+			FullName:      user.FullName,
+			Email:         user.Email,
+			Role:          user.Role,
+			AccountFamily: user.AccountFamily,
+			PublicCode:    user.PublicCode,
 		},
 	}, nil
 }
@@ -92,6 +90,28 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 		return nil, ErrAccountSuspended
 	}
 
+	if req.AccountFamily != "" {
+		family, role, err :=
+			validateLegacyFamilySelection(user, req.AccountFamily)
+		if err != nil {
+			return nil, err
+		}
+
+		selector, ok := s.repo.(legacyFamilySelector)
+		if !ok {
+			return nil, ErrAccountFamilyConflict
+		}
+
+		if err := selector.SelectLegacyAccountFamily(
+			ctx, user.ID, role, family,
+		); err != nil {
+			return nil, err
+		}
+
+		user.AccountFamily = family
+		user.Role = role
+	}
+
 	token, err := s.issuer.Generate(user.ID, user.Email, user.Role)
 	if err != nil {
 		return nil, err
@@ -100,11 +120,12 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 	return &AuthResponse{
 		Token: token,
 		User: UserPayload{
-			ID:         user.ID,
-			FullName:   user.FullName,
-			Email:      user.Email,
-			Role:       user.Role,
-			PublicCode: user.PublicCode,
+			ID:            user.ID,
+			FullName:      user.FullName,
+			Email:         user.Email,
+			Role:          user.Role,
+			AccountFamily: user.AccountFamily,
+			PublicCode:    user.PublicCode,
 		},
 	}, nil
 }

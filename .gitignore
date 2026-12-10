@@ -31,3 +31,16 @@ frontend/.tanstack/
 /IMPLEMENTATION_PLAN.md
 /LAUNCH_PLAYBOOK.md
 /TESTING.md
+
+# Local builds and database backups
+*.exe
+*.dump
+*.bak
+*.backup
+
+# Temporary development output
+test-errors.txt
+/-d
+/um
+
+/backups/

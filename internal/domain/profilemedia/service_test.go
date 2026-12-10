@@ -115,6 +115,48 @@ func (m *mockRepository) CanManageCompany(
 	return true, nil
 }
 
+func (m *mockRepository) ListApprovedByUserID(
+	ctx context.Context,
+	userID uint,
+) ([]ProfileMedia, error) {
+	return m.ListByUserID(ctx, userID)
+}
+
+func (m *mockRepository) ListApprovedByCompanyID(
+	ctx context.Context,
+	companyID uint,
+) ([]ProfileMedia, error) {
+	return m.ListByCompanyID(ctx, companyID)
+}
+
+func (m *mockRepository) ListAllByUserID(
+	ctx context.Context,
+	userID uint,
+) ([]ProfileMedia, error) {
+	return m.ListByUserID(ctx, userID)
+}
+
+func (m *mockRepository) GetBySourceUploadKey(
+	ctx context.Context,
+	sourceUploadKey string,
+) (*ProfileMedia, error) {
+	return nil, ErrMediaNotFound
+}
+
+type mockMediaURLSigner struct {
+	signFn func(context.Context, string) (string, error)
+}
+
+func (m *mockMediaURLSigner) CreateDownloadURL(
+	ctx context.Context,
+	objectKey string,
+) (string, error) {
+	if m.signFn != nil {
+		return m.signFn(ctx, objectKey)
+	}
+	return "", nil
+}
+
 func TestService_CreateForUser_Success(t *testing.T) {
 	repo := &mockRepository{
 		countByUserAndTypeFn: func(
@@ -546,8 +588,9 @@ func TestService_ListForUser_Success(t *testing.T) {
 		) ([]ProfileMedia, error) {
 			return []ProfileMedia{
 				{
-					ID:        1,
-					MediaType: MediaTypePortfolio,
+					ID:               1,
+					MediaType:        MediaTypePortfolio,
+					ModerationStatus: ModerationApproved,
 				},
 			}, nil
 		},
@@ -579,8 +622,9 @@ func TestService_ListForCompany_Success(t *testing.T) {
 		) ([]ProfileMedia, error) {
 			return []ProfileMedia{
 				{
-					ID:        1,
-					MediaType: MediaTypeCompanyLogo,
+					ID:               1,
+					MediaType:        MediaTypeCompanyLogo,
+					ModerationStatus: ModerationApproved,
 				},
 			}, nil
 		},
@@ -897,3 +941,296 @@ func TestValidateMediaLimit(t *testing.T) {
 }
 
 var _ Repository = (*mockRepository)(nil)
+
+func TestService_SignApprovedMedia_Security(t *testing.T) {
+	tests := []struct {
+		name       string
+		status     ModerationStatus
+		storageKey string
+		wantSigned bool
+		wantCalls  int
+	}{
+		{
+			name:       "approved image receives signed URL",
+			status:     ModerationApproved,
+			storageKey: "media/users/15/approved.jpg",
+			wantSigned: true,
+			wantCalls:  1,
+		},
+		{
+			name:       "pending image never receives signed URL",
+			status:     ModerationPending,
+			storageKey: "media/users/15/pending.jpg",
+			wantCalls:  0,
+		},
+		{
+			name:       "rejected image never receives signed URL",
+			status:     ModerationRejected,
+			storageKey: "media/users/15/rejected.jpg",
+			wantCalls:  0,
+		},
+		{
+			name:      "approved image without storage key",
+			status:    ModerationApproved,
+			wantCalls: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+
+			service := NewService(&mockRepository{})
+			service.SetMediaURLSigner(&mockMediaURLSigner{
+				signFn: func(
+					ctx context.Context,
+					key string,
+				) (string, error) {
+					calls++
+
+					if key != tt.storageKey {
+						t.Fatalf(
+							"unexpected storage key %q",
+							key,
+						)
+					}
+
+					return "https://example.com/signed-image", nil
+				},
+			})
+
+			items := []ProfileMedia{
+				{
+					ID:               15,
+					ModerationStatus: tt.status,
+					StorageKey:       tt.storageKey,
+					URL:              "https://example.com/old-url",
+				},
+			}
+
+			result, err := service.signApprovedMedia(
+				context.Background(),
+				items,
+			)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if calls != tt.wantCalls {
+				t.Fatalf(
+					"expected %d signing calls, got %d",
+					tt.wantCalls,
+					calls,
+				)
+			}
+
+			if tt.wantSigned {
+				if len(result) != 1 {
+					t.Fatalf("expected one approved image, got %d", len(result))
+				}
+
+				if result[0].URL != "https://example.com/signed-image" {
+					t.Fatalf("expected signed URL, got %q", result[0].URL)
+				}
+			} else if tt.status != ModerationApproved {
+				if len(result) != 0 {
+					t.Fatalf("expected no unapproved images, got %d", len(result))
+				}
+			} else {
+				if len(result) != 1 || result[0].URL != "" {
+					t.Fatalf("expected approved image without a URL, got %+v", result)
+				}
+			}
+		})
+	}
+}
+
+func TestService_SignApprovedMedia_SigningFailure(t *testing.T) {
+	expectedErr := errors.New("S3 signing failed")
+
+	service := NewService(&mockRepository{})
+	service.SetMediaURLSigner(&mockMediaURLSigner{
+		signFn: func(
+			context.Context,
+			string,
+		) (string, error) {
+			return "", expectedErr
+		},
+	})
+
+	_, err := service.signApprovedMedia(
+		context.Background(),
+		[]ProfileMedia{
+			{
+				ID:               6,
+				ModerationStatus: ModerationApproved,
+				StorageKey:       "media/users/15/photo.jpg",
+			},
+		},
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf(
+			"expected signing error, got %v",
+			err,
+		)
+	}
+}
+
+func TestService_SignApprovedMedia_NoSigner(t *testing.T) {
+	service := NewService(&mockRepository{})
+
+	result, err := service.signApprovedMedia(
+		context.Background(),
+		[]ProfileMedia{
+			{
+				ID:               6,
+				ModerationStatus: ModerationApproved,
+				StorageKey:       "media/users/15/photo.jpg",
+				URL:              "https://example.com/old-url",
+			},
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result[0].URL != "" {
+		t.Fatalf(
+			"expected empty URL without signer, got %q",
+			result[0].URL,
+		)
+	}
+}
+
+func TestService_ListForUser_SignsOnlyApproved(t *testing.T) {
+	signingCalls := 0
+
+	repo := &mockRepository{
+		listByUserIDFn: func(
+			_ context.Context,
+			userID uint,
+		) ([]ProfileMedia, error) {
+			if userID != 15 {
+				t.Fatalf("expected user 15, got %d", userID)
+			}
+
+			return []ProfileMedia{
+				{
+					ID:               6,
+					ModerationStatus: ModerationApproved,
+					StorageKey:       "media/users/15/approved.jpg",
+				},
+				{
+					ID:               8,
+					ModerationStatus: ModerationPending,
+					StorageKey:       "media/users/15/pending.jpg",
+				},
+				{
+					ID:               7,
+					ModerationStatus: ModerationRejected,
+					StorageKey:       "media/users/15/rejected.jpg",
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repo)
+	service.SetMediaURLSigner(&mockMediaURLSigner{
+		signFn: func(
+			_ context.Context,
+			key string,
+		) (string, error) {
+			signingCalls++
+
+			if key != "media/users/15/approved.jpg" {
+				t.Fatalf("attempted to sign unapproved key %q", key)
+			}
+
+			return "https://example.com/approved-signed", nil
+		},
+	})
+
+	items, err := service.ListForUser(context.Background(), 15)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if signingCalls != 1 {
+		t.Fatalf("expected one signing call, got %d", signingCalls)
+	}
+
+	if len(items) != 1 {
+		t.Fatalf(
+			"expected only one approved image, got %d",
+			len(items),
+		)
+	}
+
+	if items[0].ID != 6 {
+		t.Fatalf(
+			"expected approved image ID 6, got %d",
+			items[0].ID,
+		)
+	}
+
+	if items[0].URL != "https://example.com/approved-signed" {
+		t.Fatal("approved image did not receive signed URL")
+	}
+}
+
+func TestService_ListForCompany_SignsApproved(t *testing.T) {
+	signingCalls := 0
+
+	repo := &mockRepository{
+		listByCompanyIDFn: func(
+			_ context.Context,
+			companyID uint,
+		) ([]ProfileMedia, error) {
+			if companyID != 5 {
+				t.Fatalf("expected company 5, got %d", companyID)
+			}
+
+			return []ProfileMedia{
+				{
+					ID:               20,
+					ModerationStatus: ModerationApproved,
+					StorageKey:       "media/companies/5/logo.jpg",
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repo)
+	service.SetMediaURLSigner(&mockMediaURLSigner{
+		signFn: func(
+			_ context.Context,
+			key string,
+		) (string, error) {
+			signingCalls++
+
+			if key != "media/companies/5/logo.jpg" {
+				t.Fatalf("unexpected company key %q", key)
+			}
+
+			return "https://example.com/company-signed", nil
+		},
+	})
+
+	items, err := service.ListForCompany(context.Background(), 5)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(items) != 1 {
+		t.Fatalf("expected one company image, got %d", len(items))
+	}
+
+	if signingCalls != 1 {
+		t.Fatalf("expected one signing call, got %d", signingCalls)
+	}
+
+	if items[0].URL != "https://example.com/company-signed" {
+		t.Fatal("company image did not receive signed URL")
+	}
+}

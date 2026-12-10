@@ -10,20 +10,29 @@ const (
 )
 
 type Job struct {
-	ID          uint      `json:"id"`
-	ClientID    uint      `json:"client_id"`
-	CompanyID   *uint     `json:"company_id,omitempty"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Location    string    `json:"location"`
-	Latitude    *float64  `json:"latitude,omitempty"`
-	Longitude   *float64  `json:"longitude,omitempty"`
-	JobType     string    `json:"job_type"`
-	ListingType string    `json:"listing_type"`
-	Budget      int       `json:"budget"`
-	Status      string    `json:"status"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	VacancyCount           int    `json:"vacancy_count"`
+	FilledVacancies        int    `json:"filled_vacancies"`
+	RemainingVacancies     int    `json:"remaining_vacancies"`
+	JobPurpose             string `json:"job_purpose,omitempty"`
+	ID                     uint   `json:"id"`
+	ClientID               uint   `json:"client_id"`
+	CompanyID              *uint  `json:"company_id,omitempty"`
+	PropertyID             *uint  `json:"property_id,omitempty"`
+	propertyIDChanged      bool
+	Title                  string    `json:"title"`
+	Description            string    `json:"description"`
+	Location               string    `json:"location"`
+	Latitude               *float64  `json:"latitude,omitempty"`
+	Longitude              *float64  `json:"longitude,omitempty"`
+	JobType                string    `json:"job_type"`
+	ListingType            string    `json:"listing_type"`
+	RepostedFromJobID      *uint     `json:"reposted_from_job_id,omitempty"`
+	IdempotencyKey         *string   `json:"-"`
+	IdempotencyRequestHash *string   `json:"-"`
+	Budget                 int       `json:"budget"`
+	Status                 string    `json:"status"`
+	CreatedAt              time.Time `json:"created_at"`
+	UpdatedAt              time.Time `json:"updated_at"`
 }
 
 type AdminJobFilters struct {

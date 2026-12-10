@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -72,6 +73,17 @@ func (r *SQLRepository) ListPlans(ctx context.Context) ([]AdminSubscriptionPlan,
 }
 
 func (r *SQLRepository) CreatePlan(ctx context.Context, plan *AdminSubscriptionPlan) error {
+	adminID, err := requireAuditAdmin(ctx)
+	if err != nil {
+		return err
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
 	query := `
 		INSERT INTO subscription_plans (
 			name,
@@ -90,7 +102,7 @@ func (r *SQLRepository) CreatePlan(ctx context.Context, plan *AdminSubscriptionP
 	`
 	now := time.Now()
 
-	return r.db.QueryRowContext(
+	err = tx.QueryRowContext(
 		ctx,
 		query,
 		plan.Name,
@@ -107,9 +119,42 @@ func (r *SQLRepository) CreatePlan(ctx context.Context, plan *AdminSubscriptionP
 		&plan.CreatedAt,
 		&plan.UpdatedAt,
 	)
+
+	if err != nil {
+		return err
+	}
+
+	if err := recordSubscriptionAudit(
+		ctx, tx, adminID,
+		"subscription.plan.create",
+		"subscription_plan",
+		plan.ID,
+		nil,
+		subscriptionPlanAuditState(plan),
+	); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *SQLRepository) UpdatePlan(ctx context.Context, plan *AdminSubscriptionPlan) error {
+	adminID, err := requireAuditAdmin(ctx)
+	if err != nil {
+		return err
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	previousPlan, err := lockSubscriptionPlan(ctx, tx, plan.ID)
+	if err != nil {
+		return err
+	}
+
 	query := `
 		UPDATE subscription_plans
 		SET
@@ -125,7 +170,7 @@ func (r *SQLRepository) UpdatePlan(ctx context.Context, plan *AdminSubscriptionP
 		WHERE id = $10
 	`
 
-	result, err := r.db.ExecContext(
+	result, err := tx.ExecContext(
 		ctx,
 		query,
 		plan.Name,
@@ -152,11 +197,37 @@ func (r *SQLRepository) UpdatePlan(ctx context.Context, plan *AdminSubscriptionP
 		return ErrPlanNotFound
 	}
 
-	return nil
+	if err := recordSubscriptionAudit(
+		ctx, tx, adminID,
+		"subscription.plan.update",
+		"subscription_plan",
+		plan.ID,
+		subscriptionPlanAuditState(previousPlan),
+		subscriptionPlanAuditState(plan),
+	); err != nil {
+		return err
+	}
 
+	return tx.Commit()
 }
 
 func (r *SQLRepository) DisablePlan(ctx context.Context, planID uint) error {
+	adminID, err := requireAuditAdmin(ctx)
+	if err != nil {
+		return err
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	previousPlan, err := lockSubscriptionPlan(ctx, tx, planID)
+	if err != nil {
+		return err
+	}
+
 	query := `
 		UPDATE subscription_plans
 		SET is_active = false,
@@ -164,7 +235,7 @@ func (r *SQLRepository) DisablePlan(ctx context.Context, planID uint) error {
 		WHERE id = $2
 	`
 
-	result, err := r.db.ExecContext(ctx, query, time.Now(), planID)
+	result, err := tx.ExecContext(ctx, query, time.Now(), planID)
 	if err != nil {
 		return err
 	}
@@ -178,7 +249,21 @@ func (r *SQLRepository) DisablePlan(ctx context.Context, planID uint) error {
 		return ErrPlanNotFound
 	}
 
-	return nil
+	previousState := subscriptionPlanAuditState(previousPlan)
+	previousPlan.IsActive = false
+
+	if err := recordSubscriptionAudit(
+		ctx, tx, adminID,
+		"subscription.plan.disable",
+		"subscription_plan",
+		planID,
+		previousState,
+		subscriptionPlanAuditState(previousPlan),
+	); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *SQLRepository) ListUserSubscriptions(ctx context.Context) ([]AdminUserSubscription, error) {
@@ -349,26 +434,190 @@ func (r *SQLRepository) GetUserSubscriptions(ctx context.Context, userID uint) (
 	return &sub, nil
 }
 
-func (r *SQLRepository) CreateOrUpdateUserSubscription(ctx context.Context, userID uint, planID uint, status string) error {
+func (r *SQLRepository) CreateOrUpdateUserSubscription(
+	ctx context.Context,
+	userID uint,
+	planID uint,
+	status string,
+) error {
+	adminID, err := requireAuditAdmin(ctx)
+	if err != nil {
+		return err
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// Coordinate with billing and company membership transactions.
+	var lockedUserID uint
+
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT id FROM users WHERE id = $1 FOR UPDATE`,
+		userID,
+	).Scan(&lockedUserID)
+	if err != nil {
+		return err
+	}
+
+	// The generic admin endpoint must not overwrite Stripe-managed billing.
+	var stripeSubscriptionID sql.NullString
+	var existingPlanID sql.NullInt64
+	var existingStatus sql.NullString
+	var existingStart sql.NullTime
+	var existingEnd sql.NullTime
+
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT stripe_subscription_id,
+                plan_id,
+                status,
+                current_period_start,
+                current_period_end
+         FROM user_subscriptions
+         WHERE user_id = $1
+         FOR UPDATE`,
+		userID,
+	).Scan(
+		&stripeSubscriptionID,
+		&existingPlanID,
+		&existingStatus,
+		&existingStart,
+		&existingEnd,
+	)
+
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	if stripeSubscriptionID.Valid &&
+		stripeSubscriptionID.String != "" {
+		return ErrStripeManagedSubscription
+	}
+
 	now := time.Now()
 
-	query := `
-		INSERT INTO user_subscriptions (
-			user_id,
-			plan_id,
-			status,
-			trial_started_at,
-			created_at,
-			updated_at
-		)
-		VALUES ($1, $2, $3, $4, $4, $4)
-		ON CONFLICT (user_id)
-		DO UPDATE SET
-			plan_id = EXCLUDED.plan_id,
-			status = EXCLUDED.status,
-			updated_at = EXCLUDED.updated_at
-	`
+	var periodStart interface{}
+	var periodEnd interface{}
 
-	_, err := r.db.ExecContext(ctx, query, userID, planID, status, now)
-	return err
+	if status == "active" {
+		var interval string
+
+		err = tx.QueryRowContext(
+			ctx,
+			`SELECT billing_interval FROM subscription_plans WHERE id = $1 AND is_active = true FOR SHARE`,
+			planID,
+		).Scan(&interval)
+		if err != nil {
+			return err
+		}
+
+		var oldPlanID uint
+		if existingPlanID.Valid && existingPlanID.Int64 > 0 {
+			oldPlanID = uint(existingPlanID.Int64)
+		}
+
+		start, end, periodErr := selectSubscriptionPeriod(
+			now,
+			interval,
+			oldPlanID,
+			planID,
+			existingStatus.String,
+			existingStart.Time,
+			existingEnd.Time,
+		)
+		if periodErr != nil {
+			return periodErr
+		}
+
+		periodStart = start
+		periodEnd = end
+	}
+
+	query := `
+        INSERT INTO user_subscriptions (
+            user_id,
+            plan_id,
+            status,
+            trial_started_at,
+            current_period_start,
+            current_period_end,
+            created_at,
+            updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $4, $4)
+        ON CONFLICT (user_id)
+        DO UPDATE SET
+            plan_id = EXCLUDED.plan_id,
+            status = EXCLUDED.status,
+            current_period_start = EXCLUDED.current_period_start,
+            current_period_end = EXCLUDED.current_period_end,
+            updated_at = EXCLUDED.updated_at
+        WHERE NULLIF(user_subscriptions.stripe_subscription_id, '') IS NULL
+    `
+
+	result, err := tx.ExecContext(
+		ctx,
+		query,
+		userID,
+		planID,
+		status,
+		now,
+		periodStart,
+		periodEnd,
+	)
+	if err != nil {
+		return err
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrStripeManagedSubscription
+	}
+
+	previousState := map[string]string{}
+
+	if existingPlanID.Valid {
+		previousState["plan_id"] = fmt.Sprint(existingPlanID.Int64)
+	}
+	if existingStatus.Valid {
+		previousState["status"] = existingStatus.String
+	}
+	if existingStart.Valid {
+		previousState["current_period_start"] = existingStart.Time.UTC().Format(time.RFC3339Nano)
+	}
+	if existingEnd.Valid {
+		previousState["current_period_end"] = existingEnd.Time.UTC().Format(time.RFC3339Nano)
+	}
+
+	newState := map[string]string{
+		"plan_id": fmt.Sprint(planID),
+		"status":  status,
+	}
+
+	if start, ok := periodStart.(time.Time); ok {
+		newState["current_period_start"] = start.UTC().Format(time.RFC3339Nano)
+	}
+	if end, ok := periodEnd.(time.Time); ok {
+		newState["current_period_end"] = end.UTC().Format(time.RFC3339Nano)
+	}
+
+	if err := recordSubscriptionAudit(
+		ctx, tx, adminID,
+		"subscription.user.update",
+		"user",
+		userID,
+		previousState,
+		newState,
+	); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }

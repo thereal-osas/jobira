@@ -43,10 +43,6 @@ func (s *Service) CanApply(ctx context.Context, userID uint) error {
 		return err
 	}
 
-	if !foundUsage.MonetisationEnabled {
-		return nil
-	}
-
 	access, err := s.repo.GetUserSubscriptionAccess(ctx, userID)
 	if err != nil {
 		return err
@@ -64,7 +60,7 @@ func (s *Service) CanApply(ctx context.Context, userID uint) error {
 		return nil
 	}
 
-	if foundUsage.ApplicationCount >= foundUsage.FreeApplicationLimit {
+	if foundUsage.FreeApplicationsUsed < 0 || foundUsage.FreeApplicationsUsed >= foundUsage.FreeApplicationLimit {
 		return ErrApplicationLimitReached
 	}
 

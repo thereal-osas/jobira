@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net/http"
+	billingdomain "github.com/rodrigueghenda/jobira/internal/domain/billing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -13,6 +15,7 @@ import (
 )
 
 type App struct {
+	billingService  *billingdomain.Service
 	Cfg             config.Config
 	DB              *sql.DB
 	R               *chi.Mux
@@ -53,6 +56,18 @@ func New(cfg config.Config, db *sql.DB) (*App, error) {
 	app.registerRoutes()
 
 	return app, nil
+}
+
+func (a *App) StartCommercialRecoveryWorker(
+	ctx context.Context,
+) <-chan struct{} {
+	if a == nil || a.billingService == nil {
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
+
+	return a.billingService.StartCommercialRecoveryWorker(ctx)
 }
 
 // orDefault guards against a Config built by hand (e.g. in tests) where a

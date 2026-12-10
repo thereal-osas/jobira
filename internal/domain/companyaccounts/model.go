@@ -7,6 +7,8 @@ type Company struct {
 
 	OwnerID uint `json:"owner_id"`
 
+	AccountType string `json:"account_type"`
+
 	Name string `json:"name"`
 
 	Description string `json:"description"`
@@ -70,4 +72,11 @@ type CompanyMembership struct {
 	Role string `json:"role"`
 
 	Status string `json:"status"`
+}
+
+// CompanySubscriptionAccess describes the subscription
+// entitlements available to a shared cleaner account.
+type CompanySubscriptionAccess struct {
+	PlanType         string `json:"plan_type"`
+	CleanerSeatLimit int    `json:"cleaner_seat_limit"`
 }

@@ -112,11 +112,11 @@ func calculateBadgeProgress(reputation *reputationdomain.CleanerReputation) Badg
 		return badgeProgressTowardsElite(
 			reputation,
 		)
-	case "Expirenced Cleaner":
+	case "Experienced Cleaner":
 		return badgesProgressTowardsTopRated(
 			reputation,
 		)
-	case "Aactive Cleaner":
+	case "Active Cleaner":
 		return badgeProgressTowardsExperienced(
 			reputation,
 		)
@@ -441,10 +441,6 @@ func floatPercentage(
 	target float64,
 ) int {
 	if target <= 0 {
-		return 0
-	}
-
-	if value >= target {
 		return 0
 	}
 

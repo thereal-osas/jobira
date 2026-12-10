@@ -21,27 +21,27 @@ func TestService_GetPostingFee(t *testing.T) {
 		{
 			name:       "domestic",
 			jobType:    "domestic",
-			wantAmount: 500,
+			wantAmount: 299,
 		},
 		{
 			name:       "deep clean",
 			jobType:    "deep_clean",
-			wantAmount: 600,
+			wantAmount: 399,
 		},
 		{
 			name:       "end of tenancy",
 			jobType:    "end_of_tenancy",
-			wantAmount: 700,
+			wantAmount: 499,
 		},
 		{
 			name:       "airbnb",
 			jobType:    "airbnb",
-			wantAmount: 700,
+			wantAmount: 499,
 		},
 		{
 			name:       "commercial",
 			jobType:    "commercial",
-			wantAmount: 1000,
+			wantAmount: 699,
 		},
 	}
 
@@ -81,8 +81,8 @@ func TestService_GetPostingFee_NormalisesJobType(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if result.AmountPence != 700 {
-		t.Fatalf("expected 700 pence, got %d", result.AmountPence)
+	if result.AmountPence != 499 {
+		t.Fatalf("expected 499 pence, got %d", result.AmountPence)
 	}
 }
 
@@ -270,7 +270,7 @@ func TestService_CreateCheckoutSession(t *testing.T) {
 		JobID:       42,
 		UserID:      7,
 		JobType:     JobTypeAirbnb,
-		AmountPence: 700,
+		AmountPence: 499,
 		Currency:    "gbp",
 		Status:      PaymentStatusPending,
 	}
@@ -309,7 +309,7 @@ func TestService_CreateCheckoutSession(t *testing.T) {
 			SuccessURL: "http://localhost:3000/billing/success",
 			CancelURL:  "http://localhost:3000/billing/cancel",
 		},
-		nil,
+		checkoutSecurityJobs(42, 7, JobTypeAirbnb, jobs.StatusPendingPayment),
 		createCheckout,
 	)
 
@@ -366,9 +366,9 @@ func TestService_CreateCheckoutSession(t *testing.T) {
 	}
 
 	if item.PriceData.UnitAmount == nil ||
-		*item.PriceData.UnitAmount != 700 {
+		*item.PriceData.UnitAmount != 499 {
 		t.Fatalf(
-			"expected 700 pence, got %v",
+			"expected 499 pence, got %v",
 			item.PriceData.UnitAmount,
 		)
 	}
@@ -470,7 +470,7 @@ func TestService_CreateCheckoutSession_WrongJob(t *testing.T) {
 			JobID:       99,
 			UserID:      7,
 			JobType:     JobTypeAirbnb,
-			AmountPence: 700,
+			AmountPence: 499,
 			Currency:    "gbp",
 			Status:      PaymentStatusPending,
 		},
@@ -483,7 +483,7 @@ func TestService_CreateCheckoutSession_WrongJob(t *testing.T) {
 			SuccessURL: "http://localhost:3000/success",
 			CancelURL:  "http://localhost:3000/cancel",
 		},
-		nil,
+		checkoutSecurityJobs(42, 7, JobTypeAirbnb, jobs.StatusPendingPayment),
 		func(
 			params *stripe.CheckoutSessionParams,
 		) (*stripe.CheckoutSession, error) {
@@ -528,7 +528,7 @@ func TestService_CreateCheckoutSession_WrongAmount(t *testing.T) {
 			SuccessURL: "http://localhost:3000/success",
 			CancelURL:  "http://localhost:3000/cancel",
 		},
-		nil,
+		checkoutSecurityJobs(42, 7, JobTypeAirbnb, jobs.StatusPendingPayment),
 		func(
 			params *stripe.CheckoutSessionParams,
 		) (*stripe.CheckoutSession, error) {
@@ -560,7 +560,7 @@ func TestService_CreateCheckoutSession_StripeError(t *testing.T) {
 			JobID:       42,
 			UserID:      7,
 			JobType:     JobTypeAirbnb,
-			AmountPence: 700,
+			AmountPence: 499,
 			Currency:    "gbp",
 			Status:      PaymentStatusPending,
 		},
@@ -575,7 +575,7 @@ func TestService_CreateCheckoutSession_StripeError(t *testing.T) {
 			SuccessURL: "http://localhost:3000/success",
 			CancelURL:  "http://localhost:3000/cancel",
 		},
-		nil,
+		checkoutSecurityJobs(42, 7, JobTypeAirbnb, jobs.StatusPendingPayment),
 		func(
 			params *stripe.CheckoutSessionParams,
 		) (*stripe.CheckoutSession, error) {
@@ -601,10 +601,11 @@ func TestService_CreateCheckoutSession_StripeError(t *testing.T) {
 
 func TestService_CompletePayment_Success(t *testing.T) {
 	payment := &PostingPayment{
-		ID:     10,
-		JobID:  25,
-		UserID: 7,
-		Status: PaymentStatusPending,
+		StripeCheckoutSessionID: "cs_test_123",
+		ID:                      10,
+		JobID:                   25,
+		UserID:                  7,
+		Status:                  PaymentStatusPending,
 	}
 
 	setIntentCalled := false
@@ -709,8 +710,10 @@ func TestService_CompletePayment_Success(t *testing.T) {
 
 func TestService_CompletePayment_AlreadyPaid(t *testing.T) {
 	payment := &PostingPayment{
-		ID:     10,
-		Status: PaymentStatusPaid,
+		StripePaymentIntentID:   "pi_test_123",
+		StripeCheckoutSessionID: "cs_test_123",
+		ID:                      10,
+		Status:                  PaymentStatusPaid,
 	}
 
 	setIntentCalled := false
@@ -810,8 +813,9 @@ func TestService_CompletePayment_InvalidStatus(t *testing.T) {
 			sessionID string,
 		) (*PostingPayment, error) {
 			return &PostingPayment{
-				ID:     10,
-				Status: PaymentStatusFailed,
+				StripeCheckoutSessionID: "cs_test_123",
+				ID:                      10,
+				Status:                  PaymentStatusFailed,
 			}, nil
 		},
 	}
@@ -839,8 +843,9 @@ func TestService_CompletePayment_InvalidStatus(t *testing.T) {
 }
 
 type mockJobsRepository struct {
-	job *jobs.Job
-	err error
+	family string
+	job    *jobs.Job
+	err    error
 }
 
 func (m *mockJobsRepository) Create(
@@ -905,11 +910,14 @@ func (m *mockJobsRepository) Search(
 
 func testJobsService() *jobs.Service {
 	repo := &mockJobsRepository{
+		family: "household",
 		job: &jobs.Job{
-			ID:       25,
-			ClientID: 7,
-			JobType:  "domestic",
-			Status:   jobs.StatusOpen,
+			ID:          25,
+			ClientID:    7,
+			JobType:     JobTypeDomestic,
+			ListingType: "shift",
+			JobPurpose:  "personal_cleaning",
+			Status:      jobs.StatusPendingPayment,
 		},
 	}
 
@@ -950,8 +958,8 @@ func TestService_CreatePayment(t *testing.T) {
 		t.Fatalf("expected user ID 7, got %d", result.UserID)
 	}
 
-	if result.AmountPence != 500 {
-		t.Fatalf("expected 500 pence, got %d", result.AmountPence)
+	if result.AmountPence != 299 {
+		t.Fatalf("expected 299 pence, got %d", result.AmountPence)
 	}
 
 	if result.Currency != "gbp" {
@@ -1004,13 +1012,85 @@ func TestService_CreatePayment_UnsupportedJobType(t *testing.T) {
 	}
 }
 
-func (m *mockPaygRepository) ListByUserID(
+func (m *mockPaygRepository) CompletePaymentAtomic(
+	ctx context.Context,
+	paymentID uint,
+	sessionID string,
+	paymentIntentID string,
+) (*PostingPayment, error) {
+	payment, err := m.GetByCheckoutSessionID(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	if payment == nil ||
+		payment.ID != paymentID ||
+		payment.StripeCheckoutSessionID != sessionID {
+		return nil, ErrInvalidPayment
+	}
+
+	if payment.StripePaymentIntentID != "" &&
+		payment.StripePaymentIntentID != paymentIntentID {
+		return nil, ErrInvalidPaymentIntent
+	}
+
+	if payment.Status == PaymentStatusPaid {
+		if payment.StripePaymentIntentID != paymentIntentID {
+			return nil, ErrInvalidPaymentIntent
+		}
+
+		return payment, nil
+	}
+
+	if payment.Status != PaymentStatusPending {
+		return nil, ErrInvalidStatus
+	}
+
+	if err := m.SetStripePaymentIntent(
+		ctx,
+		paymentID,
+		paymentIntentID,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := m.UpdateStatus(
+		ctx,
+		paymentID,
+		PaymentStatusPaid,
+	); err != nil {
+		return nil, err
+	}
+
+	payment.StripePaymentIntentID = paymentIntentID
+	payment.Status = PaymentStatusPaid
+
+	return payment, nil
+}
+
+func (m *mockJobsRepository) ResolvePublishingFamily(
 	ctx context.Context,
 	userID uint,
-) ([]PostingPayment, error) {
+	companyID *uint,
+) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	if m.job == nil ||
+		userID == 0 ||
+		m.job.ClientID != userID ||
+		companyID != nil ||
+		m.family == "" {
+		return "", jobs.ErrForbidden
+	}
+
+	return m.family, nil
+}
+
+func (m *mockPaygRepository) ListByUserID(ctx context.Context, userID uint) ([]PostingPayment, error) {
 	if m.listByUserIDFunc != nil {
 		return m.listByUserIDFunc(ctx, userID)
 	}
-
-	return nil, nil
+	return []PostingPayment{}, nil
 }

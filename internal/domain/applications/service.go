@@ -2,17 +2,27 @@ package applications
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	emaildomain "github.com/rodrigueghenda/jobira/internal/domain/email"
 	notificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/notifications"
 	"github.com/rodrigueghenda/jobira/internal/domain/profiles"
+	reputationdomain "github.com/rodrigueghenda/jobira/internal/domain/reputation"
 	subscriptionaccess "github.com/rodrigueghenda/jobira/internal/domain/subscriptionaccess"
 	usagedomain "github.com/rodrigueghenda/jobira/internal/domain/subscriptions/usage"
 )
 
 type TimeLineRecorder interface {
 	Record(ctx context.Context, applicationID uint, status string, actorUserID uint, note string) error
+}
+
+type VerificationChecker interface {
+	HasCurrentVerification(ctx context.Context, userID uint, verificationType string) (bool, error)
+}
+
+type XPMilestoneAwarder interface {
+	AwardMilestone(ctx context.Context, actorType reputationdomain.XPActorType, actorID uint, event reputationdomain.XPEvent) (bool, error)
 }
 
 type Service struct {
@@ -23,6 +33,9 @@ type Service struct {
 	emailService         *emaildomain.Service
 	subscriptionaccess   *subscriptionaccess.Service
 	timelineRecorder     TimeLineRecorder
+	VerificationChecker  VerificationChecker
+	requireRightToWork   bool
+	XPMilestoneAwarder   XPMilestoneAwarder
 }
 
 func NewService(repo Repository, notificationsService *notificationsdomain.Service, profilesService *profiles.Service, usageService *usagedomain.Service, emailService *emaildomain.Service, subscriptionAccess *subscriptionaccess.Service) *Service {
@@ -38,6 +51,15 @@ func NewService(repo Repository, notificationsService *notificationsdomain.Servi
 
 func (s *Service) SetTimelineRecorder(recorder TimeLineRecorder) {
 	s.timelineRecorder = recorder
+}
+
+func (s *Service) ConfigureRightToWork(checker VerificationChecker, enforce bool) {
+	s.VerificationChecker = checker
+	s.requireRightToWork = enforce
+}
+
+func (s *Service) SetXPMilestoneAwarder(awarder XPMilestoneAwarder) {
+	s.XPMilestoneAwarder = awarder
 }
 
 func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req CreateApplicationRequest) (*Application, error) {
@@ -73,15 +95,22 @@ func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req Cre
 		return nil, ErrJobNotOpen
 	}
 
-	if s.subscriptionaccess != nil {
-		if err := s.subscriptionaccess.EnsureCanApply(ctx, cleanerID); err != nil {
-			return nil, err
+	if s.requireRightToWork {
+		if s.VerificationChecker == nil {
+			return nil, ErrVerificationUnavailable
 		}
-	}
 
-	if s.usageService != nil {
-		if err := s.usageService.CanApply(ctx, cleanerID); err != nil {
-			return nil, err
+		verified, err := s.VerificationChecker.HasCurrentVerification(
+			ctx,
+			cleanerID,
+			"right_to_work",
+		)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrVerificationUnavailable, err)
+		}
+
+		if !verified {
+			return nil, ErrRightToWorkRequired
 		}
 	}
 
@@ -93,33 +122,48 @@ func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req Cre
 		Status:       "pending",
 	}
 
-	// applications is created here
-	if err := s.repo.Create(ctx, application); err != nil {
-		return nil, err
-	}
-
-	if s.timelineRecorder != nil {
-		if err := s.timelineRecorder.Record(
+	if atomicRepo, ok := s.repo.(*SQLRepository); ok {
+		if err := atomicRepo.CreateWithApplicationUsage(
 			ctx,
-			application.ID,
-			"pending",
-			cleanerID,
-			"Application submitted",
+			application,
+			ensureTransactionalApplicationAccess,
 		); err != nil {
 			return nil, err
 		}
-	}
-
-	if s.subscriptionaccess != nil {
-		if err := s.subscriptionaccess.IncrementApplicationsToday(ctx, cleanerID); err != nil {
+	} else {
+		if err := s.ensureApplicationAccess(ctx, cleanerID); err != nil {
 			return nil, err
 		}
-	}
 
-	if s.usageService != nil {
-		if err := s.usageService.IncrementApplicationCount(ctx, cleanerID); err != nil {
+		// applications is created here
+		if err := s.repo.Create(ctx, application); err != nil {
 			return nil, err
 		}
+
+		if s.timelineRecorder != nil {
+			if err := s.timelineRecorder.Record(
+				ctx,
+				application.ID,
+				"pending",
+				cleanerID,
+				"Application submitted",
+			); err != nil {
+				return nil, err
+			}
+		}
+
+		if s.subscriptionaccess != nil {
+			if err := s.subscriptionaccess.IncrementApplicationsToday(ctx, cleanerID); err != nil {
+				return nil, err
+			}
+		}
+
+		if s.usageService != nil {
+			if err := s.usageService.IncrementApplicationCount(ctx, cleanerID); err != nil {
+				return nil, err
+			}
+		}
+
 	}
 
 	jobTitle, _ := s.repo.GetJobTitle(ctx, jobID)
@@ -139,6 +183,8 @@ func (s *Service) Apply(ctx context.Context, jobID uint, cleanerID uint, req Cre
 			_ = s.emailService.Send(ctx, emaildomain.NewApplicationEmail(clientEmail, jobTitle))
 		}
 	}
+
+	s.awardApplicationMilestones(ctx, cleanerID)
 
 	return application, nil
 }

@@ -730,7 +730,7 @@ func TestRegisterRoutes_ReactivateUser_Success(t *testing.T) {
 	userService := &mockUserService{
 		reactivateFn: func(
 			ctx context.Context,
-			userID uint,
+			userID uint, adminID uint,
 		) (*usersdomain.User, error) {
 			if userID != 16 {
 				t.Fatalf(
@@ -770,6 +770,8 @@ func TestRegisterRoutes_ReactivateUser_Success(t *testing.T) {
 		"/admin/users/16/reactivate",
 		nil,
 	)
+
+	req = requestWithAdminIdentity(req, 14)
 
 	rec := httptest.NewRecorder()
 

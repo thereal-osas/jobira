@@ -21,7 +21,7 @@ func NewSQLRepository(
 
 func (r *SQLRepository) GetSnapshot(ctx context.Context, jobID uint) (*JobPulseSnapshot, error) {
 	query := `
-		SELECT 
+		SELECT
 			J.id,
 			j.status,
 			j.created_at,
@@ -34,30 +34,33 @@ func (r *SQLRepository) GetSnapshot(ctx context.Context, jobID uint) (*JobPulseS
 				DISTINCT CASE
 					WHEN a.created_at >= $2
 					THEN a.id
-				END	
+				END
 			) AS recent_applicatoin_count,
 
 			COUNT(
-				DISTINCT b.id 
-			) AS booking_count 
+				DISTINCT b.id
+			) AS booking_count
 
-		FROM jobs j 
-		
-		LEFT JOIN applications a 
-			ON a.job_id = j.id 
+		FROM jobs j
 
-		LEFT JOIN bookings b 
-			ON b.job_id = j.id 
-			AND b.status NOT IN (
-				'cancelled'
-			)	
+		LEFT JOIN applications a
+			ON a.job_id = j.id AND a.status <> 'withdrawn'
 
-		WHERE j.id = $1 
-		
-		GROUP BY 
+		LEFT JOIN bookings b
+			ON b.job_id = j.id
+			AND b.status IN (
+    'confirmed',
+    'in_progress',
+    'completed',
+    'closed'
+)
+
+		WHERE j.id = $1
+
+		GROUP BY
 			j.id,
 			j.status,
-			j.created_at 
+			j.created_at
 	`
 
 	recentSince :=

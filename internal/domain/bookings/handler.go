@@ -3,6 +3,7 @@ package bookings
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -33,18 +34,23 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	booking, err := h.service.Create(r.Context(), currentUser.UserID, req)
+	if errors.Is(err, ErrForbidden) {
+		response.Error(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	if errors.Is(err, ErrBookingExists) {
+	if errors.Is(err, ErrBookingExists) || errors.Is(err, ErrBookingConflict) {
 		response.Error(w, http.StatusConflict, err.Error())
 		return
 	}
 
 	if err != nil {
-		response.Error(w, http.StatusInternalServerError, err.Error())
+		response.Error(w, http.StatusInternalServerError, "booking creation failed")
 		return
 	}
 
@@ -122,7 +128,23 @@ func (h *Handler) Confirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	booking, err := h.service.Confirm(r.Context(), bookingID, currentUser.UserID, currentUser.Role)
+	var req ConfirmBookingRequest
+
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil &&
+			!errors.Is(err, io.EOF) {
+			response.Error(w, http.StatusBadRequest, "invalid confirmation request")
+			return
+		}
+	}
+
+	booking, err := h.service.ConfirmWithProvider(
+		r.Context(),
+		bookingID,
+		currentUser.UserID,
+		currentUser.Role,
+		req,
+	)
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -135,6 +157,11 @@ func (h *Handler) Confirm(w http.ResponseWriter, r *http.Request) {
 
 	if errors.Is(err, ErrForbidden) {
 		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrBookingConflict) {
+		response.Error(w, http.StatusConflict, err.Error())
 		return
 	}
 
@@ -212,6 +239,11 @@ func (h *Handler) Complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if errors.Is(err, ErrBookingConflict) || errors.Is(err, ErrInvalidStatus) {
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, err.Error())
 		return
@@ -252,6 +284,11 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 
 	if errors.Is(err, ErrForbidden) {
 		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrBookingConflict) || errors.Is(err, ErrInvalidStatus) {
+		response.Error(w, http.StatusConflict, err.Error())
 		return
 	}
 
@@ -478,6 +515,21 @@ func (h *Handler) Close(w http.ResponseWriter, r *http.Request) {
 	booking, err := h.service.Close(r.Context(), bookingID, currentUser.UserID, currentUser.Role, req)
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrBookingNotFound) {
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrForbidden) {
+		response.Error(w, http.StatusForbidden, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrBookingConflict) || errors.Is(err, ErrInvalidStatus) {
+		response.Error(w, http.StatusConflict, err.Error())
 		return
 	}
 

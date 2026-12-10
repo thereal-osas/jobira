@@ -1,0 +1,263 @@
+package referrals
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestCommercialReversalOrderAcceptance(t *testing.T) {
+	ctx := context.Background()
+	database := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+
+	if !strings.Contains(database, "@localhost:5433/jobira_test?") {
+		t.Fatal("Unsafe acceptance database")
+	}
+
+	db, err := sql.Open("pgx", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var name string
+
+	if err := db.QueryRowContext(
+		ctx, "SELECT current_database()",
+	).Scan(&name); err != nil || name != "jobira_test" {
+		t.Fatal("Unexpected database", name, err)
+	}
+
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{
+		Isolation: sql.LevelSerializable,
+	})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	invoiceID := fmt.Sprintf(
+		"in_order_acceptance_%d",
+		time.Now().UnixNano(),
+	)
+
+	var payment CommercialSubscriptionPayment
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT user_id, plan_id,
+               stripe_customer_id,
+               stripe_subscription_id,
+               stripe_price_id,
+               account_family,
+               billing_interval,
+               currency,
+               amount_paid_pence,
+               paid_at
+        FROM commercial_subscription_payments
+        WHERE stripe_invoice_id =
+              'in_1Uik5FPfTDy9rsFrb7W5eQ6C'
+    `).Scan(
+		&payment.UserID,
+		&payment.PlanID,
+		&payment.CustomerID,
+		&payment.SubscriptionID,
+		&payment.PriceID,
+		&payment.AccountFamily,
+		&payment.BillingInterval,
+		&payment.Currency,
+		&payment.AmountPaidPence,
+		&payment.PaidAt,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	payment.InvoiceID = invoiceID
+
+	evidence := CommercialPaymentReversalEvidence{
+		InvoiceID:      invoiceID,
+		CustomerID:     payment.CustomerID,
+		SubscriptionID: payment.SubscriptionID,
+		FullyRefunded:  true,
+		StripeVerified: true,
+	}
+
+	if err := validateCommercialPaymentReversal(evidence); err != nil {
+		t.Fatal(err)
+	}
+
+	var count int
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_subscription_payments
+        WHERE stripe_invoice_id = $1
+    `, invoiceID).Scan(&count)
+
+	if err != nil || count != 0 {
+		t.Fatal("Unexpected existing payment", err)
+	}
+
+	t.Log("GREEN: Payment does not exist")
+
+	if err := storeCommercialPaymentReversalTx(
+		ctx, tx, evidence,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Early refund evidence persisted")
+
+	if err := storeCommercialPaymentReversalTx(
+		ctx, tx, evidence,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT COUNT(*)
+        FROM commercial_payment_reversals
+        WHERE stripe_invoice_id = $1
+    `, invoiceID).Scan(&count)
+
+	if err != nil || count != 1 {
+		t.Fatal("Duplicate reversal evidence", err)
+	}
+
+	t.Log("GREEN: Duplicate evidence remains a single record")
+
+	wrong := evidence
+	wrong.CustomerID = "cus_wrong_acceptance"
+
+	if err := storeCommercialPaymentReversalTx(
+		ctx, tx, wrong,
+	); err == nil {
+		t.Fatal("Incorrect customer binding accepted")
+	}
+
+	t.Log("GREEN: Incorrect customer binding rejected")
+
+	wrong = evidence
+	wrong.SubscriptionID = "sub_wrong_acceptance"
+
+	if err := storeCommercialPaymentReversalTx(
+		ctx, tx, wrong,
+	); err == nil {
+		t.Fatal("Incorrect subscription binding accepted")
+	}
+
+	t.Log("GREEN: Incorrect subscription binding rejected")
+
+	if err := recordCommercialPaymentHistoryTx(
+		ctx, tx, payment,
+	); err != nil {
+		t.Fatal("Payment history recording failed", err)
+	}
+
+	var prematureRefund, prematureDispute bool
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT fully_refunded, dispute_lost
+        FROM commercial_subscription_payments
+        WHERE stripe_invoice_id = $1
+    `, invoiceID).Scan(
+		&prematureRefund,
+		&prematureDispute,
+	)
+
+	if err != nil || prematureRefund || prematureDispute {
+		t.Fatal("Reversal applied prematurely", err)
+	}
+
+	t.Log("GREEN: Historical payment recorded before reversal")
+
+	if err := applyStoredCommercialReversalTx(
+		ctx, tx, payment,
+	); err != nil {
+		t.Fatal("Stored reversal application failed", err)
+	}
+
+	t.Log("GREEN: Stored reversal applied after historical recording")
+
+	var refunded, disputed bool
+
+	verify := func(expectedRefund, expectedDispute bool) {
+		t.Helper()
+
+		err := tx.QueryRowContext(ctx, `
+            SELECT fully_refunded, dispute_lost
+            FROM commercial_subscription_payments
+            WHERE stripe_invoice_id = $1
+        `, invoiceID).Scan(&refunded, &disputed)
+
+		if err != nil ||
+			refunded != expectedRefund ||
+			disputed != expectedDispute {
+			t.Fatal("Incorrect reversal flags", refunded, disputed, err)
+		}
+	}
+
+	verify(true, false)
+
+	t.Log("GREEN: Delayed payment inherits refund flag")
+
+	evidence.FullyRefunded = false
+	evidence.DisputeLost = true
+
+	if err := storeCommercialPaymentReversalTx(
+		ctx, tx, evidence,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := applyStoredCommercialReversalTx(
+		ctx, tx, payment,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	verify(true, true)
+
+	t.Log("GREEN: Lost dispute preserves existing refund flag")
+
+	if err := recordCommercialSubscriptionPaymentTx(
+		ctx, tx, payment,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	verify(true, true)
+
+	t.Log("GREEN: Payment replay cannot clear reversal flags")
+
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, table := range []string{
+		"commercial_subscription_payments",
+		"commercial_payment_reversals",
+	} {
+		err := db.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM "+table+
+				" WHERE stripe_invoice_id = $1",
+			invoiceID,
+		).Scan(&count)
+
+		if err != nil || count != 0 {
+			t.Fatal("Acceptance rollback failed", table, err)
+		}
+
+		t.Log("GREEN: Rollback verified for", table)
+	}
+
+	t.Log("214J.7J OUT-OF-ORDER ACCEPTANCE GREEN")
+}

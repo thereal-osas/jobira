@@ -1,0 +1,263 @@
+package billing
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stripe/stripe-go/v86"
+	"github.com/stripe/stripe-go/v86/charge"
+)
+
+func TestCommercialRefundAcceptance(t *testing.T) {
+	ctx := context.Background()
+
+	database := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+	key := os.Getenv("JOBIRA_ACCEPTANCE_STRIPE_KEY")
+	chargeID := os.Getenv("JOBIRA_REVERSAL_CHARGE_ID")
+	invoiceID := os.Getenv("JOBIRA_DB_CHECKOUT_INVOICE_ID")
+
+	if !strings.Contains(database, "@localhost:5433/jobira_test?") ||
+		!strings.HasPrefix(key, "sk_test_") ||
+		!commercialReferralBillingReleased {
+		t.Fatal("Unsafe acceptance environment")
+	}
+
+	if chargeID != "ch_3Uik5FPfTDy9rsFr1f4FJJ0U" ||
+		invoiceID != "in_1Uik5FPfTDy9rsFrb7W5eQ6C" {
+		t.Fatal("Unexpected acceptance fixture")
+	}
+
+	stripe.Key = key
+
+	db, err := sql.Open("pgx", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var databaseName string
+
+	if err := db.QueryRowContext(
+		ctx, "SELECT current_database()",
+	).Scan(&databaseName); err != nil ||
+		databaseName != "jobira_test" {
+		t.Fatal("Unexpected database", databaseName, err)
+	}
+
+	t.Log("GREEN: Isolated database verified")
+
+	current, err := charge.Get(chargeID, nil)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if current == nil ||
+		current.Livemode ||
+		!commercialChargeFullyRefunded(current) ||
+		current.AmountRefunded != 719 ||
+		current.Customer == nil ||
+		current.Customer.ID != "cus_VkES5901fp8ta7" {
+		t.Fatal("Unexpected Stripe refund evidence")
+	}
+
+	t.Log("GREEN: Actual Stripe refund verified")
+
+	var referrerID, referredID uint
+	var redemptionID int64
+	var awarded int
+
+	err = db.QueryRowContext(ctx, `
+        SELECT redemption_id, referrer_id,
+               referred_user_id, points_awarded
+        FROM commercial_referral_qualifications
+        WHERE qualifying_invoice_id = $1
+    `, invoiceID).Scan(
+		&redemptionID, &referrerID,
+		&referredID, &awarded,
+	)
+
+	if err != nil ||
+		referrerID != 2744 ||
+		referredID != 2745 ||
+		awarded != 2 {
+		t.Fatal("Unexpected qualification", err)
+	}
+
+	t.Log("GREEN: Original referral qualification identified")
+
+	var historicalInvoice string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT stripe_invoice_id
+        FROM commercial_referral_discount_rewards
+        WHERE redemption_id = $1
+          AND beneficiary_user_id = $2
+          AND reward_kind = 'earned'
+          AND status = 'consumed'
+    `, redemptionID, referrerID).Scan(&historicalInvoice)
+
+	if err != nil || historicalInvoice == "" {
+		t.Fatal("Historical reward missing", err)
+	}
+
+	t.Log("GREEN: Historical consumed reward identified")
+
+	raw, err := json.Marshal(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	event := stripe.Event{
+		Type: "charge.refunded",
+		Data: &stripe.EventData{Raw: raw},
+	}
+
+	repository := &SQLRepository{db: db}
+
+	service := NewService(
+		repository,
+		StripeConfig{SecretKey: key},
+		nil,
+		nil,
+	)
+
+	verify := func() {
+		t.Helper()
+
+		var refunded bool
+
+		err := db.QueryRowContext(ctx, `
+            SELECT fully_refunded
+            FROM commercial_subscription_payments
+            WHERE stripe_invoice_id = $1
+              AND user_id = $2
+        `, invoiceID, referredID).Scan(&refunded)
+
+		if err != nil || !refunded {
+			t.Fatal("Payment reversal not persisted", err)
+		}
+
+		t.Log("GREEN: Payment marked fully refunded")
+
+		var revoked bool
+		var reason string
+
+		err = db.QueryRowContext(ctx, `
+            SELECT revoked_at IS NOT NULL,
+                   COALESCE(revocation_reason, '')
+            FROM commercial_referral_qualifications
+            WHERE qualifying_invoice_id = $1
+        `, invoiceID).Scan(&revoked, &reason)
+
+		if err != nil || !revoked || reason != "full_refund" {
+			t.Fatal("Qualification reversal failed", reason, err)
+		}
+
+		t.Log("GREEN: Referral qualification revoked")
+
+		var activePoints int64
+
+		err = db.QueryRowContext(ctx, `
+            SELECT COALESCE(SUM(points_awarded), 0)
+            FROM commercial_referral_qualifications
+            WHERE qualifying_invoice_id = $1
+              AND revoked_at IS NULL
+        `, invoiceID).Scan(&activePoints)
+
+		if err != nil || activePoints != 0 {
+			t.Fatal("Revoked referral points remain active", err)
+		}
+
+		t.Log("GREEN: Two referral points removed from active projection")
+
+		var availableRewards int
+
+		err = db.QueryRowContext(ctx, `
+            SELECT COUNT(*)
+            FROM commercial_referral_discount_rewards
+            WHERE redemption_id = $1
+              AND beneficiary_user_id = $2
+              AND reward_kind = 'earned'
+              AND status = 'available'
+        `, redemptionID, referrerID).Scan(&availableRewards)
+
+		if err != nil || availableRewards != 0 {
+			t.Fatal("Revoked reward remains available", err)
+		}
+
+		t.Log("GREEN: No future available reward remains")
+
+		var preserved int
+
+		err = db.QueryRowContext(ctx, `
+            SELECT COUNT(*)
+            FROM commercial_referral_discount_rewards
+            WHERE redemption_id = $1
+              AND beneficiary_user_id = $2
+              AND reward_kind = 'earned'
+              AND status = 'consumed'
+              AND stripe_invoice_id = $3
+        `, redemptionID, referrerID, historicalInvoice).Scan(&preserved)
+
+		if err != nil || preserved != 1 {
+			t.Fatal("Historical consumed reward changed", err)
+		}
+
+		t.Log("GREEN: Historical consumed reward preserved")
+	}
+
+	if err := service.handleVerifiedWebhookEvent(
+		ctx, event,
+	); err != nil {
+		t.Fatal("Refund webhook failed", err)
+	}
+
+	t.Log("GREEN: Refund webhook processed")
+
+	verify()
+
+	var originalRevocation string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT revoked_at::text
+        FROM commercial_referral_qualifications
+        WHERE qualifying_invoice_id = $1
+    `, invoiceID).Scan(&originalRevocation)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := service.handleVerifiedWebhookEvent(
+		ctx, event,
+	); err != nil {
+		t.Fatal("Refund replay failed", err)
+	}
+
+	verify()
+
+	var replayRevocation string
+
+	err = db.QueryRowContext(ctx, `
+        SELECT revoked_at::text
+        FROM commercial_referral_qualifications
+        WHERE qualifying_invoice_id = $1
+    `, invoiceID).Scan(&replayRevocation)
+
+	if err != nil || replayRevocation != originalRevocation {
+		t.Fatal("Refund replay modified original reversal", err)
+	}
+
+	t.Log("GREEN: Duplicate refund event is idempotent")
+	t.Log("214J.7H FULL REFUND ACCEPTANCE GREEN")
+}

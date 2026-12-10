@@ -15,7 +15,7 @@ type ScoreBreakdown struct {
 
 	ResponseScore int `json:"response_score"`
 
-	VerificationScore int `json:"verificartion_score"`
+	VerificationScore int `json:"verification_score"`
 }
 
 type RankedOffer struct {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/rodrigueghenda/jobira/internal/adminaudit"
+	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"strconv"
 	"strings"
 	"time"
@@ -221,23 +223,42 @@ func (r *SQLRepository) Update(ctx context.Context, profile *CleanerProfile) err
 }
 
 func (r *SQLRepository) UpdateVerificationStatus(ctx context.Context, userID uint, status string, verified bool) error {
-	query := `
-		UPDATE cleaner_profiles
-		SET
-			verification_status = $1,
-			is_verified = $2,
-			updated_at = $3
-		WHERE user_id = $4
-	`
+	admin, err := identity.FromContext(ctx)
+	if err != nil || admin.UserID == 0 || admin.Role != "admin" {
+		return errors.New("authenticated administrator required")
+	}
 
-	result, err := r.db.ExecContext(
-		ctx,
-		query,
-		status,
-		verified,
-		time.Now(),
-		userID,
-	)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var previousStatus string
+	var previousVerified bool
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT verification_status, is_verified
+        FROM cleaner_profiles
+        WHERE user_id = $1
+        FOR UPDATE
+    `, userID).Scan(&previousStatus, &previousVerified)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrProfileNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	result, err := tx.ExecContext(ctx, `
+        UPDATE cleaner_profiles
+        SET
+            verification_status = $1,
+            is_verified = $2,
+            updated_at = $3
+        WHERE user_id = $4
+    `, status, verified, time.Now(), userID)
 
 	if err != nil {
 		return err
@@ -252,7 +273,26 @@ func (r *SQLRepository) UpdateVerificationStatus(ctx context.Context, userID uin
 		return ErrProfileNotFound
 	}
 
-	return nil
+	err = adminaudit.Record(ctx, tx, adminaudit.Entry{
+		AdminUserID: admin.UserID,
+		Action:      "profile.verification.update",
+		TargetType:  "user",
+		TargetID:    userID,
+		PreviousState: map[string]string{
+			"verification_status": previousStatus,
+			"is_verified":         strconv.FormatBool(previousVerified),
+		},
+		NewState: map[string]string{
+			"verification_status": status,
+			"is_verified":         strconv.FormatBool(verified),
+		},
+	})
+
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *SQLRepository) UpdateAvailabilityStatus(ctx context.Context, userID uint, status string) error {

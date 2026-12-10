@@ -1,0 +1,221 @@
+package referrals
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"strings"
+	"testing"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestCommercialDisputeAcceptance(t *testing.T) {
+	ctx := context.Background()
+	database := os.Getenv("JOBIRA_ACCEPTANCE_DATABASE_URL")
+
+	if !strings.Contains(database, "@localhost:5433/jobira_test?") {
+		t.Fatal("Unsafe acceptance database")
+	}
+
+	db, err := sql.Open("pgx", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var databaseName string
+
+	if err := db.QueryRowContext(
+		ctx, "SELECT current_database()",
+	).Scan(&databaseName); err != nil ||
+		databaseName != "jobira_test" {
+		t.Fatal("Unexpected database", databaseName, err)
+	}
+
+	t.Log("GREEN: Isolated database verified")
+
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{
+		Isolation: sql.LevelSerializable,
+	})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	invoiceID := "in_1Uik5FPfTDy9rsFrb7W5eQ6C"
+
+	var redemptionID, referrerID uint
+	var customerID, subscriptionID string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT q.redemption_id,
+               q.referrer_id,
+               p.stripe_customer_id,
+               p.stripe_subscription_id
+        FROM commercial_referral_qualifications q
+        JOIN commercial_subscription_payments p
+          ON p.stripe_invoice_id = q.qualifying_invoice_id
+        WHERE q.qualifying_invoice_id = $1
+          AND q.revoked_at IS NOT NULL
+          AND p.fully_refunded = TRUE
+    `, invoiceID).Scan(
+		&redemptionID,
+		&referrerID,
+		&customerID,
+		&subscriptionID,
+	)
+
+	if err != nil || referrerID != 2744 {
+		t.Fatal("Unexpected acceptance fixture", err)
+	}
+
+	t.Log("GREEN: Reversed qualification identified")
+
+	evidence := CommercialPaymentReversalEvidence{
+		InvoiceID:      invoiceID,
+		CustomerID:     customerID,
+		SubscriptionID: subscriptionID,
+		DisputeLost:    true,
+		StripeVerified: true,
+	}
+
+	if err := validateCommercialPaymentReversal(evidence); err != nil {
+		t.Fatal(err)
+	}
+
+	if commercialPaymentReversalReason(false, true) != "lost_dispute" {
+		t.Fatal("Incorrect dispute reversal reason")
+	}
+
+	t.Log("GREEN: Lost-dispute evidence accepted")
+
+	if err := storeCommercialPaymentReversalTx(
+		ctx, tx, evidence,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	var refunded, disputed bool
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT fully_refunded, dispute_lost
+        FROM commercial_payment_reversals
+        WHERE stripe_invoice_id = $1
+    `, invoiceID).Scan(&refunded, &disputed)
+
+	if err != nil || !refunded || !disputed {
+		t.Fatal("Reversal flags incorrect", err)
+	}
+
+	t.Log("GREEN: Lost dispute preserves prior refund")
+
+	if _, err := tx.ExecContext(
+		ctx, "SAVEPOINT terminal_reward_check",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	_, mutationErr := tx.ExecContext(ctx, `
+        UPDATE commercial_referral_discount_rewards
+        SET status = 'available',
+            reservation_key = NULL,
+            stripe_invoice_id = NULL,
+            reserved_at = NULL,
+            consumed_at = NULL
+        WHERE redemption_id = $1
+          AND beneficiary_user_id = $2
+          AND reward_kind = 'earned'
+          AND status = 'consumed'
+    `, redemptionID, referrerID)
+
+	if mutationErr == nil ||
+		!strings.Contains(
+			mutationErr.Error(),
+			"Terminal referral reward is immutable",
+		) {
+		t.Fatal("Expected terminal reward protection", mutationErr)
+	}
+
+	if _, err := tx.ExecContext(
+		ctx, "ROLLBACK TO SAVEPOINT terminal_reward_check",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := tx.ExecContext(
+		ctx, "RELEASE SAVEPOINT terminal_reward_check",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("GREEN: Consumed reward cannot be reopened")
+
+	revoked, err := revokeAvailableCommercialDiscountTx(
+		ctx, tx, redemptionID, referrerID,
+	)
+
+	if err != nil || revoked != 0 {
+		t.Fatal("Historical reward incorrectly revoked", revoked, err)
+	}
+
+	t.Log("GREEN: Revocation preserves terminal rewards")
+
+	var status string
+
+	err = tx.QueryRowContext(ctx, `
+        SELECT status
+        FROM commercial_referral_discount_rewards
+        WHERE redemption_id = $1
+          AND beneficiary_user_id = $2
+          AND reward_kind = 'earned'
+    `, redemptionID, referrerID).Scan(&status)
+
+	if err != nil || status != "consumed" {
+		t.Fatal("Historical reward changed", status, err)
+	}
+
+	t.Log("GREEN: Consumed reward remains immutable")
+
+	revoked, err = revokeAvailableCommercialDiscountTx(
+		ctx, tx, redemptionID, referrerID,
+	)
+
+	if err != nil || revoked != 0 {
+		t.Fatal("Duplicate revocation changed history", revoked, err)
+	}
+
+	t.Log("GREEN: Repeated revocation preserves history")
+
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	err = db.QueryRowContext(ctx, `
+        SELECT status
+        FROM commercial_referral_discount_rewards
+        WHERE redemption_id = $1
+          AND beneficiary_user_id = $2
+          AND reward_kind = 'earned'
+    `, redemptionID, referrerID).Scan(&status)
+
+	if err != nil || status != "consumed" {
+		t.Fatal("Historical reward restoration failed", err)
+	}
+
+	t.Log("GREEN: Historical consumed reward restored")
+
+	err = db.QueryRowContext(ctx, `
+        SELECT fully_refunded, dispute_lost
+        FROM commercial_payment_reversals
+        WHERE stripe_invoice_id = $1
+    `, invoiceID).Scan(&refunded, &disputed)
+
+	if err != nil || !refunded || disputed {
+		t.Fatal("Reversal fixture restoration failed", err)
+	}
+
+	t.Log("GREEN: Original reversal evidence restored")
+	t.Log("214J.7L DISPUTE AND REWARD ACCEPTANCE GREEN")
+}

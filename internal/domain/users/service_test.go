@@ -13,7 +13,7 @@ type mockRepository struct {
 	getByIDFunc      func(ctx context.Context, id uint) (*User, error)
 	listForAdminFunc func(ctx context.Context, filters AdminUserFilters) ([]User, int, error)
 	suspendFunc      func(ctx context.Context, userID uint, adminID uint, reason string) error
-	reactivateFunc   func(ctx context.Context, userID uint) error
+	reactivateFunc   func(ctx context.Context, userID uint, adminID uint) error
 }
 
 func (m *mockRepository) GetByID(
@@ -61,10 +61,10 @@ func (m *mockRepository) Suspend(
 
 func (m *mockRepository) Reactivate(
 	ctx context.Context,
-	userID uint,
+	userID uint, adminID uint,
 ) error {
 	if m.reactivateFunc != nil {
-		return m.reactivateFunc(ctx, userID)
+		return m.reactivateFunc(ctx, userID, adminID)
 	}
 
 	return m.err
@@ -444,7 +444,7 @@ func TestService_Reactivate_Success(t *testing.T) {
 		},
 		reactivateFunc: func(
 			ctx context.Context,
-			userID uint,
+			userID uint, adminID uint,
 		) error {
 			if userID != 10 {
 				t.Fatalf(
@@ -461,7 +461,7 @@ func TestService_Reactivate_Success(t *testing.T) {
 
 	result, err := service.Reactivate(
 		context.Background(),
-		10,
+		10, uint(99),
 	)
 	if err != nil {
 		t.Fatalf(
@@ -490,7 +490,7 @@ func TestService_Reactivate_InvalidUserID(t *testing.T) {
 
 	_, err := service.Reactivate(
 		context.Background(),
-		0,
+		0, uint(99),
 	)
 
 	if !errors.Is(err, ErrInvalidInput) {
@@ -515,7 +515,7 @@ func TestService_Reactivate_UserNotFound(t *testing.T) {
 
 	_, err := service.Reactivate(
 		context.Background(),
-		10,
+		10, uint(99),
 	)
 
 	if !errors.Is(err, ErrUserNotFound) {
@@ -538,7 +538,7 @@ func TestService_Reactivate_AlreadyActive(t *testing.T) {
 
 	_, err := service.Reactivate(
 		context.Background(),
-		10,
+		10, uint(99),
 	)
 
 	if !errors.Is(err, ErrUserAlreadyActive) {
@@ -560,7 +560,7 @@ func TestService_Reactivate_RepositoryError(t *testing.T) {
 			},
 			reactivateFunc: func(
 				ctx context.Context,
-				userID uint,
+				userID uint, adminID uint,
 			) error {
 				return expectedErr
 			},
@@ -569,7 +569,7 @@ func TestService_Reactivate_RepositoryError(t *testing.T) {
 
 	_, err := service.Reactivate(
 		context.Background(),
-		10,
+		10, uint(99),
 	)
 
 	if !errors.Is(err, expectedErr) {
@@ -603,7 +603,7 @@ func TestService_Reactivate_RefreshError(t *testing.T) {
 			},
 			reactivateFunc: func(
 				ctx context.Context,
-				userID uint,
+				userID uint, adminID uint,
 			) error {
 				return nil
 			},
@@ -612,7 +612,7 @@ func TestService_Reactivate_RefreshError(t *testing.T) {
 
 	_, err := service.Reactivate(
 		context.Background(),
-		10,
+		10, uint(99),
 	)
 
 	if !errors.Is(err, expectedErr) {

@@ -5,6 +5,7 @@ import "time"
 type Booking struct {
 	ID                 uint       `json:"id"`
 	JobID              uint       `json:"job_id"`
+	PropertyID         *uint      `json:"property_id,omitempty"`
 	ApplicationID      *uint      `json:"application_id"`
 	ClientID           uint       `json:"client_id"`
 	CleanerID          uint       `json:"cleaner_id"`
@@ -17,6 +18,9 @@ type Booking struct {
 	CancelledAt        *time.Time `json:"cancelled_at"`
 	CancellationReason string     `json:"cancellation_reason"`
 	CancelledBy        *uint      `json:"cancelled_by,omitempty"`
+
+	HiringCompanyID   *uint `json:"hiring_company_id,omitempty"`
+	ProviderCompanyID *uint `json:"provider_company_id,omitempty"`
 
 	NoShowStatus      string     `json:"no_show_status"`
 	NoShowReportedBy  *uint      `json:"no_show_reported_by,omitempty"`
