@@ -3,6 +3,7 @@ package middleware
 import (
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -20,6 +21,9 @@ type RateLimiter struct {
 	visitors map[string]*visitor
 	limit    int
 	window   time.Duration
+
+	// keyFunc identifies the client. Nil means the remote IP.
+	keyFunc func(*http.Request) string
 }
 
 func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
@@ -34,13 +38,34 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 	return rl
 }
 
+// NewRateLimiterWithKey is NewRateLimiter with a custom client key, such as
+// ClientIPResolver for deployments behind a proxy.
+func NewRateLimiterWithKey(limit int, window time.Duration, keyFunc func(*http.Request) string) *RateLimiter {
+	rl := NewRateLimiter(limit, window)
+	rl.keyFunc = keyFunc
+
+	return rl
+}
+
+func (rl *RateLimiter) key(r *http.Request) string {
+	if rl.keyFunc != nil {
+		return rl.keyFunc(r)
+	}
+
+	return remoteIP(r)
+}
+
+func remoteIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+
+	return r.RemoteAddr
+}
+
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := r.RemoteAddr
-
-		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-			ip = host
-		}
+		ip := rl.key(r)
 
 		rl.mu.Lock()
 
@@ -64,6 +89,7 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 
 		if v.request > rl.limit {
 			rl.mu.Unlock()
+			w.Header().Set("Retry-After", retryAfterSeconds(v.resetTime.Sub(now)))
 			response.Error(w, http.StatusTooManyRequests, "too many requests")
 			return
 		}
@@ -71,6 +97,33 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 		rl.mu.Unlock()
 		next.ServeHTTP(w, r)
 	})
+}
+
+func retryAfterSeconds(wait time.Duration) string {
+	seconds := int(wait.Seconds()) + 1
+	if seconds < 1 {
+		seconds = 1
+	}
+
+	return strconv.Itoa(seconds)
+}
+
+// SplitRateLimit sends requests that match to their own limiter, so for
+// example Stripe webhook retries never use up a user's allowance.
+func SplitRateLimit(match func(*http.Request) bool, matched *RateLimiter, rest *RateLimiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		matchedHandler := matched.Middleware(next)
+		restHandler := rest.Middleware(next)
+
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if match(r) {
+				matchedHandler.ServeHTTP(w, r)
+				return
+			}
+
+			restHandler.ServeHTTP(w, r)
+		})
+	}
 }
 
 func (rl *RateLimiter) cleanup() {

@@ -2,6 +2,7 @@ package profiles
 
 type SearchProfilesRequest struct {
 	ClientID           uint
+	Query              string
 	Country            string
 	City               string
 	Region             string

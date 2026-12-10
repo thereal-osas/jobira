@@ -8,6 +8,11 @@ import (
 )
 
 type mockRepository struct {
+	listCompaniesForUserFn func(
+		context.Context,
+		uint,
+	) ([]CompanyMembership, error)
+
 	createCompanyFn func(
 		context.Context,
 		*Company,
@@ -1584,5 +1589,37 @@ func TestService_UpdateMemberRole_DemoteAdminChecksCleanerSeatLimit(t *testing.T
 			"expected ErrSeatLimitReached, got %v",
 			err,
 		)
+	}
+}
+
+func (m *mockRepository) ListCompaniesForUser(
+	ctx context.Context,
+	userID uint,
+) ([]CompanyMembership, error) {
+	if m.listCompaniesForUserFn != nil {
+		return m.listCompaniesForUserFn(ctx, userID)
+	}
+
+	return nil, nil
+}
+
+func TestService_ListMine_InvalidUser(t *testing.T) {
+	service := NewService(&mockRepository{})
+
+	if _, err := service.ListMine(context.Background(), 0); err != ErrInvalidInput {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+}
+
+func TestService_ListMine_EmptyIsNotNil(t *testing.T) {
+	service := NewService(&mockRepository{})
+
+	memberships, err := service.ListMine(context.Background(), 5)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if memberships == nil || len(memberships) != 0 {
+		t.Fatalf("expected empty slice, got %#v", memberships)
 	}
 }

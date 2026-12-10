@@ -19,6 +19,7 @@ func RegisterRoutes(
 
 			r.Post("/payment", handler.CreatePayment)
 			r.Post("/checkout", handler.CreateCheckoutSession)
+			r.Get("/payments/me", handler.ListMine)
 		})
 	}))
 }

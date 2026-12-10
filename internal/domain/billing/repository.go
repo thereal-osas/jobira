@@ -28,5 +28,7 @@ type Repository interface {
 	UpdateUserSubscriptionStatusByCustomer(ctx context.Context, stripeCustomerID string, status string) error
 	UpdateUserSubscriptionRenewalByCustomer(ctx context.Context, stripeCustomerID string, stripeSubscriptionID string, periodStart time.Time, periodEnd time.Time) error
 	GetPromoCode(ctx context.Context, code string) (*PromoCode, error)
+	IsWebhookEventProcessed(ctx context.Context, eventID string) (bool, error)
+	MarkWebhookEventProcessed(ctx context.Context, eventID string, eventType string) error
 	IncrementPromoUse(ctx context.Context, code string) error
 }

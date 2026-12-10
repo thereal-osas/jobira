@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
@@ -43,6 +44,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if writeLocationError(w, err) {
+		return
+	}
+
 	if errors.Is(err, ErrProfileAlreadyExists) {
 		response.Error(w, http.StatusConflict, err.Error())
 		return
@@ -67,6 +72,10 @@ func (h *Handler) GetMine(w http.ResponseWriter, r *http.Request) {
 
 	if errors.Is(err, ErrProfileNotFound) {
 		response.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	if writeLocationError(w, err) {
 		return
 	}
 
@@ -366,6 +375,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 
 	req := SearchProfilesRequest{
 		ClientID:           currentUser.UserID,
+		Query:              strings.TrimSpace(r.URL.Query().Get("q")),
 		Country:            r.URL.Query().Get("country"),
 		City:               r.URL.Query().Get("city"),
 		Region:             r.URL.Query().Get("region"),

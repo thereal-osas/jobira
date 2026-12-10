@@ -62,10 +62,11 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 	return &AuthResponse{
 		Token: token,
 		User: UserPayload{
-			ID:       user.ID,
-			FullName: user.FullName,
-			Email:    user.Email,
-			Role:     user.Role,
+			ID:         user.ID,
+			FullName:   user.FullName,
+			Email:      user.Email,
+			Role:       user.Role,
+			PublicCode: user.PublicCode,
 		},
 	}, nil
 }
@@ -99,10 +100,11 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 	return &AuthResponse{
 		Token: token,
 		User: UserPayload{
-			ID:       user.ID,
-			FullName: user.FullName,
-			Email:    user.Email,
-			Role:     user.Role,
+			ID:         user.ID,
+			FullName:   user.FullName,
+			Email:      user.Email,
+			Role:       user.Role,
+			PublicCode: user.PublicCode,
 		},
 	}, nil
 }

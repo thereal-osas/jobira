@@ -42,6 +42,7 @@ func TestSQLRepository_GetByID_SuccessActive(t *testing.T) {
 			"suspension_reason",
 			"suspended_by",
 			"suspended_at",
+			"public_code",
 			"created_at",
 			"updated_at",
 		},
@@ -54,6 +55,7 @@ func TestSQLRepository_GetByID_SuccessActive(t *testing.T) {
 		"",
 		nil,
 		"",
+		"JB-7KQ4M",
 		"2026-01-01",
 		"2026-01-02",
 	)
@@ -111,6 +113,7 @@ func TestSQLRepository_GetByID_SuccessSuspended(t *testing.T) {
 			"suspension_reason",
 			"suspended_by",
 			"suspended_at",
+			"public_code",
 			"created_at",
 			"updated_at",
 		},
@@ -123,6 +126,7 @@ func TestSQLRepository_GetByID_SuccessSuspended(t *testing.T) {
 		"Repeated no-shows",
 		14,
 		"2026-09-18 19:30:00",
+		"JB-7KQ4M",
 		"2026-01-01",
 		"2026-09-18",
 	)
@@ -481,6 +485,7 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		"suspension_reason",
 		"suspended_by",
 		"suspended_at",
+		"public_code",
 		"created_at",
 		"updated_at",
 	}).AddRow(
@@ -492,6 +497,7 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		"",
 		nil,
 		"",
+		"JB-7KQ4M",
 		"2026-09-22",
 		"2026-09-22",
 	)
@@ -578,6 +584,7 @@ func TestSQLRepository_ListForAdmin_NoFilters(t *testing.T) {
 				"suspension_reason",
 				"suspended_by",
 				"suspended_at",
+				"public_code",
 				"created_at",
 				"updated_at",
 			}),

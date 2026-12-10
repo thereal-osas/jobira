@@ -1,4 +1,4 @@
-﻿ALTER TABLE cleaner_available_now
+ALTER TABLE cleaner_available_now
     DROP CONSTRAINT cleaner_available_now_coordinates_valid;
 
 ALTER TABLE jobs

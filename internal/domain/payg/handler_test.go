@@ -298,3 +298,89 @@ func TestHandler_GetPostingFee_UnsupportedJob(t *testing.T) {
 		)
 	}
 }
+
+func TestHandler_ListMine_Unauthorized(t *testing.T) {
+	handler := newPaygHandler(&mockPaygRepository{})
+
+	req := httptest.NewRequest(http.MethodGet, "/payg/payments/me", nil)
+	rec := httptest.NewRecorder()
+
+	handler.ListMine(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
+	}
+}
+
+func TestHandler_ListMine_EmptyIsArray(t *testing.T) {
+	handler := newPaygHandler(&mockPaygRepository{})
+
+	req := httptest.NewRequest(http.MethodGet, "/payg/payments/me", nil)
+	req = req.WithContext(paygTestContext(7))
+	rec := httptest.NewRecorder()
+
+	handler.ListMine(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	if body := bytes.TrimSpace(rec.Body.Bytes()); string(body) != "[]" {
+		t.Fatalf("expected empty array, got %s", body)
+	}
+}
+
+func TestHandler_ListMine_Success(t *testing.T) {
+	var requestedUserID uint
+
+	handler := newPaygHandler(&mockPaygRepository{
+		listByUserIDFunc: func(ctx context.Context, userID uint) ([]PostingPayment, error) {
+			requestedUserID = userID
+
+			return []PostingPayment{
+				{ID: 3, JobID: 25, UserID: userID, JobType: "domestic", AmountPence: 500, Currency: "gbp", Status: PaymentStatusPaid},
+			}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/payg/payments/me", nil)
+	req = req.WithContext(paygTestContext(7))
+	rec := httptest.NewRecorder()
+
+	handler.ListMine(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	if requestedUserID != 7 {
+		t.Fatalf("expected payments for user 7, got %d", requestedUserID)
+	}
+
+	var payments []PostingPayment
+	if err := json.Unmarshal(rec.Body.Bytes(), &payments); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+
+	if len(payments) != 1 || payments[0].Status != PaymentStatusPaid {
+		t.Fatalf("unexpected payments %+v", payments)
+	}
+}
+
+func TestHandler_ListMine_RepositoryError(t *testing.T) {
+	handler := newPaygHandler(&mockPaygRepository{
+		listByUserIDFunc: func(ctx context.Context, userID uint) ([]PostingPayment, error) {
+			return nil, errors.New("db down")
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/payg/payments/me", nil)
+	req = req.WithContext(paygTestContext(7))
+	rec := httptest.NewRecorder()
+
+	handler.ListMine(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+}

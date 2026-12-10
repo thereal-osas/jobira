@@ -22,6 +22,7 @@ type calendarMockRepository struct {
 	createRecurringFn            func(context.Context, *RecurringAvailability) error
 	listRecurringByCleanerIDFn   func(context.Context, uint) ([]RecurringAvailability, error)
 	deleteRecurringFn            func(context.Context, uint, uint) error
+	updateRecurringFn            func(context.Context, *RecurringAvailability) error
 	upsertSettingsFn             func(context.Context, *AvailabilitySettings) error
 	getSettingsFn                func(context.Context, uint) (*AvailabilitySettings, error)
 	createOverrideFn             func(context.Context, *AvailabilityOverride) error
@@ -222,6 +223,17 @@ func (m *calendarMockRepository) DeleteRecurring(
 			recurringID,
 			cleanerID,
 		)
+	}
+
+	return nil
+}
+
+func (m *calendarMockRepository) UpdateRecurring(
+	ctx context.Context,
+	recurring *RecurringAvailability,
+) error {
+	if m.updateRecurringFn != nil {
+		return m.updateRecurringFn(ctx, recurring)
 	}
 
 	return nil

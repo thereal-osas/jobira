@@ -535,6 +535,53 @@ func (h *Handler) DeleteRecurring(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) UpdateRecurring(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	recurringID, err := parseIDParam(r, "recurringID")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid recurring availability id")
+		return
+	}
+
+	var req CreateRecurringAvailabilityRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	recurring, err := h.service.UpdateRecurring(
+		r.Context(),
+		recurringID,
+		currentUser.UserID,
+		req,
+	)
+
+	if errors.Is(err, ErrInvalidInput) ||
+		errors.Is(err, ErrInvalidStatus) ||
+		errors.Is(err, ErrInvalidTimeRange) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if errors.Is(err, ErrRecurringAvailabilityNotFound) {
+		response.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, recurring)
+}
+
 func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	currentUser, err := identity.FromContext(r.Context())
 	if err != nil {
@@ -626,6 +673,32 @@ func (h *Handler) CreateOverride(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, http.StatusCreated, override)
+}
+
+func (h *Handler) ListOverrides(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	overrides, err := h.service.ListUpcomingOverrides(
+		r.Context(),
+		currentUser.UserID,
+		time.Now(),
+	)
+
+	if errors.Is(err, ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, overrides)
 }
 
 func (h *Handler) DeleteOverride(w http.ResponseWriter, r *http.Request) {

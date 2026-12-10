@@ -516,8 +516,8 @@ func (r *SQLRepository) ListRecurringByCleanerID(ctx context.Context, cleanerID 
 			id, 
 			cleaner_id, 
 			weekday, 
-			start_time, 
-			end_time, 
+			to_char(start_time, 'HH24:MI'),
+			to_char(end_time, 'HH24:MI'),
 			status, 
 			created_at,
 			updated_at 
@@ -590,6 +590,42 @@ func (r *SQLRepository) DeleteRecurring(ctx context.Context, recurringID uint, c
 	}
 
 	return nil
+}
+
+func (r *SQLRepository) UpdateRecurring(ctx context.Context, recurring *RecurringAvailability) error {
+	query := `
+		UPDATE recurring_availability
+		SET
+			weekday = $3,
+			start_time = $4,
+			end_time = $5,
+			status = $6,
+			updated_at = $7
+		WHERE id = $1
+			AND cleaner_id = $2
+		RETURNING created_at, updated_at
+	`
+
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		recurring.ID,
+		recurring.CleanerID,
+		recurring.Weekday,
+		recurring.StartTime,
+		recurring.EndTime,
+		recurring.Status,
+		time.Now(),
+	).Scan(
+		&recurring.CreatedAt,
+		&recurring.UpdatedAt,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRecurringAvailabilityNotFound
+	}
+
+	return err
 }
 
 func (r *SQLRepository) UpsertSettings(ctx context.Context, settings *AvailabilitySettings) error {
@@ -724,8 +760,8 @@ func (r *SQLRepository) ListOverridesByCleanerIDRange(ctx context.Context, clean
 			id,
 			cleaner_id,
 			available_date::text, 
-			start_time,
-			end_time,
+			to_char(start_time, 'HH24:MI'),
+			to_char(end_time, 'HH24:MI'),
 			status,
 			COALESCE(reason, ''), 
 			created_at,

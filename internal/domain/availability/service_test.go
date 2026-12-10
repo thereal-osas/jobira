@@ -17,6 +17,7 @@ type mockRepository struct {
 	createBlockFn           func(context.Context, *AvailabilityBlock) error
 	listBlocksByCleanerIDFn func(context.Context, uint) ([]AvailabilityBlock, error)
 	deleteBlockFn           func(context.Context, uint, uint) error
+	listOverridesRangeFn    func(context.Context, uint, string, string) ([]AvailabilityOverride, error)
 }
 
 func (m *mockRepository) Create(
@@ -170,6 +171,13 @@ func (m *mockRepository) DeleteRecurring(
 	return nil
 }
 
+func (m *mockRepository) UpdateRecurring(
+	ctx context.Context,
+	recurring *RecurringAvailability,
+) error {
+	return nil
+}
+
 func (m *mockRepository) UpsertSettings(
 	ctx context.Context,
 	settings *AvailabilitySettings,
@@ -197,6 +205,10 @@ func (m *mockRepository) ListOverridesByCleanerIDRange(
 	fromDate string,
 	toDate string,
 ) ([]AvailabilityOverride, error) {
+	if m.listOverridesRangeFn != nil {
+		return m.listOverridesRangeFn(ctx, cleanerID, fromDate, toDate)
+	}
+
 	return nil, nil
 }
 
@@ -1003,5 +1015,71 @@ func TestService_DeleteBlock_InvalidInput(t *testing.T) {
 			"expected ErrInvalidInput, got %v",
 			err,
 		)
+	}
+}
+
+func TestService_ListUpcomingOverrides_UsesOneYearWindow(t *testing.T) {
+	now := time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC)
+
+	repo := &mockRepository{
+		listOverridesRangeFn: func(
+			ctx context.Context,
+			cleanerID uint,
+			fromDate string,
+			toDate string,
+		) ([]AvailabilityOverride, error) {
+			if cleanerID != 8 {
+				t.Fatalf("expected cleaner 8, got %d", cleanerID)
+			}
+
+			if fromDate != "2026-10-28" || toDate != "2027-10-28" {
+				t.Fatalf(
+					"unexpected range %s to %s",
+					fromDate,
+					toDate,
+				)
+			}
+
+			return []AvailabilityOverride{{ID: 3}}, nil
+		},
+	}
+
+	overrides, err := NewService(repo).ListUpcomingOverrides(
+		context.Background(),
+		8,
+		now,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(overrides) != 1 {
+		t.Fatalf("expected 1 override, got %d", len(overrides))
+	}
+}
+
+func TestService_ListUpcomingOverrides_EmptyIsNotNil(t *testing.T) {
+	overrides, err := NewService(&mockRepository{}).ListUpcomingOverrides(
+		context.Background(),
+		8,
+		time.Now(),
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if overrides == nil {
+		t.Fatal("expected empty slice, got nil")
+	}
+}
+
+func TestService_ListUpcomingOverrides_InvalidCleaner(t *testing.T) {
+	_, err := NewService(&mockRepository{}).ListUpcomingOverrides(
+		context.Background(),
+		0,
+		time.Now(),
+	)
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected %v, got %v", ErrInvalidInput, err)
 	}
 }

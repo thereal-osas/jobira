@@ -388,3 +388,59 @@ func nullIfEmpty(value string) interface{} {
 
 	return value
 }
+
+func (r *SQLRepository) ListByUserID(ctx context.Context, userID uint) ([]PostingPayment, error) {
+	query := `
+		SELECT
+			id,
+			job_id,
+			user_id,
+			job_type,
+			amount_pence,
+			currency,
+			COALESCE(stripe_checkout_session_id, ''),
+			COALESCE(stripe_payment_intent_id, ''),
+			status,
+			created_at,
+			updated_at
+		FROM job_posting_payments
+		WHERE user_id = $1
+		ORDER BY created_at DESC, id DESC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	payments := []PostingPayment{}
+
+	for rows.Next() {
+		var payment PostingPayment
+
+		if err := rows.Scan(
+			&payment.ID,
+			&payment.JobID,
+			&payment.UserID,
+			&payment.JobType,
+			&payment.AmountPence,
+			&payment.Currency,
+			&payment.StripeCheckoutSessionID,
+			&payment.StripePaymentIntentID,
+			&payment.Status,
+			&payment.CreatedAt,
+			&payment.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+
+		payments = append(payments, payment)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return payments, nil
+}

@@ -3,6 +3,7 @@ package subscriptionaccess
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -47,6 +48,11 @@ func (r *SQLRepository) IsLaunchGraceActive(ctx context.Context) (bool, error) {
 	var active bool
 
 	err := r.db.QueryRowContext(ctx, query).Scan(&active)
+	// No settings row (e.g. a fresh database) means no launch grace period.
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
 	if err != nil {
 		return false, err
 	}

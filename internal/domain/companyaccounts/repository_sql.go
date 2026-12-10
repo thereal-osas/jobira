@@ -509,3 +509,55 @@ func (r *SQLRepository) UpdateMemberStatus(
 
 	return nil
 }
+
+func (r *SQLRepository) ListCompaniesForUser(ctx context.Context, userID uint) ([]CompanyMembership, error) {
+	query := `
+		SELECT
+			c.id,
+			c.owner_id,
+			c.name,
+			COALESCE(c.description, ''),
+			c.created_at,
+			c.updated_at,
+			cm.role,
+			cm.status
+		FROM company_members cm
+		JOIN companies c
+			ON c.id = cm.company_id
+		WHERE cm.user_id = $1
+		ORDER BY c.created_at ASC, c.id ASC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	memberships := []CompanyMembership{}
+
+	for rows.Next() {
+		var membership CompanyMembership
+
+		if err := rows.Scan(
+			&membership.Company.ID,
+			&membership.Company.OwnerID,
+			&membership.Company.Name,
+			&membership.Company.Description,
+			&membership.Company.CreatedAt,
+			&membership.Company.UpdatedAt,
+			&membership.Role,
+			&membership.Status,
+		); err != nil {
+			return nil, err
+		}
+
+		memberships = append(memberships, membership)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return memberships, nil
+}

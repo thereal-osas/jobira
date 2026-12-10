@@ -10,4 +10,5 @@ type Repository interface {
 	SetStripeCheckoutSession(ctx context.Context, paymentID uint, paymentIntentID string) error
 	SetStripePaymentIntent(ctx context.Context, paymentID uint, paymentIntentID string) error
 	UpdateStatus(ctx context.Context, paymentID uint, status string) error
+	ListByUserID(ctx context.Context, userID uint) ([]PostingPayment, error)
 }

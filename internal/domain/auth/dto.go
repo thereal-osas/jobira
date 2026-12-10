@@ -18,8 +18,9 @@ type AuthResponse struct {
 }
 
 type UserPayload struct {
-	ID       uint   `json:"id"`
-	FullName string `json:"full_name"`
-	Email    string `json:"email"`
-	Role     string `json:"role"`
+	ID         uint   `json:"id"`
+	FullName   string `json:"full_name"`
+	Email      string `json:"email"`
+	Role       string `json:"role"`
+	PublicCode string `json:"public_code"`
 }

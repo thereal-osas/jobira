@@ -57,7 +57,7 @@ func (r *SQLRepository) ListTeamMembers(ctx context.Context, clientID uint) ([]T
 		) AS services_offered,
 
 		COALESCE(
-			last_bookings.job_type,
+			last_booking.job_type,
 			''
 		) AS last_job_type,
 
@@ -117,7 +117,7 @@ func (r *SQLRepository) ListTeamMembers(ctx context.Context, clientID uint) ([]T
 		) AS total_reviews,
 
 		COALESCE(
-			cr.reliability_score,
+			cp.reliability_score,
 			0
 		) AS reliability_score,
 
@@ -132,7 +132,7 @@ func (r *SQLRepository) ListTeamMembers(ctx context.Context, clientID uint) ([]T
 	INNER JOIN users u 
 		ON u.id = tc.cleaner_id 
 	
-	LEFT JOIN cleaner.profiles cp 
+	LEFT JOIN cleaner_profiles cp 
 		ON cp.user_id = tc.cleaner_id 
 		
 	LEFT JOIN cleaner_reputation cr
@@ -190,7 +190,7 @@ func (r *SQLRepository) ListTeamMembers(ctx context.Context, clientID uint) ([]T
 	) last_booking
 	 	ON true
 
-	ORDERBY 
+	ORDER BY 
 		is_preferred DESC, 
 		completed_jobs_together DESC, 
 		reliability_score DESC,

@@ -9,7 +9,7 @@ import (
 type MockRepository struct {
 	CreateFunc         func(ctx context.Context, job *Job) error
 	GetByIDFunc        func(ctx context.Context, id uint) (*Job, error)
-	ListFunc           func(ctx context.Context) ([]Job, error)
+	ListFunc           func(ctx context.Context, page Page) ([]Job, error)
 	ListByClientIDFunc func(ctx context.Context, clientID uint) ([]Job, error)
 	UpdateFunc         func(ctx context.Context, job *Job) error
 	DeleteFunc         func(ctx context.Context, id uint) error
@@ -42,9 +42,9 @@ func (m *MockRepository) ListForAdmin(ctx context.Context, filters AdminJobFilte
 	return []Job{}, 0, nil
 }
 
-func (m *MockRepository) List(ctx context.Context) ([]Job, error) {
+func (m *MockRepository) List(ctx context.Context, page Page) ([]Job, error) {
 	if m.ListFunc != nil {
-		return m.ListFunc(ctx)
+		return m.ListFunc(ctx, page)
 	}
 	return nil, nil
 }
@@ -976,14 +976,14 @@ func TestService_List_Success(t *testing.T) {
 	}
 
 	repo := &MockRepository{
-		ListFunc: func(ctx context.Context) ([]Job, error) {
+		ListFunc: func(ctx context.Context, page Page) ([]Job, error) {
 			return expected, nil
 		},
 	}
 
 	service := NewService(repo, nil, nil)
 
-	jobs, err := service.List(context.Background())
+	jobs, err := service.List(context.Background(), Page{})
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -997,14 +997,14 @@ func TestService_List_RepositoryError(t *testing.T) {
 	expected := errors.New("database unavailable")
 
 	repo := &MockRepository{
-		ListFunc: func(ctx context.Context) ([]Job, error) {
+		ListFunc: func(ctx context.Context, page Page) ([]Job, error) {
 			return nil, expected
 		},
 	}
 
 	service := NewService(repo, nil, nil)
 
-	jobs, err := service.List(context.Background())
+	jobs, err := service.List(context.Background(), Page{})
 
 	if jobs != nil {
 		t.Fatalf("expected nil jobs, got %+v", jobs)

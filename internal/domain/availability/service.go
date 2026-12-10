@@ -469,6 +469,22 @@ func (s *Service) validateBookingRules(ctx context.Context, cleanerID uint, date
 }
 
 func (s *Service) CreateRecurring(ctx context.Context, cleanerID uint, req CreateRecurringAvailabilityRequest) (*RecurringAvailability, error) {
+	recurring, err := buildRecurring(cleanerID, req)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.repo.CreateRecurring(
+		ctx,
+		recurring,
+	); err != nil {
+		return nil, err
+	}
+
+	return recurring, nil
+}
+
+func buildRecurring(cleanerID uint, req CreateRecurringAvailabilityRequest) (*RecurringAvailability, error) {
 	req.StartTime = strings.TrimSpace(req.StartTime)
 	req.EndTime = strings.TrimSpace(req.EndTime)
 	req.Status = strings.TrimSpace(req.Status)
@@ -496,22 +512,13 @@ func (s *Service) CreateRecurring(ctx context.Context, cleanerID uint, req Creat
 		return nil, ErrInvalidStatus
 	}
 
-	recurring := &RecurringAvailability{
+	return &RecurringAvailability{
 		CleanerID: cleanerID,
 		Weekday:   req.Weekday,
 		StartTime: req.StartTime,
 		EndTime:   req.EndTime,
 		Status:    req.Status,
-	}
-
-	if err := s.repo.CreateRecurring(
-		ctx,
-		recurring,
-	); err != nil {
-		return nil, err
-	}
-
-	return recurring, nil
+	}, nil
 }
 
 func (s *Service) CreateRecurringBulk(ctx context.Context, cleanerID uint, req BulkRecurringAvailabilityRequest) ([]RecurringAvailability, error) {
@@ -562,6 +569,30 @@ func (s *Service) DeleteRecurring(ctx context.Context, recurringID uint, cleaner
 		recurringID,
 		cleanerID,
 	)
+}
+
+// UpdateRecurring changes the day, times or status of one weekly slot,
+// so a cleaner can fix a mistake without deleting and re-adding it.
+func (s *Service) UpdateRecurring(ctx context.Context, recurringID uint, cleanerID uint, req CreateRecurringAvailabilityRequest) (*RecurringAvailability, error) {
+	if recurringID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	recurring, err := buildRecurring(cleanerID, req)
+	if err != nil {
+		return nil, err
+	}
+
+	recurring.ID = recurringID
+
+	if err := s.repo.UpdateRecurring(
+		ctx,
+		recurring,
+	); err != nil {
+		return nil, err
+	}
+
+	return recurring, nil
 }
 
 func (s *Service) CreateOverride(ctx context.Context, cleanerID uint, req CreateAvailabilityOverrideRequest) (*AvailabilityOverride, error) {
@@ -616,6 +647,33 @@ func (s *Service) CreateOverride(ctx context.Context, cleanerID uint, req Create
 	}
 
 	return override, nil
+}
+
+// ListUpcomingOverrides returns the cleaner's overrides from today
+// up to the same one-year window the calendar allows.
+func (s *Service) ListUpcomingOverrides(ctx context.Context, cleanerID uint, now time.Time) ([]AvailabilityOverride, error) {
+	if cleanerID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	from := now.Format("2006-01-02")
+	to := now.AddDate(1, 0, 0).Format("2006-01-02")
+
+	overrides, err := s.repo.ListOverridesByCleanerIDRange(
+		ctx,
+		cleanerID,
+		from,
+		to,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if overrides == nil {
+		overrides = []AvailabilityOverride{}
+	}
+
+	return overrides, nil
 }
 
 func (s *Service) DeleteOverride(ctx context.Context, overrideID uint, cleanerID uint) error {

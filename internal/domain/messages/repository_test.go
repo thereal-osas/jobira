@@ -181,9 +181,9 @@ func TestSQLRepository_ListByJobID_Success(
 	now := time.Now()
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*FROM messages.*WHERE job_id = \$1.*ORDER BY created_at ASC`,
+		`(?s)SELECT.*FROM messages.*WHERE job_id = \$1.*AND \(sender_id = \$2 OR receiver_id = \$2\).*ORDER BY created_at ASC`,
 	).
-		WithArgs(uint(10)).
+		WithArgs(uint(10), uint(1)).
 		WillReturnRows(
 			sqlmock.NewRows(messageColumns()).
 				AddRow(
@@ -211,6 +211,7 @@ func TestSQLRepository_ListByJobID_Success(
 	messages, err := repository.ListByJobID(
 		context.Background(),
 		10,
+		1,
 	)
 	if err != nil {
 		t.Fatalf(
@@ -244,7 +245,7 @@ func TestSQLRepository_ListByJobID_Empty(
 	mock.ExpectQuery(
 		`(?s)SELECT.*FROM messages.*WHERE job_id = \$1.*ORDER BY created_at ASC`,
 	).
-		WithArgs(uint(10)).
+		WithArgs(uint(10), uint(1)).
 		WillReturnRows(
 			sqlmock.NewRows(messageColumns()),
 		)
@@ -252,6 +253,7 @@ func TestSQLRepository_ListByJobID_Empty(
 	messages, err := repository.ListByJobID(
 		context.Background(),
 		10,
+		1,
 	)
 
 	if err != nil {
@@ -281,12 +283,13 @@ func TestSQLRepository_ListByJobID_QueryError(
 	mock.ExpectQuery(
 		`(?s)SELECT.*FROM messages.*WHERE job_id = \$1`,
 	).
-		WithArgs(uint(10)).
+		WithArgs(uint(10), uint(1)).
 		WillReturnError(queryErr)
 
 	_, err := repository.ListByJobID(
 		context.Background(),
 		10,
+		1,
 	)
 
 	if !errors.Is(err, queryErr) {
@@ -309,7 +312,7 @@ func TestSQLRepository_ListByJobID_ScanError(
 	mock.ExpectQuery(
 		`(?s)SELECT.*FROM messages.*WHERE job_id = \$1`,
 	).
-		WithArgs(uint(10)).
+		WithArgs(uint(10), uint(1)).
 		WillReturnRows(
 			sqlmock.NewRows(messageColumns()).
 				AddRow(
@@ -327,6 +330,7 @@ func TestSQLRepository_ListByJobID_ScanError(
 	_, err := repository.ListByJobID(
 		context.Background(),
 		10,
+		1,
 	)
 
 	if err == nil {
@@ -362,12 +366,13 @@ func TestSQLRepository_ListByJobID_RowsError(
 	mock.ExpectQuery(
 		`(?s)SELECT.*FROM messages.*WHERE job_id = \$1`,
 	).
-		WithArgs(uint(10)).
+		WithArgs(uint(10), uint(1)).
 		WillReturnRows(rows)
 
 	_, err := repository.ListByJobID(
 		context.Background(),
 		10,
+		1,
 	)
 
 	if !errors.Is(err, rowsErr) {
@@ -492,3 +497,24 @@ func TestSQLRepository_IsJobParticipant_Error(
 
 var _ Repository = (*SQLRepository)(nil)
 
+
+func TestSQLRepository_IsJobClient(t *testing.T) {
+	repository, mock, cleanup :=
+		newMessagesRepositoryTest(t)
+	defer cleanup()
+
+	mock.ExpectQuery(
+		`(?s)SELECT EXISTS.*FROM jobs.*WHERE id = \$1.*AND client_id = \$2`,
+	).
+		WithArgs(uint(10), uint(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
+	isClient, err := repository.IsJobClient(context.Background(), 10, 1)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !isClient {
+		t.Fatal("expected user 1 to be the job client")
+	}
+}

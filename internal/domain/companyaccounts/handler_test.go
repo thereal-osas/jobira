@@ -1131,3 +1131,65 @@ func TestHandler_UpdateMemberStatus_AdminCannotChangeAdminReturns403(
 		)
 	}
 }
+
+func TestHandler_ListMine_Success(t *testing.T) {
+	var requestedUserID uint
+
+	repo := &mockRepository{
+		listCompaniesForUserFn: func(
+			ctx context.Context,
+			userID uint,
+		) ([]CompanyMembership, error) {
+			requestedUserID = userID
+
+			return []CompanyMembership{
+				{
+					Company: Company{ID: 10, OwnerID: 5, Name: "Jobira Cleaning Ltd"},
+					Role:    "owner",
+					Status:  "active",
+				},
+			}, nil
+		},
+	}
+
+	handler := NewHandler(NewService(repo))
+
+	recorder := httptest.NewRecorder()
+
+	handler.ListMine(
+		recorder,
+		companyRequestWithUser(http.MethodGet, "/companies/me", nil, 5),
+	)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	if requestedUserID != 5 {
+		t.Fatalf("expected companies for user 5, got %d", requestedUserID)
+	}
+
+	var result []CompanyMembership
+	if err := json.NewDecoder(recorder.Body).Decode(&result); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	if len(result) != 1 || result[0].Company.ID != 10 || result[0].Role != "owner" {
+		t.Fatalf("unexpected memberships %#v", result)
+	}
+}
+
+func TestHandler_ListMine_Unauthorized(t *testing.T) {
+	handler := NewHandler(NewService(&mockRepository{}))
+
+	recorder := httptest.NewRecorder()
+
+	handler.ListMine(
+		recorder,
+		httptest.NewRequest(http.MethodGet, "/companies/me", nil),
+	)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d", recorder.Code)
+	}
+}

@@ -136,7 +136,7 @@ func TestSQLRepository_ListPlans_Success(
 		newSubscriptionRepositoryTest(t)
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*FROM subscription_plans.*WHERE is_active = true.*ORDER BY price_pence ASC`,
+		`(?s)SELECT.*role_type, plan_type, price_pence.*FROM subscription_plans.*WHERE is_active = true.*ORDER BY price_pence ASC`,
 	).
 		WillReturnRows(
 			sqlmock.NewRows(
@@ -621,14 +621,17 @@ func TestSQLRepository_GetByUserID_Success(
 		newSubscriptionRepositoryTest(t)
 
 	now := time.Now()
+	cancelAt := now.Add(24 * time.Hour)
 
+	// user_subscriptions has no plan_type column, so the query must
+	// select exactly the columns that are scanned.
 	mock.ExpectQuery(
-		`(?s)SELECT.*FROM user_subscriptions.*WHERE user_id = \$1`,
+		`(?s)SELECT\s+id,\s+user_id,\s+plan_id,\s+status,\s+trial_started_at,\s+trial_ends_at,\s+current_period_start,\s+current_period_end,\s+cancel_at,\s+created_at,\s+updated_at\s+FROM user_subscriptions.*WHERE user_id = \$1`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
 			sqlmock.NewRows(
-				subscriptionColumns(),
+				append(subscriptionColumns()[:8:8], "cancel_at", "created_at", "updated_at"),
 			).AddRow(
 				5,
 				10,
@@ -638,6 +641,7 @@ func TestSQLRepository_GetByUserID_Success(
 				nil,
 				nil,
 				nil,
+				cancelAt,
 				now,
 				now,
 			),
@@ -665,6 +669,15 @@ func TestSQLRepository_GetByUserID_Success(
 	if subscription.PlanID == nil ||
 		*subscription.PlanID != 2 {
 		t.Fatal("expected plan ID 2")
+	}
+
+	if subscription.CancelAt == nil ||
+		!subscription.CancelAt.Equal(cancelAt) {
+		t.Fatalf(
+			"expected cancel_at %v got %v",
+			cancelAt,
+			subscription.CancelAt,
+		)
 	}
 }
 

@@ -24,6 +24,12 @@ func RegisterRoutes(
 				handler.CreateCompany,
 			)
 
+			// Companies the current user belongs to.
+			r.Get(
+				"/me",
+				handler.ListMine,
+			)
+
 			// Company dashboard.
 			r.Get(
 				"/{companyID}/dashboard",

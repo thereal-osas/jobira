@@ -566,3 +566,19 @@ func parseIDParam(r *http.Request, name string) (uint, error) {
 
 	return uint(parsedID), nil
 }
+
+func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	memberships, err := h.service.ListMine(r.Context(), currentUser.UserID)
+	if err != nil {
+		writeCompanyMutationError(w, err)
+		return
+	}
+
+	response.JSON(w, http.StatusOK, memberships)
+}

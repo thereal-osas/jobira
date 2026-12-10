@@ -26,6 +26,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if currentUser.Role != "client" {
+		response.Error(w, http.StatusForbidden, "only clients can keep notes on cleaners")
+		return
+	}
+
 	cleanerID, err := parseIDParam(r, "cleanerID")
 	if err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid cleaner id")
@@ -59,6 +64,11 @@ func (h *Handler) GetByCleaner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if currentUser.Role != "client" {
+		response.Error(w, http.StatusForbidden, "only clients can keep notes on cleaners")
+		return
+	}
+
 	cleanerID, err := parseIDParam(r, "cleanerID")
 	if err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid cleaner id")
@@ -83,6 +93,11 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	currentUser, err := identity.FromContext(r.Context())
 	if err != nil {
 		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	if currentUser.Role != "client" {
+		response.Error(w, http.StatusForbidden, "only clients can keep notes on cleaners")
 		return
 	}
 
@@ -123,6 +138,11 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	currentUser, err := identity.FromContext(r.Context())
 	if err != nil {
 		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	if currentUser.Role != "client" {
+		response.Error(w, http.StatusForbidden, "only clients can keep notes on cleaners")
 		return
 	}
 

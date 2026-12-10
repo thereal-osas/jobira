@@ -20,6 +20,7 @@ type Repository interface {
 	CreateRecurring(ctx context.Context, recurring *RecurringAvailability) error
 	ListRecurringByCleanerID(ctx context.Context, cleanerID uint) ([]RecurringAvailability, error)
 	DeleteRecurring(ctx context.Context, recurringID uint, cleanerID uint) error
+	UpdateRecurring(ctx context.Context, recurring *RecurringAvailability) error
 	UpsertSettings(ctx context.Context, settings *AvailabilitySettings) error
 	GetSettings(ctx context.Context, cleanerID uint) (*AvailabilitySettings, error)
 	CreateOverride(ctx context.Context, override *AvailabilityOverride) error

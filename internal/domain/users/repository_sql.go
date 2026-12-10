@@ -31,6 +31,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*User, error) {
 			COALESCE(suspension_reason, ''),
 			suspended_by,
 			COALESCE(suspended_at::text, ''),
+			public_code,
 			created_at,
 			updated_at
 		FROM users
@@ -50,6 +51,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*User, error) {
 		&user.SuspensionReason,
 		&suspendedBy,
 		&user.SuspendedAt,
+		&user.PublicCode,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -154,6 +156,7 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminUserFilte
 			AND (
 				LOWER(full_name) LIKE LOWER($` + strconv.Itoa(argsPosition) + `)
 				OR LOWER(email) LIKE LOWER($` + strconv.Itoa(argsPosition) + `)
+				OR LOWER(public_code) LIKE LOWER($` + strconv.Itoa(argsPosition) + `)
 			)
 		`
 		args = append(args, "%"+filters.Search+"%")
@@ -202,6 +205,7 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminUserFilte
 			COALESCE(suspension_reason, ''),
 			suspended_by,
 			COALESCE(suspended_at::text, ''),
+			public_code,
 			created_at,
 			updated_at
 	` + bashWhere + `
@@ -241,6 +245,7 @@ func (r *SQLRepository) ListForAdmin(ctx context.Context, filters AdminUserFilte
 			&user.SuspensionReason,
 			&suspendedBy,
 			&user.SuspendedAt,
+			&user.PublicCode,
 			&user.CreatedAt,
 			&user.UpdatedAt,
 		); err != nil {

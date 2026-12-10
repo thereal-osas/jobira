@@ -243,6 +243,8 @@ func (h *Handler) handlerError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	// Keep the cause in the server log; clients only see a generic message.
+	log.Printf("chat: %v", err)
 	writeError(w, http.StatusInternalServerError, "internal server error")
 }
 

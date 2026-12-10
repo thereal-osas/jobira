@@ -48,7 +48,7 @@ func TestSQLRepository_CreateUser_Success(t *testing.T) {
 	query := regexp.QuoteMeta(`
 		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id
+		RETURNING id, public_code
 		`)
 
 	mock.ExpectQuery(query).
@@ -61,8 +61,8 @@ func TestSQLRepository_CreateUser_Success(t *testing.T) {
 			sqlmock.AnyArg(),
 		).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"id"}).
-				AddRow(uint(7)),
+			sqlmock.NewRows([]string{"id", "public_code"}).
+				AddRow(uint(7), "JB-7KQ4M"),
 		)
 
 	err = repo.CreateUser(context.Background(), user)
@@ -110,7 +110,7 @@ func TestSQLRepository_CreateUser_DuplicateEmail(t *testing.T) {
 	query := regexp.QuoteMeta(`
 		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id
+		RETURNING id, public_code
 		`)
 
 	mock.ExpectQuery(query).
@@ -158,7 +158,7 @@ func TestSQLRepository_CreateUser_DatabaseError(t *testing.T) {
 	query := regexp.QuoteMeta(`
 		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id
+		RETURNING id, public_code
 		`)
 
 	mock.ExpectQuery(query).
@@ -202,6 +202,7 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 			password_hash,
 			role,
 			account_status,
+			public_code,
 			created_at,
 			updated_at
 		FROM users
@@ -219,6 +220,7 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 				"password_hash",
 				"role",
 				"account_status",
+				"public_code",
 				"created_at",
 				"updated_at",
 			}).AddRow(
@@ -228,6 +230,7 @@ func TestSQLRepository_GetUserByEmail_Success(t *testing.T) {
 				"hashed-password",
 				"user",
 				"active",
+				"JB-7KQ4M",
 				createdAt,
 				updatedAt,
 			),
@@ -319,6 +322,7 @@ func TestSQLRepository_GetUserByEmail_NotFound(t *testing.T) {
 			password_hash,
 			role,
 			account_status,
+			public_code,
 			created_at,
 			updated_at
 		FROM users
@@ -374,6 +378,7 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 			password_hash,
 			role,
 			account_status,
+			public_code,
 			created_at,
 			updated_at
 		FROM users
@@ -391,6 +396,7 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 				"password_hash",
 				"role",
 				"account_status",
+				"public_code",
 				"created_at",
 				"updated_at",
 			}).AddRow(
@@ -400,6 +406,7 @@ func TestSQLRepository_GetUserByEmail_ScanError(t *testing.T) {
 				"hashed-password",
 				"user",
 				"active",
+				"JB-7KQ4M",
 				time.Now(),
 				time.Now(),
 			),
@@ -454,6 +461,7 @@ func TestSQLRepository_GetUserByEmail_DatabaseError(t *testing.T) {
 			password_hash,
 			role,
 			account_status,
+			public_code,
 			created_at,
 			updated_at
 		FROM users

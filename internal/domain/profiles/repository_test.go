@@ -640,7 +640,7 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 			true,
 		).
 		WillReturnRows(
-			sqlmock.NewRows(profileColumns()).
+			sqlmock.NewRows(append(profileColumns(), "full_name", "public_code")).
 				AddRow(
 					5,
 					11,
@@ -666,6 +666,8 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 					"verified",
 					now,
 					now,
+					"Colin Cleaner",
+					"JB-7KQ4M",
 				),
 		)
 
@@ -689,6 +691,14 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 			"expected ID 5, got %d",
 			profiles[0].ID,
 		)
+	}
+
+	if profiles[0].FullName != "Colin Cleaner" {
+		t.Fatalf("expected full name, got %q", profiles[0].FullName)
+	}
+
+	if profiles[0].PublicCode != "JB-7KQ4M" {
+		t.Fatalf("expected public code, got %q", profiles[0].PublicCode)
 	}
 }
 

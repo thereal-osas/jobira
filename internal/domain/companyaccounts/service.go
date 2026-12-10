@@ -529,3 +529,21 @@ func validCompanyRole(
 		return false
 	}
 }
+
+// ListMine returns the companies the user belongs to.
+func (s *Service) ListMine(ctx context.Context, userID uint) ([]CompanyMembership, error) {
+	if userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	memberships, err := s.repo.ListCompaniesForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if memberships == nil {
+		memberships = []CompanyMembership{}
+	}
+
+	return memberships, nil
+}

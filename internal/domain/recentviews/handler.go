@@ -25,6 +25,11 @@ func (h *Handler) RecordView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if currentUser.Role != clientRole {
+		response.Error(w, http.StatusForbidden, "only clients can record cleaner views")
+		return
+	}
+
 	cleanerID, err := parseIDParam(r, "cleanerID")
 	if err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid cleaner id")
@@ -54,6 +59,11 @@ func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if currentUser.Role != clientRole {
+		response.Error(w, http.StatusForbidden, "only clients have recently viewed cleaners")
+		return
+	}
+
 	views, err := h.service.ListMine(r.Context(), currentUser.UserID)
 	if errors.Is(err, ErrInvalidInput) {
 		response.Error(w, http.StatusBadRequest, err.Error())
@@ -76,6 +86,11 @@ func (h *Handler) GetMyProfileViewAnalytics(w http.ResponseWriter, r *http.Reque
 			http.StatusUnauthorized,
 			"unauthorized",
 		)
+		return
+	}
+
+	if currentUser.Role != cleanerRole {
+		response.Error(w, http.StatusForbidden, "only cleaners have profile view analytics")
 		return
 	}
 

@@ -775,7 +775,7 @@ func TestHandler_GetByID_InternalServerError(t *testing.T) {
 
 func TestHandler_List_Success(t *testing.T) {
 	repo := &MockRepository{
-		ListFunc: func(ctx context.Context) ([]Job, error) {
+		ListFunc: func(ctx context.Context, page Page) ([]Job, error) {
 			return []Job{
 				{ID: 1, Title: "First job"},
 				{ID: 2, Title: "Second job"},
@@ -814,7 +814,7 @@ func TestHandler_List_InternalServerError(t *testing.T) {
 	expected := errors.New("database unavailable")
 
 	repo := &MockRepository{
-		ListFunc: func(ctx context.Context) ([]Job, error) {
+		ListFunc: func(ctx context.Context, page Page) ([]Job, error) {
 			return nil, expected
 		},
 	}

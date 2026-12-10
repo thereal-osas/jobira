@@ -376,7 +376,7 @@ func TestSQLRepository_List_Success(t *testing.T) {
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(rows)
 
-	jobs, err := repo.List(context.Background())
+	jobs, err := repo.List(context.Background(), Page{Limit: DefaultPageLimit})
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -440,7 +440,7 @@ func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
 		`(?s)FROM jobs\s+WHERE status = 'open'\s+ORDER BY created_at DESC`,
 	).WillReturnRows(rows)
 
-	jobs, err := repo.List(context.Background())
+	jobs, err := repo.List(context.Background(), Page{Limit: DefaultPageLimit})
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -470,7 +470,7 @@ func TestSQLRepository_List_QueryError(t *testing.T) {
 	mock.ExpectQuery("SELECT").
 		WillReturnError(expected)
 
-	jobs, err := repo.List(context.Background())
+	jobs, err := repo.List(context.Background(), Page{Limit: DefaultPageLimit})
 
 	if jobs != nil {
 		t.Fatalf("expected nil jobs, got %+v", jobs)
@@ -520,7 +520,7 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(rows)
 
-	jobs, err := repo.List(context.Background())
+	jobs, err := repo.List(context.Background(), Page{Limit: DefaultPageLimit})
 
 	if jobs != nil {
 		t.Fatalf("expected nil jobs, got %+v", jobs)
@@ -574,7 +574,7 @@ func TestSQLRepository_List_RowsError(t *testing.T) {
 	mock.ExpectQuery("SELECT").
 		WillReturnRows(rows)
 
-	jobs, err := repo.List(context.Background())
+	jobs, err := repo.List(context.Background(), Page{Limit: DefaultPageLimit})
 
 	if jobs != nil {
 		t.Fatalf("expected nil jobs, got %+v", jobs)

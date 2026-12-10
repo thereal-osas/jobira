@@ -252,8 +252,20 @@ func (s *Service) GetByID(ctx context.Context, id uint) (*Job, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
-func (s *Service) List(ctx context.Context) ([]Job, error) {
-	return s.repo.List(ctx)
+func (s *Service) List(ctx context.Context, page Page) ([]Job, error) {
+	if page.Limit <= 0 {
+		page.Limit = DefaultPageLimit
+	}
+
+	if page.Limit > MaxPageLimit {
+		page.Limit = MaxPageLimit
+	}
+
+	if page.Offset < 0 {
+		return nil, ErrInvalidInput
+	}
+
+	return s.repo.List(ctx, page)
 }
 
 func (s *Service) ListByClientID(ctx context.Context, clientID uint) ([]Job, error) {

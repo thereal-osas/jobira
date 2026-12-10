@@ -40,6 +40,11 @@ func applicationColumnNames() []string {
 	}
 }
 
+// applicantColumnNames adds the cleaner details a job owner sees.
+func applicantColumnNames() []string {
+	return append(applicationColumnNames(), "cleaner_name", "cleaner_code")
+}
+
 func TestNewSQLRepository(t *testing.T) {
 	db, _, err := sqlmock.New()
 	if err != nil {
@@ -412,21 +417,24 @@ func TestSQLRepository_ListByJobID_Success(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id,
-			job_id,
-			cleaner_id,
-			cover_message,
-			proposed_rate,
-			status,
-			viewed_at,
-			created_at,
-			updated_at
-		FROM applications
-		WHERE job_id = $1
-		ORDER BY created_at DESC
+			a.id,
+			a.job_id,
+			a.cleaner_id,
+			a.cover_message,
+			a.proposed_rate,
+			a.status,
+			a.viewed_at,
+			a.created_at,
+			a.updated_at,
+			COALESCE(u.full_name, ''),
+			COALESCE(u.public_code, '')
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.cleaner_id
+		WHERE a.job_id = $1
+		ORDER BY a.created_at DESC
 	`)
 
-	rows := sqlmock.NewRows(applicationColumnNames()).
+	rows := sqlmock.NewRows(applicantColumnNames()).
 		AddRow(
 			1,
 			10,
@@ -437,6 +445,8 @@ func TestSQLRepository_ListByJobID_Success(t *testing.T) {
 			nil,
 			createdAt,
 			updatedAt,
+			"Ada Lovelace",
+			"JB-7KQ4M",
 		).
 		AddRow(
 			2,
@@ -448,6 +458,8 @@ func TestSQLRepository_ListByJobID_Success(t *testing.T) {
 			nil,
 			createdAt.Add(-time.Minute),
 			updatedAt,
+			"Grace Hopper",
+			"JB-2HXP9",
 		)
 
 	mock.ExpectQuery(query).
@@ -478,6 +490,10 @@ func TestSQLRepository_ListByJobID_Success(t *testing.T) {
 		)
 	}
 
+	if applications[0].CleanerName != "Ada Lovelace" || applications[0].CleanerCode != "JB-7KQ4M" {
+		t.Fatalf("expected cleaner name and code, got %q %q", applications[0].CleanerName, applications[0].CleanerCode)
+	}
+
 	if applications[1].Status != "accepted" {
 		t.Fatalf(
 			"expected accepted status, got %q",
@@ -495,24 +511,27 @@ func TestSQLRepository_ListByJobID_Empty(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id,
-			job_id,
-			cleaner_id,
-			cover_message,
-			proposed_rate,
-			status,
-			viewed_at,
-			created_at,
-			updated_at
-		FROM applications
-		WHERE job_id = $1
-		ORDER BY created_at DESC
+			a.id,
+			a.job_id,
+			a.cleaner_id,
+			a.cover_message,
+			a.proposed_rate,
+			a.status,
+			a.viewed_at,
+			a.created_at,
+			a.updated_at,
+			COALESCE(u.full_name, ''),
+			COALESCE(u.public_code, '')
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.cleaner_id
+		WHERE a.job_id = $1
+		ORDER BY a.created_at DESC
 	`)
 
 	mock.ExpectQuery(query).
 		WithArgs(uint(10)).
 		WillReturnRows(
-			sqlmock.NewRows(applicationColumnNames()),
+			sqlmock.NewRows(applicantColumnNames()),
 		)
 
 	applications, err := repository.ListByJobID(context.Background(), 10)
@@ -536,18 +555,21 @@ func TestSQLRepository_ListByJobID_QueryError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id,
-			job_id,
-			cleaner_id,
-			cover_message,
-			proposed_rate,
-			status,
-			viewed_at,
-			created_at,
-			updated_at
-		FROM applications
-		WHERE job_id = $1
-		ORDER BY created_at DESC
+			a.id,
+			a.job_id,
+			a.cleaner_id,
+			a.cover_message,
+			a.proposed_rate,
+			a.status,
+			a.viewed_at,
+			a.created_at,
+			a.updated_at,
+			COALESCE(u.full_name, ''),
+			COALESCE(u.public_code, '')
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.cleaner_id
+		WHERE a.job_id = $1
+		ORDER BY a.created_at DESC
 	`)
 
 	mock.ExpectQuery(query).
@@ -574,18 +596,21 @@ func TestSQLRepository_ListByJobID_ScanError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id,
-			job_id,
-			cleaner_id,
-			cover_message,
-			proposed_rate,
-			status,
-			viewed_at,
-			created_at,
-			updated_at
-		FROM applications
-		WHERE job_id = $1
-		ORDER BY created_at DESC
+			a.id,
+			a.job_id,
+			a.cleaner_id,
+			a.cover_message,
+			a.proposed_rate,
+			a.status,
+			a.viewed_at,
+			a.created_at,
+			a.updated_at,
+			COALESCE(u.full_name, ''),
+			COALESCE(u.public_code, '')
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.cleaner_id
+		WHERE a.job_id = $1
+		ORDER BY a.created_at DESC
 	`)
 
 	rows := sqlmock.NewRows(applicationColumnNames()).
@@ -627,21 +652,24 @@ func TestSQLRepository_ListByJobID_RowsError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		SELECT
-			id,
-			job_id,
-			cleaner_id,
-			cover_message,
-			proposed_rate,
-			status,
-			viewed_at,
-			created_at,
-			updated_at
-		FROM applications
-		WHERE job_id = $1
-		ORDER BY created_at DESC
+			a.id,
+			a.job_id,
+			a.cleaner_id,
+			a.cover_message,
+			a.proposed_rate,
+			a.status,
+			a.viewed_at,
+			a.created_at,
+			a.updated_at,
+			COALESCE(u.full_name, ''),
+			COALESCE(u.public_code, '')
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.cleaner_id
+		WHERE a.job_id = $1
+		ORDER BY a.created_at DESC
 	`)
 
-	rows := sqlmock.NewRows(applicationColumnNames()).
+	rows := sqlmock.NewRows(applicantColumnNames()).
 		AddRow(
 			1,
 			10,
@@ -652,6 +680,8 @@ func TestSQLRepository_ListByJobID_RowsError(t *testing.T) {
 			nil,
 			time.Now(),
 			time.Now(),
+			"",
+			"",
 		).
 		AddRow(
 			2,
@@ -663,6 +693,8 @@ func TestSQLRepository_ListByJobID_RowsError(t *testing.T) {
 			nil,
 			time.Now(),
 			time.Now(),
+			"",
+			"",
 		).
 		RowError(1, expectedErr)
 

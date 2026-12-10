@@ -151,3 +151,24 @@ func (h *Handler) GetPostingFee(w http.ResponseWriter, r *http.Request) {
 
 	response.JSON(w, http.StatusOK, fee)
 }
+
+func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
+	currentUser, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	payments, err := h.service.ListMine(r.Context(), currentUser.UserID)
+	if errors.Is(err, ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, payments)
+}

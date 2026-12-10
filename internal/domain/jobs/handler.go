@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	subscriptionaccess "github.com/rodrigueghenda/jobira/internal/domain/subscriptionaccess"
+	usagedomain "github.com/rodrigueghenda/jobira/internal/domain/subscriptions/usage"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/response"
 )
@@ -48,6 +49,14 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			w,
 			http.StatusForbidden, "You have reached today's free job post limit, Upgrade or pay per post to continue posting",
 		)
+		return
+	}
+
+	// The total free-post limit (pending decision #13) is a limit, not a
+	// server error, so the client can offer an upgrade or pay-per-post.
+	if errors.Is(err, usagedomain.ErrJobPostLimitReached) ||
+		errors.Is(err, subscriptionaccess.ErrJobPostLimitReached) {
+		response.Error(w, http.StatusForbidden, "You have reached your free job post limit. Upgrade or pay per post to continue posting.")
 		return
 	}
 
@@ -136,7 +145,29 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	jobs, err := h.service.List(r.Context())
+	var page Page
+
+	for name, target := range map[string]*int{"limit": &page.Limit, "offset": &page.Offset} {
+		raw := r.URL.Query().Get(name)
+		if raw == "" {
+			continue
+		}
+
+		value, err := strconv.Atoi(raw)
+		if err != nil {
+			response.Error(w, http.StatusBadRequest, "invalid "+name+" value")
+			return
+		}
+
+		*target = value
+	}
+
+	jobs, err := h.service.List(r.Context(), page)
+	if errors.Is(err, ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, err.Error())
 		return

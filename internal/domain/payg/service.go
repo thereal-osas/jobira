@@ -281,3 +281,21 @@ func (s *Service) CompletePayment(ctx context.Context, paymentID uint, sessionID
 
 	return payment, nil
 }
+
+// ListMine returns the user's job-posting payments, newest first.
+func (s *Service) ListMine(ctx context.Context, userID uint) ([]PostingPayment, error) {
+	if ctx == nil || userID == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	payments, err := s.repo.ListByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if payments == nil {
+		payments = []PostingPayment{}
+	}
+
+	return payments, nil
+}

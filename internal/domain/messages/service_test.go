@@ -16,6 +16,13 @@ type MockRepository struct {
 	messages       []Message
 
 	participantCalls []uint
+
+	listedForUserID uint
+
+	// jobClients is nil when a test does not care who the client
+	// is; every participant then counts as the client.
+	jobClients   map[uint]bool
+	jobClientErr error
 }
 
 func (m *MockRepository) Create(
@@ -29,7 +36,10 @@ func (m *MockRepository) Create(
 func (m *MockRepository) ListByJobID(
 	ctx context.Context,
 	jobID uint,
+	userID uint,
 ) ([]Message, error) {
+	m.listedForUserID = userID
+
 	if m.listErr != nil {
 		return nil, m.listErr
 	}
@@ -531,3 +541,123 @@ func TestListConversation_RepositoryError(t *testing.T) {
 
 var _ Repository = (*MockRepository)(nil)
 
+
+func (m *MockRepository) IsJobClient(
+	ctx context.Context,
+	jobID uint,
+	userID uint,
+) (bool, error) {
+	if m.jobClientErr != nil {
+		return false, m.jobClientErr
+	}
+
+	if m.jobClients == nil {
+		return true, nil
+	}
+
+	return m.jobClients[userID], nil
+}
+
+func TestSend_ApplicantsCannotMessageEachOther(t *testing.T) {
+	repo := &MockRepository{
+		participantResults: map[uint]bool{2: true, 3: true},
+		jobClients:         map[uint]bool{1: true},
+	}
+
+	service := NewService(repo, nil)
+
+	_, err := service.Send(
+		context.Background(),
+		10,
+		2,
+		SendMessageRequest{ReceiverID: 3, Content: "hi"},
+	)
+
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+
+	if repo.createdMessage != nil {
+		t.Fatal("expected no message to be created")
+	}
+}
+
+func TestSend_ApplicantCanMessageClient(t *testing.T) {
+	repo := &MockRepository{
+		participantResults: map[uint]bool{1: true, 2: true},
+		jobClients:         map[uint]bool{1: true},
+	}
+
+	service := NewService(repo, nil)
+
+	message, err := service.Send(
+		context.Background(),
+		10,
+		2,
+		SendMessageRequest{ReceiverID: 1, Content: "hi"},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if message.ReceiverID != 1 {
+		t.Fatalf("expected receiver 1, got %d", message.ReceiverID)
+	}
+}
+
+func TestSend_CannotMessageSelf(t *testing.T) {
+	repo := &MockRepository{
+		participantResults: map[uint]bool{1: true},
+	}
+
+	service := NewService(repo, nil)
+
+	_, err := service.Send(
+		context.Background(),
+		10,
+		1,
+		SendMessageRequest{ReceiverID: 1, Content: "hi"},
+	)
+
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+}
+
+func TestSend_JobClientCheckError(t *testing.T) {
+	checkErr := errors.New("db down")
+
+	repo := &MockRepository{
+		participantResults: map[uint]bool{1: true, 2: true},
+		jobClientErr:       checkErr,
+	}
+
+	service := NewService(repo, nil)
+
+	_, err := service.Send(
+		context.Background(),
+		10,
+		2,
+		SendMessageRequest{ReceiverID: 1, Content: "hi"},
+	)
+
+	if !errors.Is(err, checkErr) {
+		t.Fatalf("expected check error, got %v", err)
+	}
+}
+
+func TestListConversation_OnlyRequestersMessages(t *testing.T) {
+	repo := &MockRepository{
+		participantResults: map[uint]bool{2: true},
+	}
+
+	service := NewService(repo, nil)
+
+	if _, err := service.ListConversation(context.Background(), 10, 2); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if repo.listedForUserID != 2 {
+		t.Fatalf("expected messages listed for user 2, got %d", repo.listedForUserID)
+	}
+}

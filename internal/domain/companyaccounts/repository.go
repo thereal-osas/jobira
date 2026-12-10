@@ -14,4 +14,5 @@ type Repository interface {
 	UpdateMemberStatus(ctx context.Context, companyID uint, userID uint, status string) error
 	UpdateMemberRole(ctx context.Context, companyID uint, userID uint, role string) error
 	CountMembersByRolesAndStatus(ctx context.Context, comapanyID uint, role string, status string) (int, error)
+	ListCompaniesForUser(ctx context.Context, userID uint) ([]CompanyMembership, error)
 }

@@ -26,6 +26,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if currentUser.Role != "client" {
+		response.Error(w, http.StatusForbidden, "only clients can report cleaners")
+		return
+	}
+
 	cleanerID, err := parseIDParam(r, "cleanerID")
 	if err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid cleaner id")
@@ -56,6 +61,11 @@ func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
 	currentUser, err := identity.FromContext(r.Context())
 	if err != nil {
 		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	if currentUser.Role != "client" {
+		response.Error(w, http.StatusForbidden, "only clients can report cleaners")
 		return
 	}
 

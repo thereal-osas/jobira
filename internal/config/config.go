@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -25,6 +27,22 @@ type Config struct {
 	StripePortalReturnURL string
 
 	CORSAllowedOrigins []string
+
+	// FrontendURL is the public web app origin, used to build links in
+	// emails (e.g. waitlist share links). Optional.
+	FrontendURL string
+
+	// TrustedProxies are the IPs or CIDRs of load balancers whose
+	// X-Forwarded-For header is believed when rate limiting.
+	TrustedProxies []string
+
+	// Requests per minute per client, and separately for the Stripe webhook.
+	RateLimitPerMinute        int
+	WebhookRateLimitPerMinute int
+
+	// BookingReminderInterval is how often the booking reminder
+	// processor runs. Zero disables it.
+	BookingReminderInterval time.Duration
 }
 
 var defaultDevCORSOrigins = []string{
@@ -101,12 +119,36 @@ func Load() Config {
 		os.Getenv("STRIPE_PORTAL_RETURN_URL"),
 	)
 
+	frontendURL := strings.TrimRight(
+		strings.TrimSpace(os.Getenv("FRONTEND_URL")),
+		"/",
+	)
+
 	corsAllowedOrigins := splitCSV(
 		os.Getenv("CORS_ALLOWED_ORIGINS"),
 	)
 	if len(corsAllowedOrigins) == 0 &&
 		appEnv != "production" {
 		corsAllowedOrigins = defaultDevCORSOrigins
+	}
+
+	trustedProxies := splitCSV(
+		os.Getenv("TRUSTED_PROXIES"),
+	)
+
+	rateLimitPerMinute := parsePositiveInt("RATE_LIMIT_PER_MINUTE", 100)
+	webhookRateLimitPerMinute := parsePositiveInt("WEBHOOK_RATE_LIMIT_PER_MINUTE", 300)
+
+	bookingReminderInterval, err := parseOptionalDuration(
+		os.Getenv("BOOKING_REMINDER_INTERVAL"),
+	)
+	if err != nil {
+		panic(
+			fmt.Sprintf(
+				"invalid BOOKING_REMINDER_INTERVAL: %v",
+				err,
+			),
+		)
 	}
 
 	if appEnv == "production" {
@@ -163,7 +205,32 @@ func Load() Config {
 		StripeCancelURL:       stripeCancelURL,
 		StripePortalReturnURL: stripePortalReturnURL,
 		CORSAllowedOrigins:    corsAllowedOrigins,
+		FrontendURL:           frontendURL,
+		TrustedProxies:        trustedProxies,
+
+		RateLimitPerMinute:        rateLimitPerMinute,
+		WebhookRateLimitPerMinute: webhookRateLimitPerMinute,
+
+		BookingReminderInterval: bookingReminderInterval,
 	}
+}
+
+func parseOptionalDuration(value string) (time.Duration, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, nil
+	}
+
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, err
+	}
+
+	if duration < 0 {
+		return 0, fmt.Errorf("must not be negative")
+	}
+
+	return duration, nil
 }
 
 func splitCSV(value string) []string {
@@ -177,4 +244,20 @@ func splitCSV(value string) []string {
 	}
 
 	return result
+}
+
+// parsePositiveInt reads an optional whole-number env var, falling back to
+// def when it is unset. It panics on invalid values, like the rest of Load.
+func parsePositiveInt(name string, def int) int {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return def
+	}
+
+	value, err := strconv.Atoi(raw)
+	if err != nil || value <= 0 {
+		panic(fmt.Sprintf("invalid %s: must be a positive whole number", name))
+	}
+
+	return value
 }

@@ -50,7 +50,7 @@ func (r *SQLRepository) Create(ctx context.Context, message *Message) error {
 	).Scan(&message.ID)
 }
 
-func (r *SQLRepository) ListByJobID(ctx context.Context, jobID uint) ([]Message, error) {
+func (r *SQLRepository) ListByJobID(ctx context.Context, jobID uint, userID uint) ([]Message, error) {
 	query := `
 		SELECT
 			id,
@@ -63,17 +63,20 @@ func (r *SQLRepository) ListByJobID(ctx context.Context, jobID uint) ([]Message,
 			updated_at
 		FROM messages
 		WHERE job_id = $1
-		ORDER BY created_at ASC 		
+		AND (sender_id = $2 OR receiver_id = $2)
+		ORDER BY created_at ASC
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, jobID)
+	// A job can have several applicants, so each user only sees
+	// the messages they sent or received.
+	rows, err := r.db.QueryContext(ctx, query, jobID, userID)
 	if err != nil {
 		return nil, err
 	}
 
 	defer rows.Close()
 
-	var messages []Message
+	messages := []Message{}
 
 	for rows.Next() {
 		var message Message
@@ -116,6 +119,23 @@ func (r *SQLRepository) IsJobParticipant(ctx context.Context, jobID uint, userID
 				OR a.cleaner_id = $2 
 			)
 
+		)
+	`
+
+	var exists bool
+
+	err := r.db.QueryRowContext(ctx, query, jobID, userID).Scan(&exists)
+
+	return exists, err
+}
+
+func (r *SQLRepository) IsJobClient(ctx context.Context, jobID uint, userID uint) (bool, error) {
+	query := `
+		SELECT EXISTS (
+			SELECT 1
+			FROM jobs
+			WHERE id = $1
+			AND client_id = $2
 		)
 	`
 

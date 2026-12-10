@@ -4,6 +4,7 @@ type User struct {
 	ID               uint   `json:"id"`
 	FullName         string `json:"full_name"`
 	Email            string `json:"email"`
+	PublicCode       string `json:"public_code"`
 	Role             string `json:"role"`
 	AccountStatus    string `json:"account_status"`
 	SuspensionReason string `json:"suspension_reason,omitempty"`

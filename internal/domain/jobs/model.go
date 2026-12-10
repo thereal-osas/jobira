@@ -42,3 +42,14 @@ type AdminJobListResponse struct {
 	Limit  int   `json:"limit"`
 	Offset int   `json:"offset"`
 }
+
+// Page is limit/offset paging for the public job list.
+type Page struct {
+	Limit  int
+	Offset int
+}
+
+const (
+	DefaultPageLimit = 50
+	MaxPageLimit     = 100
+)

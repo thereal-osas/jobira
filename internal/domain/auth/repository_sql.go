@@ -17,10 +17,14 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 }
 
 func (r *SQLRepository) CreateUser(ctx context.Context, user *User) error {
+	return r.createUser(ctx, user, false)
+}
+
+func (r *SQLRepository) createUser(ctx context.Context, user *User, retried bool) error {
 	query := `
 		INSERT INTO users (full_name, email, password_hash, role, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id
+		RETURNING id, public_code
 		`
 
 	now := time.Now()
@@ -36,8 +40,17 @@ func (r *SQLRepository) CreateUser(ctx context.Context, user *User) error {
 		user.Role,
 		user.CreatedAt,
 		user.UpdatedAt,
-	).Scan(&user.ID)
+	).Scan(&user.ID, &user.PublicCode)
 	if err != nil {
+		// The public code is random; a clash is very unlikely, so one retry is plenty.
+		if strings.Contains(err.Error(), "users_public_code_key") {
+			if !retried {
+				return r.createUser(ctx, user, true)
+			}
+
+			return err
+		}
+
 		if strings.Contains(strings.ToLower(err.Error()), "duplicate key") {
 			return ErrEmailAlreadyInUse
 		}
@@ -56,6 +69,7 @@ func (r *SQLRepository) GetUserByEmail(ctx context.Context, email string) (*User
 			password_hash,
 			role,
 			account_status,
+			public_code,
 			created_at,
 			updated_at
 		FROM users
@@ -76,6 +90,7 @@ func (r *SQLRepository) GetUserByEmail(ctx context.Context, email string) (*User
 		&user.PasswordHash,
 		&user.Role,
 		&user.AccountStatus,
+		&user.PublicCode,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)

@@ -811,3 +811,53 @@ func TestSQLRepository_CountMembersByRoleAndStatus_Success(
 	}
 }
 
+
+func TestSQLRepository_ListCompaniesForUser_Success(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	repo := NewSQLRepository(db)
+	now := time.Now().UTC()
+
+	mock.ExpectQuery(`(?s)FROM company_members cm.*JOIN companies c.*WHERE cm.user_id = \$1`).
+		WithArgs(uint(5)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{
+				"id", "owner_id", "name", "description", "created_at", "updated_at", "role", "status",
+			}).AddRow(10, 5, "Jobira Cleaning Ltd", "", now, now, "owner", "active"),
+		)
+
+	memberships, err := repo.ListCompaniesForUser(context.Background(), 5)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(memberships) != 1 || memberships[0].Company.Name != "Jobira Cleaning Ltd" || memberships[0].Role != "owner" {
+		t.Fatalf("unexpected memberships %#v", memberships)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_ListCompaniesForUser_QueryError(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	queryErr := errors.New("db down")
+
+	mock.ExpectQuery(`(?s)FROM company_members`).
+		WithArgs(uint(5)).
+		WillReturnError(queryErr)
+
+	if _, err := NewSQLRepository(db).ListCompaniesForUser(context.Background(), 5); !errors.Is(err, queryErr) {
+		t.Fatalf("expected query error, got %v", err)
+	}
+}

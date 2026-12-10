@@ -117,7 +117,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*Job, error) {
 	return &job, nil
 }
 
-func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
+func (r *SQLRepository) List(ctx context.Context, page Page) ([]Job, error) {
 	query := `
 		SELECT
 			id,
@@ -136,10 +136,11 @@ func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
 			updated_at
 		FROM jobs
 		WHERE status = 'open'
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id DESC
+		LIMIT $1 OFFSET $2
 	`
 
-	rows, err := r.db.QueryContext(ctx, query)
+	rows, err := r.db.QueryContext(ctx, query, page.Limit, page.Offset)
 	if err != nil {
 		return nil, err
 	}

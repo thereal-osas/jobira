@@ -10,9 +10,17 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/rodrigueghenda/jobira/internal/platform/env"
 )
 
 func main() {
+	// Settings come from the environment; a .env file fills in anything unset.
+	if path, err := env.LoadDotenv(); err != nil {
+		log.Fatalf("load .env: %v", err)
+	} else if path != "" {
+		log.Printf("loaded settings from %s", path)
+	}
+
 	var direction string
 
 	flag.StringVar(

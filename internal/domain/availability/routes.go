@@ -75,6 +75,11 @@ func RegisterRoutes(
 				handler.ListRecurring,
 			)
 
+			r.Put(
+				"/recurring/{recurringID}",
+				handler.UpdateRecurring,
+			)
+
 			r.Delete(
 				"/recurring/{recurringID}",
 				handler.DeleteRecurring,
@@ -84,6 +89,11 @@ func RegisterRoutes(
 			r.Post(
 				"/overrides",
 				handler.CreateOverride,
+			)
+
+			r.Get(
+				"/overrides/me",
+				handler.ListOverrides,
 			)
 
 			r.Delete(

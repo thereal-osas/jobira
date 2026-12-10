@@ -57,6 +57,28 @@ func (s *Service) Send(
 		return nil, ErrForbidden
 	}
 
+	if senderID == req.ReceiverID {
+		return nil, ErrInvalidInput
+	}
+
+	// Job messages run between the client and an applicant, never
+	// between two applicants.
+	senderIsClient, err := s.repo.IsJobClient(ctx, jobID, senderID)
+	if err != nil {
+		return nil, err
+	}
+
+	if !senderIsClient {
+		receiverIsClient, err := s.repo.IsJobClient(ctx, jobID, req.ReceiverID)
+		if err != nil {
+			return nil, err
+		}
+
+		if !receiverIsClient {
+			return nil, ErrForbidden
+		}
+	}
+
 	message := &Message{
 		JobID:      jobID,
 		SenderID:   senderID,
@@ -100,5 +122,5 @@ func (s *Service) ListConversation(
 		return nil, ErrForbidden
 	}
 
-	return s.repo.ListByJobID(ctx, jobID)
+	return s.repo.ListByJobID(ctx, jobID, userID)
 }

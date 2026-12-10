@@ -137,6 +137,11 @@ func TestService_GetPostingFee_NilContext(t *testing.T) {
 type mockPaygRepository struct {
 	payment *PostingPayment
 
+	listByUserIDFunc func(
+		ctx context.Context,
+		userID uint,
+	) ([]PostingPayment, error)
+
 	getByIDFunc func(
 		ctx context.Context,
 		id uint,
@@ -858,6 +863,7 @@ func (m *mockJobsRepository) GetByID(
 
 func (m *mockJobsRepository) List(
 	ctx context.Context,
+	page jobs.Page,
 ) ([]jobs.Job, error) {
 	return nil, nil
 }
@@ -996,4 +1002,15 @@ func TestService_CreatePayment_UnsupportedJobType(t *testing.T) {
 			err,
 		)
 	}
+}
+
+func (m *mockPaygRepository) ListByUserID(
+	ctx context.Context,
+	userID uint,
+) ([]PostingPayment, error) {
+	if m.listByUserIDFunc != nil {
+		return m.listByUserIDFunc(ctx, userID)
+	}
+
+	return nil, nil
 }

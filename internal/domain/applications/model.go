@@ -12,4 +12,8 @@ type Application struct {
 	ViewedAt     *time.Time `json:"viewed_at,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
+
+	// Filled in when a client lists the applicants for their job.
+	CleanerName string `json:"cleaner_name,omitempty"`
+	CleanerCode string `json:"cleaner_code,omitempty"`
 }

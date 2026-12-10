@@ -123,18 +123,21 @@ func (r *SQLRepository) ListByJobID(
 ) ([]Application, error) {
 	query := `
 		SELECT
-			id,
-			job_id,
-			cleaner_id,
-			cover_message,
-			proposed_rate,
-			status,
-			viewed_at,
-			created_at,
-			updated_at
-		FROM applications
-		WHERE job_id = $1
-		ORDER BY created_at DESC
+			a.id,
+			a.job_id,
+			a.cleaner_id,
+			a.cover_message,
+			a.proposed_rate,
+			a.status,
+			a.viewed_at,
+			a.created_at,
+			a.updated_at,
+			COALESCE(u.full_name, ''),
+			COALESCE(u.public_code, '')
+		FROM applications a
+		LEFT JOIN users u ON u.id = a.cleaner_id
+		WHERE a.job_id = $1
+		ORDER BY a.created_at DESC
 	`
 
 	rows, err := r.db.QueryContext(
@@ -163,6 +166,8 @@ func (r *SQLRepository) ListByJobID(
 			&application.ViewedAt,
 			&application.CreatedAt,
 			&application.UpdatedAt,
+			&application.CleanerName,
+			&application.CleanerCode,
 		)
 
 		if err != nil {

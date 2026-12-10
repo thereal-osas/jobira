@@ -61,3 +61,13 @@ type CompanyDashboard struct {
 
 	SeatUsage CompanySeatUsage `json:"seat_usage"`
 }
+
+// CompanyMembership is a company the user belongs to, with the user's
+// own role and status in it.
+type CompanyMembership struct {
+	Company Company `json:"company"`
+
+	Role string `json:"role"`
+
+	Status string `json:"status"`
+}

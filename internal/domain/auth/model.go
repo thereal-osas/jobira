@@ -14,6 +14,7 @@ type User struct {
 	PasswordHash  string    `json:"_"`
 	Role          string    `json:"role"`
 	AccountStatus string    `json:"account_status"`
+	PublicCode    string    `json:"public_code"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"testing"
+	"time"
 )
 
 func clearConfigEnv(t *testing.T) {
@@ -13,6 +14,7 @@ func clearConfigEnv(t *testing.T) {
 		"DATABASE_URL",
 		"APP_ENV",
 		"JWT_SECRET",
+		"BOOKING_REMINDER_INTERVAL",
 	}
 
 	for _, key := range keys {
@@ -357,4 +359,44 @@ func TestLoad_CORSFromEnv(t *testing.T) {
 			)
 		}
 	}
+}
+
+func TestLoad_BookingReminderIntervalDisabledByDefault(t *testing.T) {
+	clearConfigEnv(t)
+
+	cfg := Load()
+
+	if cfg.BookingReminderInterval != 0 {
+		t.Fatalf(
+			"expected reminders disabled, got %s",
+			cfg.BookingReminderInterval,
+		)
+	}
+}
+
+func TestLoad_BookingReminderIntervalFromEnv(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("BOOKING_REMINDER_INTERVAL", "5m")
+
+	cfg := Load()
+
+	if cfg.BookingReminderInterval != 5*time.Minute {
+		t.Fatalf(
+			"expected 5m, got %s",
+			cfg.BookingReminderInterval,
+		)
+	}
+}
+
+func TestLoad_InvalidBookingReminderInterval_Panics(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("BOOKING_REMINDER_INTERVAL", "soon")
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+
+	Load()
 }

@@ -52,6 +52,7 @@ import (
 	topofferdomain "github.com/rodrigueghenda/jobira/internal/domain/topoffer"
 	userdomain "github.com/rodrigueghenda/jobira/internal/domain/users"
 	verificationsdomain "github.com/rodrigueghenda/jobira/internal/domain/verifications"
+	waitlistdomain "github.com/rodrigueghenda/jobira/internal/domain/waitlist"
 	workhistorydomain "github.com/rodrigueghenda/jobira/internal/domain/workhistory"
 	workproofdomain "github.com/rodrigueghenda/jobira/internal/domain/workproof"
 	jwtsecurity "github.com/rodrigueghenda/jobira/internal/security/jwt"
@@ -402,6 +403,11 @@ func (a *App) registerRoutes() {
 	verificationsService := verificationsdomain.NewService(verificationsRepo)
 	verificationsHandler := verificationsdomain.NewHandler(verificationsService)
 	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, adminOnlyMiddleware)
+
+	waitlistRepo := waitlistdomain.NewSQLRepository(a.DB)
+	waitlistService := waitlistdomain.NewService(waitlistRepo, emailService, a.Cfg.FrontendURL)
+	waitlistHandler := waitlistdomain.NewHandler(waitlistService)
+	waitlistdomain.RegisterRoutes(a.R, waitlistHandler, authMiddleware, adminOnlyMiddleware)
 
 	reportsRepo := reportsdomain.NewSQLRepository(a.DB)
 	reportService := reportsdomain.NewService(reportsRepo)

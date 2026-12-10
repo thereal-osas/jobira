@@ -21,6 +21,7 @@ func (r *SQLRepository) ListPlans(ctx context.Context) ([]SubscriptionPlan, erro
 			id,
 			name,
 			role_type,
+			plan_type,
 			price_pence,
 			billing_interval,
 			application_limit,
@@ -242,12 +243,12 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubs
 			id,
 			user_id,
 			plan_id,
-			plan_type,
 			status,
 			trial_started_at,
 			trial_ends_at,
 			current_period_start,
 			current_period_end,
+			cancel_at,
 			created_at,
 			updated_at
 		FROM user_subscriptions
@@ -260,6 +261,7 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubs
 	var trialEndsAt sql.NullTime
 	var CurrentPeriodStart sql.NullTime
 	var CurrentPeriodEnd sql.NullTime
+	var cancelAt sql.NullTime
 
 	err := r.db.QueryRowContext(ctx, query, userID).Scan(
 		&subscription.ID,
@@ -270,6 +272,7 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubs
 		&trialEndsAt,
 		&CurrentPeriodStart,
 		&CurrentPeriodEnd,
+		&cancelAt,
 		&subscription.CreatedAt,
 		&subscription.UpdatedAt,
 	)
@@ -297,6 +300,10 @@ func (r *SQLRepository) GetByUserID(ctx context.Context, userID uint) (*UserSubs
 
 	if CurrentPeriodEnd.Valid {
 		subscription.CurrentPeriodEnd = &CurrentPeriodEnd.Time
+	}
+
+	if cancelAt.Valid {
+		subscription.CancelAt = &cancelAt.Time
 	}
 
 	return &subscription, nil

@@ -1062,3 +1062,36 @@ func (r *SQLRepository) ReconcileUserSubscriptionByStripeIDs(
 
 	return tx.Commit()
 }
+
+func (r *SQLRepository) IsWebhookEventProcessed(ctx context.Context, eventID string) (bool, error) {
+	query := `
+		SELECT EXISTS (
+			SELECT 1
+			FROM stripe_webhook_events
+			WHERE event_id = $1
+		)
+	`
+
+	var processed bool
+
+	if err := r.db.QueryRowContext(ctx, query, eventID).Scan(&processed); err != nil {
+		return false, err
+	}
+
+	return processed, nil
+}
+
+func (r *SQLRepository) MarkWebhookEventProcessed(ctx context.Context, eventID string, eventType string) error {
+	query := `
+		INSERT INTO stripe_webhook_events (
+			event_id,
+			type,
+			processed_at
+		)
+		VALUES ($1, $2, NOW())
+		ON CONFLICT (event_id) DO NOTHING
+	`
+
+	_, err := r.db.ExecContext(ctx, query, eventID, eventType)
+	return err
+}

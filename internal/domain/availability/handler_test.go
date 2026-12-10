@@ -763,3 +763,31 @@ func TestHandler_DeleteBlock_NotFound(t *testing.T) {
 		)
 	}
 }
+
+func TestHandler_ListOverrides_Success(t *testing.T) {
+	handler := newHandlerForTest(&mockRepository{})
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/availability/overrides/me",
+		nil,
+	)
+	req = requestWithUser(req, 8, "cleaner")
+
+	recorder := httptest.NewRecorder()
+
+	handler.ListOverrides(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	if body := strings.TrimSpace(recorder.Body.String()); body != "[]" {
+		t.Fatalf("expected empty JSON array, got %s", body)
+	}
+}

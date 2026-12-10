@@ -2135,3 +2135,58 @@ func TestSQLRepository_UpdateUserSubscriptionCancellationByStripeIDs_NotFound(
 }
 
 var _ Repository = (*SQLRepository)(nil)
+
+func TestSQLRepository_IsWebhookEventProcessed(t *testing.T) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	mock.ExpectQuery(
+		`(?s)SELECT EXISTS.*FROM stripe_webhook_events.*WHERE event_id = \$1`,
+	).
+		WithArgs("evt_1").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
+	processed, err := repo.IsWebhookEventProcessed(context.Background(), "evt_1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !processed {
+		t.Fatal("expected event to be processed")
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLRepository_IsWebhookEventProcessed_Error(t *testing.T) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	dbErr := errors.New("db down")
+
+	mock.ExpectQuery(`(?s)FROM stripe_webhook_events`).
+		WithArgs("evt_1").
+		WillReturnError(dbErr)
+
+	if _, err := repo.IsWebhookEventProcessed(context.Background(), "evt_1"); !errors.Is(err, dbErr) {
+		t.Fatalf("expected db error, got %v", err)
+	}
+}
+
+func TestSQLRepository_MarkWebhookEventProcessed(t *testing.T) {
+	repo, mock := newBillingRepositoryTest(t)
+
+	mock.ExpectExec(
+		`(?s)INSERT INTO stripe_webhook_events.*ON CONFLICT \(event_id\) DO NOTHING`,
+	).
+		WithArgs("evt_1", "invoice.paid").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	if err := repo.MarkWebhookEventProcessed(context.Background(), "evt_1", "invoice.paid"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

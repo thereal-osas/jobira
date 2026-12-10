@@ -5,6 +5,9 @@ import "context"
 type Repository interface {
 	Create(ctx context.Context, profile *CleanerProfile) error
 	GetByUserID(ctx context.Context, userID uint) (*CleanerProfile, error)
+	// GetPublicByUserID is a profile as other users see it, with the
+	// cleaner's name. Suspended accounts are not found.
+	GetPublicByUserID(ctx context.Context, userID uint) (*CleanerProfile, error)
 	Update(ctx context.Context, profile *CleanerProfile) error
 	UpdateVerificationStatus(ctx context.Context, userID uint, status string, verified bool) error
 	Search(ctx context.Context, req SearchProfilesRequest) ([]CleanerProfile, error)

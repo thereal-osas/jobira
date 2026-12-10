@@ -95,6 +95,11 @@ type MockRepository struct {
 	reconcileCancelAt       *time.Time
 	reconcilePlanID         uint
 	reconcileErr            error
+
+	processedEvents map[string]bool
+	markedEventType string
+	eventCheckErr   error
+	markEventErr    error
 }
 
 type MockStripeSubscriptionRetriever struct {
@@ -366,6 +371,37 @@ func (m *MockRepository) IncrementPromoUse(
 	return m.incrementErr
 }
 
+
+func (m *MockRepository) IsWebhookEventProcessed(
+	ctx context.Context,
+	eventID string,
+) (bool, error) {
+	if m.eventCheckErr != nil {
+		return false, m.eventCheckErr
+	}
+
+	return m.processedEvents[eventID], nil
+}
+
+func (m *MockRepository) MarkWebhookEventProcessed(
+	ctx context.Context,
+	eventID string,
+	eventType string,
+) error {
+	if m.markEventErr != nil {
+		return m.markEventErr
+	}
+
+	if m.processedEvents == nil {
+		m.processedEvents = map[string]bool{}
+	}
+
+	m.processedEvents[eventID] = true
+	m.markedEventType = eventType
+
+	return nil
+}
+
 type mockPaygRepository struct {
 	payment *payg.PostingPayment
 
@@ -521,6 +557,7 @@ func (m *mockJobsRepository) GetByID(
 
 func (m *mockJobsRepository) List(
 	ctx context.Context,
+	page jobs.Page,
 ) ([]jobs.Job, error) {
 	return nil, nil
 }
@@ -3571,4 +3608,149 @@ func TestHandleWebhook_SubscriptionUpdated_PlanUpdateFails(t *testing.T) {
 	if repo.reconcilePlanID != 5 {
 		t.Fatalf("expected plan ID 5, got %d", repo.reconcilePlanID)
 	}
+}
+
+func TestHandleWebhook_RecordsProcessedEvent(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	payload := stripeEventPayload(
+		"checkout.session.expired",
+		`{"id":"cs_123","object":"checkout.session"}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !repo.processedEvents["evt_test"] {
+		t.Fatal("expected event to be recorded")
+	}
+
+	if repo.markedEventType != "checkout.session.expired" {
+		t.Fatalf("unexpected event type %q", repo.markedEventType)
+	}
+}
+
+func TestHandleWebhook_SkipsDuplicateEvent(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	repo := &MockRepository{
+		processedEvents: map[string]bool{"evt_test": true},
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	payload := stripeEventPayload(
+		"checkout.session.expired",
+		`{"id":"cs_123","object":"checkout.session"}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if repo.markExpiredCalled {
+		t.Fatal("expected duplicate event to be skipped")
+	}
+}
+
+func TestHandleWebhook_FailedEventIsNotRecorded(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	processErr := errors.New("db down")
+
+	repo := &MockRepository{
+		markExpiredErr: processErr,
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	payload := stripeEventPayload(
+		"checkout.session.expired",
+		`{"id":"cs_123","object":"checkout.session"}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if !errors.Is(err, processErr) {
+		t.Fatalf("expected process error, got %v", err)
+	}
+
+	if repo.processedEvents["evt_test"] {
+		t.Fatal("expected failed event to stay retryable")
+	}
+}
+
+func TestHandleWebhook_EventCheckError(t *testing.T) {
+	const secret = "whsec_test_secret"
+
+	checkErr := errors.New("db down")
+
+	repo := &MockRepository{
+		eventCheckErr: checkErr,
+	}
+
+	service := NewService(
+		repo,
+		StripeConfig{WebhookSecret: secret},
+		nil,
+		nil,
+	)
+
+	payload := stripeEventPayload(
+		"checkout.session.expired",
+		`{"id":"cs_123","object":"checkout.session"}`,
+	)
+
+	err := service.HandleWebhook(
+		context.Background(),
+		payload,
+		signedStripeWebhook(payload, secret).Header,
+	)
+	if !errors.Is(err, checkErr) {
+		t.Fatalf("expected check error, got %v", err)
+	}
+
+	if repo.markExpiredCalled {
+		t.Fatal("expected no processing when the check fails")
+	}
+}
+
+func (m *mockPaygRepository) ListByUserID(
+	ctx context.Context,
+	userID uint,
+) ([]payg.PostingPayment, error) {
+	return nil, nil
 }

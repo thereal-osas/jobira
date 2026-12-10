@@ -27,6 +27,7 @@ func RegisterRoutes(
 		r.Get("/me/completed-jobs", handler.GetCompletedJobs)
 		r.Get("/me/cancelled-jobs", handler.GetCancelledJobs)
 
+		r.Get("/{userID}", handler.GetPublic)
 		r.Get("/{userID}/new-on-jobira", handler.GetNewOnJobiraStatus)
 
 		r.Group(func(r chi.Router) {

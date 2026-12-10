@@ -55,6 +55,13 @@ func (m *MockRepository) Create(
 	return nil
 }
 
+func (m *MockRepository) GetPublicByUserID(
+	ctx context.Context,
+	userID uint,
+) (*CleanerProfile, error) {
+	return m.GetByUserID(ctx, userID)
+}
+
 func (m *MockRepository) GetByUserID(
 	ctx context.Context,
 	userID uint,

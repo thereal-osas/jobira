@@ -313,9 +313,20 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) (
 			is_verified,
 			verification_status,
 			created_at,
-			updated_at
+			updated_at,
+			COALESCE(
+				(SELECT u.full_name FROM users u WHERE u.id = cleaner_profiles.user_id),
+				''
+			) AS full_name,
+			COALESCE(
+				(SELECT u.public_code FROM users u WHERE u.id = cleaner_profiles.user_id),
+				''
+			) AS public_code
 		FROM cleaner_profiles
 		WHERE 1=1
+		AND user_id NOT IN (
+			SELECT id FROM users WHERE account_status = 'suspended'
+		)
 	`
 
 	args := []interface{}{}
@@ -330,6 +341,17 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) (
 		)
 	`
 		args = append(args, req.ClientID)
+		argPosition++
+	}
+
+	// Clients can look a cleaner up by name or by their short code.
+	if req.Query != "" {
+		query += ` AND user_id IN (
+			SELECT id FROM users
+			WHERE LOWER(full_name) LIKE LOWER($` + strconv.Itoa(argPosition) + `)
+			OR LOWER(public_code) LIKE LOWER($` + strconv.Itoa(argPosition) + `)
+		)`
+		args = append(args, "%"+req.Query+"%")
 		argPosition++
 	}
 
@@ -432,6 +454,8 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) (
 			&profile.VerificationStatus,
 			&profile.CreatedAt,
 			&profile.UpdatedAt,
+			&profile.FullName,
+			&profile.PublicCode,
 		)
 
 		if err != nil {

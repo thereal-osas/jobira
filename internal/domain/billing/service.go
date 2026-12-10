@@ -208,6 +208,36 @@ func (s *Service) HandleWebhook(ctx context.Context, payload []byte, signatureHe
 		return ErrWebhookInvalid
 	}
 
+	// Stripe retries deliveries, so skip events already handled.
+	// An event is recorded only after it succeeds, which keeps
+	// failed events retryable.
+	if event.ID != "" {
+		processed, err := s.repo.IsWebhookEventProcessed(ctx, event.ID)
+		if err != nil {
+			return err
+		}
+
+		if processed {
+			return nil
+		}
+	}
+
+	if err := s.processWebhookEvent(ctx, event); err != nil {
+		return err
+	}
+
+	if event.ID == "" {
+		return nil
+	}
+
+	return s.repo.MarkWebhookEventProcessed(
+		ctx,
+		event.ID,
+		string(event.Type),
+	)
+}
+
+func (s *Service) processWebhookEvent(ctx context.Context, event stripe.Event) error {
 	switch event.Type {
 	case "checkout.session.completed":
 		var session stripe.CheckoutSession

@@ -13,9 +13,17 @@ import (
 	"github.com/rodrigueghenda/jobira/internal/app"
 	"github.com/rodrigueghenda/jobira/internal/config"
 	"github.com/rodrigueghenda/jobira/internal/db"
+	"github.com/rodrigueghenda/jobira/internal/platform/env"
 )
 
 func main() {
+	// Settings come from the environment; a .env file fills in anything unset.
+	if path, err := env.LoadDotenv(); err != nil {
+		log.Fatalf("load .env: %v", err)
+	} else if path != "" {
+		log.Printf("loaded settings from %s", path)
+	}
+
 	cfg := config.Load()
 
 	database, err := db.NewPostgres(cfg)
@@ -63,6 +71,27 @@ func main() {
 		1,
 	)
 
+	remindersCtx, stopReminders := context.WithCancel(
+		context.Background(),
+	)
+	remindersDone := make(chan struct{})
+
+	go func() {
+		defer close(remindersDone)
+
+		if cfg.BookingReminderInterval > 0 {
+			log.Printf(
+				"booking reminders running every %s",
+				cfg.BookingReminderInterval,
+			)
+		}
+
+		application.RunBookingReminders(
+			remindersCtx,
+			cfg.BookingReminderInterval,
+		)
+	}()
+
 	go func() {
 		log.Printf(
 			"server running on port %s",
@@ -91,6 +120,9 @@ func main() {
 			)
 		}
 	}
+
+	stopReminders()
+	<-remindersDone
 
 	shutdownCtx, cancel := context.WithTimeout(
 		context.Background(),

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rodrigueghenda/jobira/internal/domain/subscriptionaccess"
+	usagedomain "github.com/rodrigueghenda/jobira/internal/domain/subscriptions/usage"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/response"
 )
@@ -54,6 +55,14 @@ func (h *Handler) Apply(w http.ResponseWriter, r *http.Request) {
 			http.StatusForbidden,
 			"You have reached today's free application limit. Upgrade to Premium for unlimited applications.",
 		)
+		return
+	}
+
+	// The total free-application limit (pending decision #13) is a limit,
+	// not a server error, so the client can offer an upgrade.
+	if errors.Is(err, usagedomain.ErrApplicationLimitReached) ||
+		errors.Is(err, subscriptionaccess.ErrApplicationLimitReached) {
+		response.Error(w, http.StatusForbidden, "You have reached your free application limit. Upgrade to keep applying.")
 		return
 	}
 
