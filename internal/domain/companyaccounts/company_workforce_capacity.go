@@ -18,6 +18,7 @@ type CompanyTalentPoolIntelligence struct {
 	Declined               int    `json:"declined"`
 	Withdrawn              int    `json:"withdrawn"`
 	Removed                int    `json:"removed"`
+	Expired                int    `json:"expired"`
 	UsedCapacity           int    `json:"used_capacity"`
 	RemainingCapacity      int    `json:"remaining_capacity"`
 	OverCapacity           int    `json:"over_capacity"`
@@ -179,11 +180,18 @@ func (r *SQLRepository) GetCompanyTalentPoolIntelligence(
 
 	err = tx.QueryRowContext(ctx, `
         SELECT
-            COUNT(*) FILTER (WHERE status = 'pending'),
+            COUNT(*) FILTER (WHERE status = 'pending' AND expires_at > statement_timestamp()),
             COUNT(*) FILTER (WHERE status = 'accepted'),
             COUNT(*) FILTER (WHERE status = 'declined'),
             COUNT(*) FILTER (WHERE status = 'withdrawn'),
-            COUNT(*) FILTER (WHERE status = 'removed')
+            COUNT(*) FILTER (WHERE status = 'removed'),
+            COUNT(*) FILTER (
+                WHERE status = 'expired'
+                   OR (
+                       status = 'pending'
+                       AND expires_at <= statement_timestamp()
+                   )
+            )
         FROM company_talent_pool
         WHERE company_id = $1
     `, companyID).Scan(
@@ -192,6 +200,7 @@ func (r *SQLRepository) GetCompanyTalentPoolIntelligence(
 		&result.Declined,
 		&result.Withdrawn,
 		&result.Removed,
+		&result.Expired,
 	)
 
 	if err != nil {

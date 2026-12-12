@@ -167,7 +167,17 @@ func TestCompanyWorkforceLive(t *testing.T) {
             (6,10,105,'declined'),
             (7,10,106,'withdrawn'),
             (8,10,107,'removed'),
-            (9,20,108,'accepted');
+            (9,20,108,'accepted'),
+            (10,10,109,'pending'),
+            (11,10,110,'expired');
+
+        ALTER TABLE company_talent_pool
+        ADD COLUMN expires_at timestamptz
+        NOT NULL DEFAULT NOW() + INTERVAL '720 hours';
+
+        UPDATE company_talent_pool
+        SET expires_at = NOW() - INTERVAL '1 hour'
+        WHERE id IN (10,11);
 
         INSERT INTO users VALUES
             (1,'Owner','company','company','active'),
@@ -408,6 +418,23 @@ func TestCompanyWorkforceLive(t *testing.T) {
 	})
 
 	t.Run("11_talent_pool_database_aggregation", func(t *testing.T) {
+		if _, err := db.ExecContext(ctx, `
+            UPDATE user_subscriptions
+            SET plan_id = 2
+            WHERE id = 1
+        `); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			if _, err := db.ExecContext(ctx, `
+                UPDATE user_subscriptions
+                SET plan_id = 1
+                WHERE id = 1
+            `); err != nil {
+				t.Error(err)
+			}
+		})
 		result, err := repo.GetCompanyTalentPoolIntelligence(
 			ctx, 10, 1,
 		)
@@ -423,6 +450,7 @@ func TestCompanyWorkforceLive(t *testing.T) {
 			result.Declined != 1 ||
 			result.Withdrawn != 1 ||
 			result.Removed != 1 ||
+			result.Expired != 2 ||
 			result.UsedCapacity != 5 ||
 			result.RemainingCapacity != 45 ||
 			!result.CanInvite ||
@@ -447,6 +475,7 @@ func TestCompanyWorkforceLive(t *testing.T) {
 			result.Capacity != 15 ||
 			result.UsedCapacity != 5 ||
 			result.RemainingCapacity != 10 ||
+			result.Expired != 2 ||
 			!result.CanInvite ||
 			result.BulkInvitationsAllowed {
 			t.Fatalf("Incorrect Standard Talent Pool: %+v %v",

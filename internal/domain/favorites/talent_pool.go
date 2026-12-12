@@ -19,6 +19,7 @@ var (
 )
 
 type TalentPoolEntry struct {
+	ExpiresAt                   time.Time  `json:"expires_at"`
 	CleanerSubscriptionTier     string     `json:"cleaner_subscription_tier"`
 	CleanerSubscriptionEligible bool       `json:"cleaner_subscription_eligible"`
 	SubscriptionRequired        bool       `json:"subscription_required"`
@@ -46,7 +47,7 @@ func NewTalentPoolRepository(db *sql.DB) *TalentPoolRepository {
 const talentColumns = `
     id, company_id, cleaner_id, invited_by,
     status, invitation_message, responded_at,
-    ended_at, ended_by, created_at, updated_at
+    ended_at, ended_by, created_at, updated_at, expires_at
 `
 
 type talentScanner interface {
@@ -60,7 +61,7 @@ func scanTalent(row talentScanner) (*TalentPoolEntry, error) {
 		&e.ID, &e.CompanyID, &e.CleanerID,
 		&e.InvitedBy, &e.Status, &e.Message,
 		&e.RespondedAt, &e.EndedAt, &e.EndedBy,
-		&e.CreatedAt, &e.UpdatedAt,
+		&e.CreatedAt, &e.UpdatedAt, &e.ExpiresAt,
 	)
 
 	if errors.Is(err, sql.ErrNoRows) {
@@ -323,6 +324,10 @@ func (r *TalentPoolRepository) inviteMany(
 		return nil, ErrTalentSubscription
 	}
 
+	if err := expireCompanyTalentInvitations(ctx, tx, companyID); err != nil {
+		return nil, err
+	}
+
 	var used int
 
 	err = tx.QueryRowContext(ctx, `
@@ -487,6 +492,20 @@ func (r *TalentPoolRepository) Respond(
 		return nil, ErrTalentConflict
 	}
 
+	var invitationCurrent bool
+
+	if err := tx.QueryRowContext(ctx, `
+        SELECT expires_at > clock_timestamp()
+        FROM company_talent_pool
+        WHERE id=$1
+    `, e.ID).Scan(&invitationCurrent); err != nil {
+		return nil, err
+	}
+
+	if !invitationCurrent {
+		return nil, ErrTalentConflict
+	}
+
 	if err := talentCleaner(ctx, tx, cleanerID); err != nil {
 		return nil, err
 	}
@@ -585,9 +604,15 @@ func (r *TalentPoolRepository) Respond(
             END,
             updated_at=NOW()
         WHERE id=$1
+          AND status='pending'
+          AND expires_at > clock_timestamp()
         RETURNING `+talentColumns,
 		invitationID, status, cleanerID,
 	))
+
+	if errors.Is(err, ErrTalentNotFound) {
+		return nil, ErrTalentConflict
+	}
 
 	if err != nil {
 		return nil, err
@@ -689,9 +714,17 @@ func (r *TalentPoolRepository) End(
             ended_by=$3,
             updated_at=NOW()
         WHERE id=$1
+          AND (
+              status <> 'pending'
+              OR expires_at > clock_timestamp()
+          )
         RETURNING `+talentColumns,
 		entryID, status, actorID,
 	))
+
+	if errors.Is(err, ErrTalentNotFound) {
+		return nil, ErrTalentConflict
+	}
 
 	if err != nil {
 		return nil, err
@@ -782,6 +815,22 @@ func (r *TalentPoolRepository) List(
 	}
 
 	for i := range entries {
+		if entries[i].Status == "pending" {
+			var expired bool
+
+			if err := tx.QueryRowContext(ctx, `
+                SELECT expires_at <= statement_timestamp()
+                FROM company_talent_pool
+                WHERE id = $1
+            `, entries[i].ID).Scan(&expired); err != nil {
+				return nil, err
+			}
+
+			if expired {
+				entries[i].Status = "expired"
+			}
+		}
+
 		if err := populateCleanerTalentAccess(ctx, tx, &entries[i]); err != nil {
 			return nil, err
 		}

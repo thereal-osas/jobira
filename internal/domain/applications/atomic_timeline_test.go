@@ -56,6 +56,15 @@ func prepareAtomicTimelineTransaction(
 		)
 
 	expectAtomicLifetimeAllowance(mock)
+	mock.ExpectQuery(`SELECT talent_pool_entry_id, client_id`).
+		WithArgs(10, 20).
+		WillReturnRows(
+			sqlmock.NewRows([]string{
+				"talent_pool_entry_id",
+				"client_id",
+			}),
+		)
+
 	mock.ExpectQuery(`INSERT INTO applications`).
 		WithArgs(
 			10,
@@ -65,6 +74,7 @@ func prepareAtomicTimelineTransaction(
 			"pending",
 			sqlmock.AnyArg(),
 			sqlmock.AnyArg(),
+			nil,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).

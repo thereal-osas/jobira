@@ -63,6 +63,15 @@ func expectAtomicFailureUsage(
 func expectAtomicFailureInsert(
 	mock sqlmock.Sqlmock,
 ) *sqlmock.ExpectedQuery {
+	mock.ExpectQuery(`SELECT talent_pool_entry_id, client_id`).
+		WithArgs(10, 20).
+		WillReturnRows(
+			sqlmock.NewRows([]string{
+				"talent_pool_entry_id",
+				"client_id",
+			}),
+		)
+
 	return mock.ExpectQuery(`INSERT INTO applications`).
 		WithArgs(
 			10,
@@ -72,6 +81,7 @@ func expectAtomicFailureInsert(
 			"pending",
 			sqlmock.AnyArg(),
 			sqlmock.AnyArg(),
+			nil,
 		)
 }
 

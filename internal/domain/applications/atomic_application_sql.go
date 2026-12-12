@@ -167,6 +167,13 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 		consumeFreeApplication = 1
 	}
 
+	talentPoolEntryID, err := resolveTalentPoolApplicationProvenance(
+		ctx, tx, pending.JobID, clientID, pending.CleanerID,
+	)
+	if err != nil {
+		return err
+	}
+
 	err = tx.QueryRowContext(ctx, `
         INSERT INTO applications (
             job_id,
@@ -175,9 +182,10 @@ func (r *SQLRepository) CreateWithApplicationUsage(
             proposed_rate,
             status,
             created_at,
-            updated_at
+            updated_at,
+            talent_pool_entry_id
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING id
     `,
 		pending.JobID,
@@ -187,6 +195,7 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 		pending.Status,
 		pending.CreatedAt,
 		pending.UpdatedAt,
+		talentPoolEntryID,
 	).Scan(&pending.ID)
 
 	if err != nil {

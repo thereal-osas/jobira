@@ -252,6 +252,10 @@ func (r *SQLRepository) UpdateStatus(
 	id uint,
 	status string,
 ) error {
+	if status == "accepted" {
+		return r.acceptApplicationWithTalentProtection(ctx, id)
+	}
+
 	query := `
 		UPDATE applications
 		SET

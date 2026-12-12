@@ -43,7 +43,7 @@ func TestLiveCompanyTalentPool(t *testing.T) {
     `).Scan(&name, &port, &version, &dirty)
 
 	if err != nil || !regexp.MustCompile(`^jobira_talent_test_[0-9]{14}$`).MatchString(name) ||
-		port != 5433 || version != 75 || dirty {
+		port != 5433 || version != 77 || dirty {
 		t.Fatalf("unsafe database: %s %d %d %v %v",
 			name, port, version, dirty, err)
 	}
@@ -239,6 +239,677 @@ func TestLiveCompanyTalentPool(t *testing.T) {
 
 	repo := NewTalentPoolRepository(db)
 	var entry *TalentPoolEntry
+
+	if !t.Run("lifecycle_234_expiration_and_reminders", func(t *testing.T) {
+		worker := NewTalentPoolEligibilityWorker(db)
+
+		exec := func(query string, args ...interface{}) {
+			t.Helper()
+			if _, err := db.ExecContext(ctx, query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		statusOf := func(id uint) string {
+			t.Helper()
+			var status string
+			if err := db.QueryRowContext(ctx, `
+                SELECT status FROM company_talent_pool WHERE id=$1
+            `, id).Scan(&status); err != nil {
+				t.Fatal(err)
+			}
+			return status
+		}
+
+		notificationCount := func(pattern string) int {
+			t.Helper()
+			var count int
+			if err := db.QueryRowContext(ctx, `
+                SELECT COUNT(*) FROM notifications
+                WHERE dedupe_key LIKE $1
+            `, pattern).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			return count
+		}
+
+		makeInvitation := func(hours int) (uint, uint) {
+			t.Helper()
+
+			recipient := createUser("cleaner", "solo")
+
+			id := insert(`
+                INSERT INTO company_talent_pool (
+                    company_id, cleaner_id, invited_by,
+                    created_at, expires_at
+                )
+                VALUES (
+                    $1,$2,$3,
+                    NOW() + ($4::int * INTERVAL '1 hour') - INTERVAL '720 hours',
+                    NOW() + ($4::int * INTERVAL '1 hour')
+                )
+                RETURNING id
+            `, companyID, recipient, owner, hours)
+
+			return id, recipient
+		}
+
+		if !t.Run("02_exact_30_day_validity", func(t *testing.T) {
+			recipient := createUser("cleaner", "solo")
+
+			id := insert(`
+                INSERT INTO company_talent_pool (
+                    company_id,cleaner_id,invited_by
+                )
+                VALUES ($1,$2,$3)
+                RETURNING id
+            `, companyID, recipient, owner)
+
+			var valid bool
+			if err := db.QueryRowContext(ctx, `
+                SELECT expires_at-created_at=INTERVAL '720 hours'
+                FROM company_talent_pool WHERE id=$1
+            `, id).Scan(&valid); err != nil || !valid {
+				t.Fatalf("invalid invitation duration: %v", err)
+			}
+		}) {
+			return
+		}
+
+		expiredID, expiredCleaner := makeInvitation(-1)
+
+		setCleanerPlan(t, expiredCleaner, cleanerStandardPlan, false)
+
+		if !t.Run("03_expired_acceptance_rejected", func(t *testing.T) {
+			_, err := repo.Respond(ctx, expiredCleaner, expiredID, true)
+
+			if !errors.Is(err, ErrTalentConflict) {
+				t.Fatalf("expected expired invitation conflict: %v", err)
+			}
+
+			if statusOf(expiredID) != "pending" {
+				t.Fatal("expired acceptance mutated invitation")
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("04_expired_withdrawal_rejected", func(t *testing.T) {
+			_, err := repo.End(ctx, owner, expiredID, false)
+
+			if !errors.Is(err, ErrTalentConflict) {
+				t.Fatalf("expected expired withdrawal conflict: %v", err)
+			}
+
+			if statusOf(expiredID) != "pending" {
+				t.Fatal("expired withdrawal mutated invitation")
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("05_background_expiration", func(t *testing.T) {
+			processed, err := worker.ProcessExpiredInvitation(ctx)
+
+			if err != nil || !processed {
+				t.Fatalf("expiration failed: %v %v", processed, err)
+			}
+
+			if statusOf(expiredID) != "expired" {
+				t.Fatal("invitation was not expired")
+			}
+
+			var valid bool
+
+			if err := db.QueryRowContext(ctx, `
+                SELECT ended_at >= expires_at
+                    AND responded_at IS NULL
+                    AND ended_by IS NULL
+                FROM company_talent_pool WHERE id=$1
+            `, expiredID).Scan(&valid); err != nil || !valid {
+				t.Fatalf("invalid expiration history: %v", err)
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("06_expiration_deduplication", func(t *testing.T) {
+			key := fmt.Sprintf("talent-pool-expired:%d:%%", expiredID)
+
+			if notificationCount(key) != 2 {
+				t.Fatal("expected two expiration notifications")
+			}
+
+			processed, err := worker.ProcessExpiredInvitation(ctx)
+
+			if err != nil || processed {
+				t.Fatalf("unexpected duplicate expiration: %v %v", processed, err)
+			}
+
+			if notificationCount(key) != 2 {
+				t.Fatal("duplicate expiration notifications")
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("07_reinvitation_capacity_release", func(t *testing.T) {
+			id, recipient := makeInvitation(-2)
+
+			invited, err := repo.Invite(
+				ctx, owner, companyID, recipient,
+				"Lifecycle reinvitation fixture",
+			)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if invited.ID == id || statusOf(id) != "expired" {
+				t.Fatal("expired invitation was not replaced safely")
+			}
+
+			if statusOf(invited.ID) != "pending" {
+				t.Fatal("replacement invitation not pending")
+			}
+
+			var count int
+
+			if err := db.QueryRowContext(ctx, `
+                SELECT COUNT(*) FROM company_talent_pool
+                WHERE company_id=$1 AND cleaner_id=$2
+                  AND status IN ('pending','accepted')
+            `, companyID, recipient).Scan(&count); err != nil || count != 1 {
+				t.Fatalf("incorrect active capacity: %d %v", count, err)
+			}
+		}) {
+			return
+		}
+
+		reminderID, _ := makeInvitation(144)
+
+		if !t.Run("08_seven_day_reminder", func(t *testing.T) {
+			processed, err := worker.ProcessInvitationReminder(ctx)
+
+			if err != nil || !processed {
+				t.Fatalf("seven-day reminder failed: %v %v", processed, err)
+			}
+
+			var valid bool
+
+			if err := db.QueryRowContext(ctx, `
+                SELECT seven_day_reminder_at IS NOT NULL
+                    AND one_day_reminder_at IS NULL
+                FROM company_talent_pool WHERE id=$1
+            `, reminderID).Scan(&valid); err != nil || !valid {
+				t.Fatalf("invalid seven-day reminder state: %v", err)
+			}
+
+			key := fmt.Sprintf("talent-pool-reminder:%d:7:%%", reminderID)
+
+			if notificationCount(key) != 2 {
+				t.Fatal("seven-day notification count incorrect")
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("09_one_day_reminder", func(t *testing.T) {
+			// Advance the fixture clock while preserving the
+			// original seven-day reminder history.
+			exec(`
+                UPDATE company_talent_pool
+                SET expires_at=expires_at-INTERVAL '132 hours',
+                    created_at=created_at-INTERVAL '132 hours',
+                    seven_day_reminder_at=seven_day_reminder_at-INTERVAL '132 hours'
+                WHERE id=$1
+            `, reminderID)
+
+			processed, err := worker.ProcessInvitationReminder(ctx)
+
+			if err != nil || !processed {
+				t.Fatalf("one-day reminder failed: %v %v", processed, err)
+			}
+
+			var valid bool
+
+			if err := db.QueryRowContext(ctx, `
+                SELECT seven_day_reminder_at IS NOT NULL
+                    AND one_day_reminder_at IS NOT NULL
+                FROM company_talent_pool WHERE id=$1
+            `, reminderID).Scan(&valid); err != nil || !valid {
+				t.Fatalf("invalid one-day reminder state: %v", err)
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("10_reminder_deduplication", func(t *testing.T) {
+			processed, err := worker.ProcessInvitationReminder(ctx)
+
+			if err != nil || processed {
+				t.Fatalf("duplicate reminder processing: %v %v", processed, err)
+			}
+
+			for _, days := range []int{7, 1} {
+				key := fmt.Sprintf(
+					"talent-pool-reminder:%d:%d:%%",
+					reminderID, days,
+				)
+
+				if notificationCount(key) != 2 {
+					t.Fatalf("incorrect reminder count for %d days", days)
+				}
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("11_notification_failure_recovery", func(t *testing.T) {
+			failedID, _ := makeInvitation(-3)
+			healthyID, _ := makeInvitation(-2)
+
+			functionName := fmt.Sprintf("talent_234_fail_%d", failedID)
+			triggerName := functionName
+
+			exec(fmt.Sprintf(`
+                CREATE FUNCTION %s() RETURNS trigger
+                LANGUAGE plpgsql AS $body$
+                BEGIN
+                    IF NEW.dedupe_key = 'talent-pool-expired:%d:%d' THEN
+                        RAISE EXCEPTION 'injected notification failure';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $body$
+            `, functionName, failedID, owner))
+
+			defer func() {
+				exec(fmt.Sprintf("DROP FUNCTION IF EXISTS %s() CASCADE", functionName))
+			}()
+
+			exec(fmt.Sprintf(`
+                CREATE TRIGGER %s
+                BEFORE INSERT ON notifications
+                FOR EACH ROW EXECUTE FUNCTION %s()
+            `, triggerName, functionName))
+
+			var selected uint
+
+			processed, err := worker.processExpiredInvitation(
+				ctx, nil, &selected,
+			)
+
+			if err == nil || processed || selected != failedID {
+				t.Fatalf("expected injected failure: %d %v %v", selected, processed, err)
+			}
+
+			if statusOf(failedID) != "pending" {
+				t.Fatal("failed expiration did not roll back")
+			}
+
+			key := fmt.Sprintf("talent-pool-expired:%d:%%", failedID)
+
+			if notificationCount(key) != 0 {
+				t.Fatal("partial notification transaction committed")
+			}
+
+			processed, err = worker.processExpiredInvitation(
+				ctx, []int64{int64(failedID)}, &selected,
+			)
+
+			if err != nil || !processed || selected != healthyID {
+				t.Fatalf("healthy invitation blocked: %d %v", selected, err)
+			}
+
+			exec(fmt.Sprintf(
+				"DROP TRIGGER %s ON notifications",
+				triggerName,
+			))
+
+			processed, err = worker.ProcessExpiredInvitation(ctx)
+
+			if err != nil || !processed || statusOf(failedID) != "expired" {
+				t.Fatalf("expiration recovery failed: %v", err)
+			}
+
+			if notificationCount(key) != 2 {
+				t.Fatal("recovered notification count incorrect")
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("12_accepted_relationship_protection", func(t *testing.T) {
+			id, _ := makeInvitation(-1)
+
+			exec(`
+                UPDATE company_talent_pool
+                SET status='accepted',
+                    responded_at=expires_at-INTERVAL '1 hour'
+                WHERE id=$1
+            `, id)
+
+			processed, err := worker.ProcessExpiredInvitation(ctx)
+
+			if err != nil || processed {
+				t.Fatalf("accepted relationship selected: %v %v", processed, err)
+			}
+
+			if statusOf(id) != "accepted" {
+				t.Fatal("accepted relationship was expired")
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("13_actual_scheduler_execution", func(t *testing.T) {
+			expired, _ := makeInvitation(-1)
+			reminder, _ := makeInvitation(12)
+
+			runCtx, cancel := context.WithCancel(ctx)
+			done := make(chan error, 1)
+
+			go func() {
+				done <- worker.Run(runCtx)
+			}()
+
+			defer func() {
+				cancel()
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Errorf("worker shutdown failed: %v", err)
+					}
+				case <-time.After(10 * time.Second):
+					t.Error("worker did not shut down")
+				}
+			}()
+
+			deadline := time.Now().Add(20 * time.Second)
+
+			for {
+				var reminded bool
+
+				err := db.QueryRowContext(ctx, `
+                    SELECT one_day_reminder_at IS NOT NULL
+                    FROM company_talent_pool
+                    WHERE id=$1
+                `, reminder).Scan(&reminded)
+
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if statusOf(expired) == "expired" && reminded {
+					break
+				}
+
+				if time.Now().After(deadline) {
+					t.Fatal("scheduler did not process lifecycle")
+				}
+
+				time.Sleep(200 * time.Millisecond)
+			}
+
+			if notificationCount(fmt.Sprintf(
+				"talent-pool-expired:%d:%%", expired,
+			)) != 2 {
+				t.Fatal("scheduler expiration notifications incorrect")
+			}
+
+			if notificationCount(fmt.Sprintf(
+				"talent-pool-reminder:%d:1:%%", reminder,
+			)) != 2 {
+				t.Fatal("scheduler reminder notifications incorrect")
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("14_full_capacity_replacement", func(t *testing.T) {
+			exec(`
+                DELETE FROM company_talent_pool
+                WHERE company_id=$1
+            `, companyID)
+
+			setPlan(standardPlan, false)
+
+			for i := 0; i < 14; i++ {
+				makeInvitation(720)
+			}
+
+			expired, recipient := makeInvitation(-1)
+
+			var before int
+
+			if err := db.QueryRowContext(ctx, `
+                SELECT COUNT(*)
+                FROM company_talent_pool
+                WHERE company_id=$1
+                  AND status IN ('pending','accepted')
+            `, companyID).Scan(&before); err != nil || before != 15 {
+				t.Fatalf("invalid capacity fixture: %d %v", before, err)
+			}
+
+			replacement, err := repo.Invite(
+				ctx, owner, companyID, recipient,
+				"Full capacity replacement",
+			)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if replacement.ID == expired || statusOf(expired) != "expired" {
+				t.Fatal("expired invitation was not replaced")
+			}
+
+			var occupied int
+
+			if err := db.QueryRowContext(ctx, `
+                SELECT COUNT(*)
+                FROM company_talent_pool
+                WHERE company_id=$1
+                  AND status IN ('pending','accepted')
+            `, companyID).Scan(&occupied); err != nil || occupied != 15 {
+				t.Fatalf("incorrect final capacity: %d %v", occupied, err)
+			}
+
+			extra := createUser("cleaner", "solo")
+
+			_, err = repo.Invite(
+				ctx, owner, companyID, extra,
+				"Capacity overflow fixture",
+			)
+
+			if err == nil {
+				t.Fatal("capacity overflow was allowed")
+			}
+		}) {
+			return
+		}
+
+		if !t.Run("15_offer_entitlement_authorization", func(t *testing.T) {
+			exec(`
+                DELETE FROM company_talent_pool
+                WHERE company_id=$1
+            `, companyID)
+
+			setPlan(standardPlan, false)
+
+			relationshipID, recipient := makeInvitation(720)
+
+			setCleanerPlan(
+				t, recipient, cleanerStandardPlan, false,
+			)
+
+			authorize := func(actor uint) error {
+				tx, err := db.BeginTx(ctx, nil)
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback()
+
+				err = AuthorizeTalentPoolOfferInTransaction(
+					ctx, tx, actor, companyID, recipient,
+				)
+				if err != nil {
+					return err
+				}
+
+				return tx.Commit()
+			}
+
+			assertAllowed := func(t *testing.T, actor uint) {
+				t.Helper()
+
+				if err := authorize(actor); err != nil {
+					t.Fatalf("authorization rejected: %v", err)
+				}
+			}
+
+			assertDenied := func(
+				t *testing.T,
+				actor uint,
+				expected error,
+			) {
+				t.Helper()
+
+				if err := authorize(actor); !errors.Is(err, expected) {
+					t.Fatalf("expected %v, received %v", expected, err)
+				}
+			}
+
+			if !t.Run("pending_relationship_denied", func(t *testing.T) {
+				assertDenied(t, owner, ErrTalentForbidden)
+			}) {
+				return
+			}
+
+			exec(`
+                UPDATE company_talent_pool
+                SET status='accepted',
+                    responded_at=NOW(),
+                    updated_at=NOW()
+                WHERE id=$1
+            `, relationshipID)
+
+			if !t.Run("eligible_owner_authorized", func(t *testing.T) {
+				assertAllowed(t, owner)
+			}) {
+				return
+			}
+
+			if !t.Run("eligible_admin_authorized", func(t *testing.T) {
+				assertAllowed(t, admin)
+			}) {
+				return
+			}
+
+			if !t.Run("outsider_denied", func(t *testing.T) {
+				assertDenied(t, outsider, ErrTalentForbidden)
+			}) {
+				return
+			}
+
+			if !t.Run("free_cleaner_denied", func(t *testing.T) {
+				exec(`
+                    DELETE FROM user_subscriptions
+                    WHERE user_id=$1
+                `, recipient)
+
+				assertDenied(
+					t, owner, ErrCleanerTalentSubscription,
+				)
+
+				if statusOf(relationshipID) != "accepted" {
+					t.Fatal("relationship was not preserved")
+				}
+			}) {
+				return
+			}
+
+			if !t.Run("cleaner_subscription_restored", func(t *testing.T) {
+				setCleanerPlan(
+					t, recipient, cleanerStandardPlan, false,
+				)
+
+				assertAllowed(t, owner)
+
+				if statusOf(relationshipID) != "accepted" {
+					t.Fatal("restoration changed relationship")
+				}
+			}) {
+				return
+			}
+
+			if !t.Run("expired_company_denied", func(t *testing.T) {
+				setPlan(standardPlan, true)
+
+				assertDenied(t, owner, ErrTalentSubscription)
+
+				if statusOf(relationshipID) != "accepted" {
+					t.Fatal("company expiry removed relationship")
+				}
+			}) {
+				return
+			}
+
+			if !t.Run("company_subscription_restored", func(t *testing.T) {
+				setPlan(standardPlan, false)
+
+				assertAllowed(t, owner)
+			}) {
+				return
+			}
+
+			if !t.Run("suspended_cleaner_denied", func(t *testing.T) {
+				exec(`
+                    UPDATE users
+                    SET account_status='suspended'
+                    WHERE id=$1
+                `, recipient)
+
+				defer exec(`
+                    UPDATE users
+                    SET account_status='active'
+                    WHERE id=$1
+                `, recipient)
+
+				assertDenied(t, owner, ErrTalentForbidden)
+			}) {
+				return
+			}
+
+			if !t.Run("removed_relationship_denied", func(t *testing.T) {
+				exec(`
+                    UPDATE company_talent_pool
+                    SET status='removed',
+                        ended_at=NOW(),
+                        ended_by=$2,
+                        updated_at=NOW()
+                    WHERE id=$1
+                `, relationshipID, owner)
+
+				assertDenied(t, owner, ErrTalentForbidden)
+			}) {
+				return
+			}
+		}) {
+			return
+		}
+
+		// Restore the original fixture's empty Talent Pool state.
+		exec(`DELETE FROM company_talent_pool WHERE company_id=$1`, companyID)
+
+		for _, id := range users {
+			exec(`DELETE FROM notifications WHERE user_id=$1`, id)
+		}
+
+	}) {
+		return
+	}
 
 	if !t.Run("discovery_authorization_and_filtering", func(t *testing.T) {
 		contains := func(items []TalentPoolCandidate, id uint) bool {

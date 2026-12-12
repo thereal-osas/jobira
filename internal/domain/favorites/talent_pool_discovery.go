@@ -72,7 +72,13 @@ func (r *TalentPoolRepository) Discover(
               SELECT 1 FROM company_talent_pool tp
               WHERE tp.company_id=$1
                 AND tp.cleaner_id=u.id
-                AND tp.status IN ('pending','accepted')
+                AND (
+                    tp.status = 'accepted'
+                    OR (
+                        tp.status = 'pending'
+                        AND tp.expires_at > clock_timestamp()
+                    )
+                )
           )
         ORDER BY LOWER(u.full_name), u.id
         LIMIT 100

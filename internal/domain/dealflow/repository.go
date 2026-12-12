@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/rodrigueghenda/jobira/internal/bookingsecurity"
+	"github.com/rodrigueghenda/jobira/internal/domain/favorites"
 	"time"
 )
 
@@ -287,6 +288,19 @@ func (r *SQLRepository) SubmitOffer(
 		return nil, nil, err
 	}
 
+	if err := favorites.AuthorizeTalentPoolApplicationInTransaction(
+		ctx, tx, applicationID,
+	); err != nil {
+		switch {
+		case errors.Is(err, favorites.ErrTalentForbidden),
+			errors.Is(err, favorites.ErrTalentSubscription),
+			errors.Is(err, favorites.ErrCleanerTalentSubscription):
+			return nil, nil, ErrForbidden
+		default:
+			return nil, nil, err
+		}
+	}
+
 	err = loadNegotiation(ctx, tx, n)
 
 	if errors.Is(err, ErrNotFound) {
@@ -418,6 +432,19 @@ func (r *SQLRepository) Decide(
 	var acceptedAttempt *int
 
 	if status == StatusAccepted {
+		if err := favorites.AuthorizeTalentPoolApplicationInTransaction(
+			ctx, tx, applicationID,
+		); err != nil {
+			switch {
+			case errors.Is(err, favorites.ErrTalentForbidden),
+				errors.Is(err, favorites.ErrTalentSubscription),
+				errors.Is(err, favorites.ErrCleanerTalentSubscription):
+				return nil, ErrForbidden
+			default:
+				return nil, err
+			}
+		}
+
 		attempt := n.AttemptCount
 		acceptedAttempt = &attempt
 	}

@@ -53,7 +53,13 @@ func (w *TalentPoolEligibilityWorker) processOne(
         SELECT id, company_id, cleaner_id, status,
                last_subscription_eligible, eligibility_revision
         FROM company_talent_pool
-        WHERE status IN ('pending','accepted')
+        WHERE (
+            status = 'accepted'
+            OR (
+                status = 'pending'
+                AND expires_at > clock_timestamp()
+            )
+        )
 AND id <> ALL(COALESCE($1::bigint[], ARRAY[]::bigint[]))
 AND (
               eligibility_checked_at IS NULL
@@ -201,6 +207,7 @@ func (w *TalentPoolEligibilityWorker) Run(
 			return nil
 
 		case <-ticker.C:
+			w.processInvitationLifecycle(ctx)
 			var excluded []int64
 			for i := 0; i < 100; i++ {
 				if ctx.Err() != nil {
