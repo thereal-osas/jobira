@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
@@ -278,6 +279,7 @@ func TestSQLRepository_GetCleanerAccessStatus_Premium(t *testing.T) {
 					"trial_active",
 					"application_count",
 					"free_application_limit",
+					"free_applications_used",
 					"applications_today",
 					"daily_application_limit",
 					"free_job_visibility_delay_minutes",
@@ -290,6 +292,7 @@ func TestSQLRepository_GetCleanerAccessStatus_Premium(t *testing.T) {
 				false,
 				10,
 				5,
+				10,
 				5,
 				5,
 				20,
@@ -300,9 +303,25 @@ func TestSQLRepository_GetCleanerAccessStatus_Premium(t *testing.T) {
 		"SELECT",
 	).
 		WillReturnRows(
-			sqlmock.NewRows(
-				[]string{"active"},
-			).AddRow(false),
+			sqlmock.NewRows([]string{
+				"role",
+				"account_family",
+				"account_status",
+				"launch_enabled",
+				"launch_started",
+				"now",
+				"standard_available",
+				"paid",
+			}).AddRow(
+				"cleaner",
+				"solo",
+				"active",
+				false,
+				time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+				true,
+				false,
+			),
 		)
 
 	status, err := repo.GetCleanerAccessStatus(
@@ -407,6 +426,7 @@ func TestSQLRepository_GetCleanerAccessStatus_Trial(t *testing.T) {
 					"trial_active",
 					"application_count",
 					"free_application_limit",
+					"free_applications_used",
 					"applications_today",
 					"daily_application_limit",
 					"free_job_visibility_delay_minutes",
@@ -420,6 +440,7 @@ func TestSQLRepository_GetCleanerAccessStatus_Trial(t *testing.T) {
 				1,
 				5,
 				1,
+				1,
 				5,
 				20,
 			),
@@ -429,9 +450,25 @@ func TestSQLRepository_GetCleanerAccessStatus_Trial(t *testing.T) {
 		"SELECT",
 	).
 		WillReturnRows(
-			sqlmock.NewRows(
-				[]string{"active"},
-			).AddRow(false),
+			sqlmock.NewRows([]string{
+				"role",
+				"account_family",
+				"account_status",
+				"launch_enabled",
+				"launch_started",
+				"now",
+				"standard_available",
+				"paid",
+			}).AddRow(
+				"cleaner",
+				"solo",
+				"active",
+				false,
+				time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+				true,
+				false,
+			),
 		)
 
 	status, err := repo.GetCleanerAccessStatus(
@@ -491,7 +528,7 @@ func TestSQLRepository_GetCleanerAccessStatus_Trial(t *testing.T) {
 	}
 }
 
-func TestSQLRepository_GetCleanerAccessStatus_FreeDailyLimitReached(
+func TestSQLRepository_GetCleanerAccessStatus_FreeLifetimeLimitReached(
 	t *testing.T,
 ) {
 	db, mock := newSubscriptionAccessTestDB(t)
@@ -534,6 +571,7 @@ func TestSQLRepository_GetCleanerAccessStatus_FreeDailyLimitReached(
 					"trial_active",
 					"application_count",
 					"free_application_limit",
+					"free_applications_used",
 					"applications_today",
 					"daily_application_limit",
 					"free_job_visibility_delay_minutes",
@@ -548,6 +586,7 @@ func TestSQLRepository_GetCleanerAccessStatus_FreeDailyLimitReached(
 				5,
 				5,
 				5,
+				5,
 				20,
 			),
 		)
@@ -556,9 +595,25 @@ func TestSQLRepository_GetCleanerAccessStatus_FreeDailyLimitReached(
 		"SELECT",
 	).
 		WillReturnRows(
-			sqlmock.NewRows(
-				[]string{"active"},
-			).AddRow(false),
+			sqlmock.NewRows([]string{
+				"role",
+				"account_family",
+				"account_status",
+				"launch_enabled",
+				"launch_started",
+				"now",
+				"standard_available",
+				"paid",
+			}).AddRow(
+				"cleaner",
+				"solo",
+				"active",
+				false,
+				time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+				true,
+				false,
+			),
 		)
 
 	status, err := repo.GetCleanerAccessStatus(
@@ -571,7 +626,7 @@ func TestSQLRepository_GetCleanerAccessStatus_FreeDailyLimitReached(
 
 	if status.CanApply {
 		t.Fatalf(
-			"expected CanApply false at daily limit",
+			"expected CanApply false at lifetime limit",
 		)
 	}
 
@@ -784,6 +839,7 @@ func TestSQLRepository_GetCleanerAccessStatus_LaunchGraceQueryError(
 					"trial_active",
 					"application_count",
 					"free_application_limit",
+					"free_applications_used",
 					"applications_today",
 					"daily_application_limit",
 					"free_job_visibility_delay_minutes",
@@ -796,6 +852,7 @@ func TestSQLRepository_GetCleanerAccessStatus_LaunchGraceQueryError(
 				false,
 				1,
 				5,
+				1,
 				1,
 				5,
 				20,
@@ -877,9 +934,25 @@ func TestSQLRepository_GetClientAccessStatus_Premium(t *testing.T) {
 		"SELECT",
 	).
 		WillReturnRows(
-			sqlmock.NewRows(
-				[]string{"active"},
-			).AddRow(false),
+			sqlmock.NewRows([]string{
+				"role",
+				"account_family",
+				"account_status",
+				"launch_enabled",
+				"launch_started",
+				"now",
+				"standard_available",
+				"paid",
+			}).AddRow(
+				"client",
+				"household",
+				"active",
+				false,
+				time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+				true,
+				false,
+			),
 		)
 
 	status, err := repo.GetClientAccessStatus(
@@ -978,9 +1051,25 @@ func TestSQLRepository_GetClientAccessStatus_LaunchGrace(t *testing.T) {
 		"SELECT",
 	).
 		WillReturnRows(
-			sqlmock.NewRows(
-				[]string{"active"},
-			).AddRow(true),
+			sqlmock.NewRows([]string{
+				"role",
+				"account_family",
+				"account_status",
+				"launch_enabled",
+				"launch_started",
+				"now",
+				"standard_available",
+				"paid",
+			}).AddRow(
+				"client",
+				"household",
+				"active",
+				true,
+				time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+				true,
+				false,
+			),
 		)
 
 	status, err := repo.GetClientAccessStatus(
@@ -1065,9 +1154,25 @@ func TestSQLRepository_GetClientAccessStatus_FreeLimitReached(
 		"SELECT",
 	).
 		WillReturnRows(
-			sqlmock.NewRows(
-				[]string{"active"},
-			).AddRow(false),
+			sqlmock.NewRows([]string{
+				"role",
+				"account_family",
+				"account_status",
+				"launch_enabled",
+				"launch_started",
+				"now",
+				"standard_available",
+				"paid",
+			}).AddRow(
+				"client",
+				"household",
+				"active",
+				false,
+				time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+				true,
+				false,
+			),
 		)
 
 	status, err := repo.GetClientAccessStatus(
@@ -1144,9 +1249,25 @@ func TestSQLRepository_GetClientAccessStatus_FreeCanPost(t *testing.T) {
 		"SELECT",
 	).
 		WillReturnRows(
-			sqlmock.NewRows(
-				[]string{"active"},
-			).AddRow(false),
+			sqlmock.NewRows([]string{
+				"role",
+				"account_family",
+				"account_status",
+				"launch_enabled",
+				"launch_started",
+				"now",
+				"standard_available",
+				"paid",
+			}).AddRow(
+				"client",
+				"household",
+				"active",
+				false,
+				time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+				true,
+				false,
+			),
 		)
 
 	status, err := repo.GetClientAccessStatus(

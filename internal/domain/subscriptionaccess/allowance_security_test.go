@@ -27,6 +27,7 @@ func runAllowanceSecurityCases(
 			}
 			status := &CleanerAccessStatus{
 				ApplicationCount:      tc.total,
+				FreeApplicationsUsed:  tc.total,
 				FreeApplicationLimit:  tc.freeLimit,
 				ApplicationsToday:     tc.daily,
 				DailyApplicationLimit: tc.dailyLimit,
@@ -62,11 +63,11 @@ func TestAllowanceSecurityLifetime(t *testing.T) {
 func TestAllowanceSecurityDaily(t *testing.T) {
 	runAllowanceSecurityCases(t, []allowanceSecurityCase{
 		{"below_daily_limit", 4, 10, 4, 5, false, false, true},
-		{"exact_daily_limit", 5, 10, 5, 5, false, false, false},
-		{"above_daily_limit", 6, 10, 6, 5, false, false, false},
+		{"exact_daily_limit", 5, 10, 5, 5, false, false, true},
+		{"above_daily_limit", 6, 10, 6, 5, false, false, true},
 		{"new_day_available", 4, 5, 0, 5, false, false, true},
 		{"new_day_lifetime_exhausted", 5, 5, 0, 5, false, false, false},
-		{"zero_daily_allowance", 0, 5, 0, 0, false, false, false},
+		{"zero_daily_allowance", 0, 5, 0, 0, false, false, true},
 	})
 }
 
@@ -74,8 +75,8 @@ func TestAllowanceSecurityTrial(t *testing.T) {
 	runAllowanceSecurityCases(t, []allowanceSecurityCase{
 		{"active_trial", 0, 5, 0, 5, false, true, true},
 		{"trial_lifetime_exceeded", 10, 5, 1, 5, false, true, true},
-		{"trial_daily_boundary", 10, 5, 5, 5, false, true, false},
-		{"trial_daily_exceeded", 10, 5, 6, 5, false, true, false},
+		{"trial_daily_boundary", 10, 5, 5, 5, false, true, true},
+		{"trial_daily_exceeded", 10, 5, 6, 5, false, true, true},
 		{"expired_trial", 10, 5, 0, 5, false, false, false},
 		{"expired_trial_remaining_free", 2, 5, 0, 5, false, false, true},
 	})

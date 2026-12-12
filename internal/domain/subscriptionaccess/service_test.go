@@ -281,8 +281,9 @@ func TestService_EnsureCanApply_Success(t *testing.T) {
 			userID uint,
 		) (*CleanerAccessStatus, error) {
 			return &CleanerAccessStatus{
-				UserID:   userID,
-				CanApply: true,
+				UserID:               userID,
+				CanApply:             true,
+				FreeApplicationLimit: 5,
 			}, nil
 		},
 	}
@@ -298,15 +299,17 @@ func TestService_EnsureCanApply_Success(t *testing.T) {
 	}
 }
 
-func TestService_EnsureCanApply_DailyLimitReached(t *testing.T) {
+func TestService_EnsureCanApply_LifetimeLimitReached(t *testing.T) {
 	repo := &mockRepository{
 		getCleanerAccessStatusFn: func(
 			ctx context.Context,
 			userID uint,
 		) (*CleanerAccessStatus, error) {
 			return &CleanerAccessStatus{
-				UserID:   userID,
-				CanApply: false,
+				UserID:               userID,
+				CanApply:             false,
+				FreeApplicationLimit: 5,
+				FreeApplicationsUsed: 5,
 			}, nil
 		},
 	}
@@ -318,9 +321,9 @@ func TestService_EnsureCanApply_DailyLimitReached(t *testing.T) {
 		7,
 	)
 
-	if !errors.Is(err, ErrDailyApplicationLimit) {
+	if !errors.Is(err, ErrApplicationLimitReached) {
 		t.Fatalf(
-			"expected ErrDailyApplicationLimit, got %v",
+			"expected ErrApplicationLimitReached, got %v",
 			err,
 		)
 	}

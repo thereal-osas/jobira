@@ -19,17 +19,20 @@ var (
 )
 
 type TalentPoolEntry struct {
-	ID          uint       `json:"id"`
-	CompanyID   uint       `json:"company_id"`
-	CleanerID   uint       `json:"cleaner_id"`
-	InvitedBy   *uint      `json:"invited_by"`
-	Status      string     `json:"status"`
-	Message     string     `json:"invitation_message"`
-	RespondedAt *time.Time `json:"responded_at"`
-	EndedAt     *time.Time `json:"ended_at"`
-	EndedBy     *uint      `json:"ended_by"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	CleanerSubscriptionTier     string     `json:"cleaner_subscription_tier"`
+	CleanerSubscriptionEligible bool       `json:"cleaner_subscription_eligible"`
+	SubscriptionRequired        bool       `json:"subscription_required"`
+	ID                          uint       `json:"id"`
+	CompanyID                   uint       `json:"company_id"`
+	CleanerID                   uint       `json:"cleaner_id"`
+	InvitedBy                   *uint      `json:"invited_by"`
+	Status                      string     `json:"status"`
+	Message                     string     `json:"invitation_message"`
+	RespondedAt                 *time.Time `json:"responded_at"`
+	EndedAt                     *time.Time `json:"ended_at"`
+	EndedBy                     *uint      `json:"ended_by"`
+	CreatedAt                   time.Time  `json:"created_at"`
+	UpdatedAt                   time.Time  `json:"updated_at"`
 }
 
 type TalentPoolRepository struct {
@@ -189,9 +192,29 @@ func talentNotify(
 }
 
 var (
-	ErrTalentCapacity     = errors.New("talent pool capacity reached")
-	ErrTalentSubscription = errors.New("talent pool subscription required")
+	ErrTalentCapacity            = errors.New("talent pool capacity reached")
+	ErrTalentSubscription        = errors.New("talent pool subscription required")
+	ErrCleanerTalentSubscription = errors.New("cleaner talent pool subscription required")
 )
+
+func populateCleanerTalentAccess(
+	ctx context.Context,
+	tx *sql.Tx,
+	e *TalentPoolEntry,
+) error {
+	access, err := subscriptionaccess.GetCleanerTalentPoolAccessInTransaction(
+		ctx, tx, e.CleanerID,
+	)
+	if err != nil {
+		return err
+	}
+
+	e.CleanerSubscriptionTier = access.Tier
+	e.CleanerSubscriptionEligible = access.Eligible
+	e.SubscriptionRequired = e.Status == "pending" && !access.Eligible
+
+	return nil
+}
 
 func ensureTalentManagement(
 	ctx context.Context,
@@ -396,10 +419,37 @@ func inviteTalentInTransaction(
 		return nil, err
 	}
 
+	if err := populateCleanerTalentAccess(ctx, tx, e); err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+        UPDATE company_talent_pool
+        SET last_subscription_eligible=$2,
+            eligibility_checked_at=NOW()
+        WHERE id=$1
+    `, e.ID, e.CleanerSubscriptionEligible); err != nil {
+		return nil, err
+	}
+
+	title := "Talent Pool Invitation"
+	notificationMessage := "A cleaning company invited you to join its talent pool."
+
+	if e.SubscriptionRequired {
+		title = "Talent Pool Invitation - Subscription Required"
+		notificationMessage = "A cleaning company wants to connect with you. Activate a Jobira Standard or Premium subscription to unlock your invitation."
+
+		if err := talentNotify(
+			ctx, tx, owner,
+			"Talent Pool Invitation Pending",
+			"Your invitation has been sent. The cleaner requires an eligible subscription before accepting.",
+		); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := talentNotify(
-		ctx, tx, cleanerID,
-		"Talent Pool Invitation",
-		"A cleaning company invited you to join its talent pool.",
+		ctx, tx, cleanerID, title, notificationMessage,
 	); err != nil {
 		return nil, err
 	}
@@ -466,6 +516,16 @@ func (r *TalentPoolRepository) Respond(
 	status := "declined"
 
 	if accept {
+		access, err := subscriptionaccess.GetCleanerTalentPoolAccessInTransaction(
+			ctx, tx, cleanerID,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if !access.Eligible {
+			return nil, ErrCleanerTalentSubscription
+		}
+
 		if err := ensureTalentManagement(ctx, tx, owner); err != nil {
 			return nil, err
 		}
@@ -506,6 +566,14 @@ func (r *TalentPoolRepository) Respond(
 	e, err = scanTalent(tx.QueryRowContext(ctx, `
         UPDATE company_talent_pool
         SET status=$2,
+            last_subscription_eligible=CASE
+                WHEN $2='accepted' THEN TRUE
+                ELSE last_subscription_eligible
+            END,
+            eligibility_checked_at=CASE
+                WHEN $2='accepted' THEN NOW()
+                ELSE eligibility_checked_at
+            END,
             responded_at=NOW(),
             ended_at=CASE
                 WHEN $2='declined' THEN NOW()
@@ -522,6 +590,10 @@ func (r *TalentPoolRepository) Respond(
 	))
 
 	if err != nil {
+		return nil, err
+	}
+
+	if err := populateCleanerTalentAccess(ctx, tx, e); err != nil {
 		return nil, err
 	}
 
@@ -625,6 +697,10 @@ func (r *TalentPoolRepository) End(
 		return nil, err
 	}
 
+	if err := populateCleanerTalentAccess(ctx, tx, e); err != nil {
+		return nil, err
+	}
+
 	if err := talentNotify(
 		ctx, tx, recipient,
 		"Talent Pool Update",
@@ -703,6 +779,12 @@ func (r *TalentPoolRepository) List(
 
 	if err := rows.Close(); err != nil {
 		return nil, err
+	}
+
+	for i := range entries {
+		if err := populateCleanerTalentAccess(ctx, tx, &entries[i]); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

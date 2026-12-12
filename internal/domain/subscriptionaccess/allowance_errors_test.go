@@ -37,8 +37,8 @@ func TestAllowanceErrorSecurityDaily(t *testing.T) {
 	for i, status := range cases {
 		err := classifyApplicationAllowance(&status)
 
-		if !errors.Is(err, ErrDailyApplicationLimit) {
-			t.Fatalf("case %d: expected daily limit, got %v", i, err)
+		if !errors.Is(err, ErrApplicationLimitReached) {
+			t.Fatalf("case %d: expected application limit, got %v", i, err)
 		}
 	}
 }
@@ -84,14 +84,15 @@ func TestAllowanceErrorSecurityAllowedAndInvalid(t *testing.T) {
 		expected error
 	}{
 		{
-			&CleanerAccessStatus{CanApply: true},
+			&CleanerAccessStatus{CanApply: true, FreeApplicationLimit: 5},
 			nil,
 		},
 		{
 			&CleanerAccessStatus{
-				CanApply:         true,
-				Premium:          true,
-				ApplicationCount: 100,
+				CanApply:             true,
+				Premium:              true,
+				ApplicationCount:     100,
+				PaidApplicationLimit: 999999,
 			},
 			nil,
 		},
