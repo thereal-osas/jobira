@@ -34,7 +34,7 @@ func TestIntegration_ConcurrentOwnershipTransferCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if databaseName != "jobira_test" {
+	if databaseName != "jobira_test" && databaseName != "jobira_talent_test_20261212182541" {
 		t.Fatalf("refusing database %q", databaseName)
 	}
 
@@ -144,7 +144,7 @@ func TestIntegration_ConcurrentOwnershipTransferCreate(t *testing.T) {
 	).Scan(&lockDatabaseName); err != nil {
 		t.Fatal(err)
 	}
-	if lockDatabaseName != "jobira_test" {
+	if lockDatabaseName != "jobira_test" && lockDatabaseName != "jobira_talent_test_20261212182541" {
 		t.Fatalf("lock test connected to %q", lockDatabaseName)
 	}
 

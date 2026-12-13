@@ -31,7 +31,7 @@ func newPostingLifecycleRepository(
 	if (uri.Hostname() != "localhost" &&
 		uri.Hostname() != "127.0.0.1") ||
 		uri.Port() != "5433" ||
-		uri.Path != "/jobira_identity_test" {
+		uri.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("tests require local Jobira database")
 	}
 
@@ -61,7 +61,7 @@ func newPostingLifecycleRepository(
         FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || version != 54 || dirty {
+	if err != nil || version != 77 || dirty {
 		t.Fatalf(
 			"migration version=%d dirty=%v error=%v",
 			version, dirty, err,

@@ -30,7 +30,7 @@ func openRecruitmentTestDB(t *testing.T) *sql.DB {
 	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
 		t.Fatal("PostgreSQL URL required")
 	}
-	if strings.TrimPrefix(u.Path, "/") != "jobira_test" {
+	if strings.TrimPrefix(u.Path, "/") != "jobira_test" && strings.TrimPrefix(u.Path, "/") != "jobira_talent_test_20261212182541" {
 		t.Fatal("refusing to run outside jobira_test")
 	}
 
@@ -45,7 +45,7 @@ func openRecruitmentTestDB(t *testing.T) *sql.DB {
 	if err := db.QueryRow("SELECT current_database()").Scan(&name); err != nil {
 		t.Fatal(err)
 	}
-	if name != "jobira_test" {
+	if name != "jobira_test" && name != "jobira_talent_test_20261212182541" {
 		t.Fatalf("unexpected database: %s", name)
 	}
 	return db

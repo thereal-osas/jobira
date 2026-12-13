@@ -133,7 +133,7 @@ func TestTransactionalCommercialPropertyCapacity(t *testing.T) {
 
 			if !errors.Is(tc.want, ErrForbidden) {
 				query := mock.ExpectQuery(
-					`SELECT sp.subscription_tier,.*FROM user_subscriptions.*FOR SHARE`,
+					`SELECT sp.subscription_tier,.*FROM user_subscriptions.*sp\.role_type = 'client'.*FOR SHARE`,
 				).WithArgs(
 					uint(10),
 					tc.family,
@@ -141,6 +141,7 @@ func TestTransactionalCommercialPropertyCapacity(t *testing.T) {
 
 				if tc.tier == "" {
 					query.WillReturnError(sql.ErrNoRows)
+					mock.ExpectQuery(`SELECT pas\.launch_grace_enabled`).WithArgs(uint(10), tc.family).WillReturnError(sql.ErrNoRows)
 				} else {
 					query.WillReturnRows(
 						sqlmock.NewRows(

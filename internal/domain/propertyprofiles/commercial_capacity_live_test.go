@@ -24,7 +24,7 @@ func TestLiveCommercialPropertyLifecycle(t *testing.T) {
 		(u.Hostname() != "localhost" &&
 			u.Hostname() != "127.0.0.1") ||
 		u.Port() != "5433" ||
-		u.Path != "/jobira_test" {
+		(u.Path != "/jobira_test" && u.Path != "/jobira_talent_test_20261212182541") {
 		t.Fatal("only local jobira_test database permitted")
 	}
 
@@ -52,7 +52,7 @@ func TestLiveCommercialPropertyLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_test" {
+	if database != "jobira_test" && database != "jobira_talent_test_20261212182541" {
 		t.Fatal("unexpected database")
 	}
 
@@ -99,6 +99,8 @@ func TestLiveCommercialPropertyLifecycle(t *testing.T) {
 	db.SetMaxOpenConns(12)
 
 	statements := []string{
+		`CREATE TABLE platform_access_settings
+            (LIKE public.platform_access_settings INCLUDING ALL)`,
 		`CREATE TABLE users (
             id BIGINT PRIMARY KEY,
             role TEXT NOT NULL,
@@ -108,6 +110,8 @@ func TestLiveCommercialPropertyLifecycle(t *testing.T) {
 		`CREATE TABLE subscription_plans (
             id BIGINT PRIMARY KEY,
             plan_type TEXT NOT NULL,
+            role_type TEXT NOT NULL DEFAULT 'client',
+            billing_interval TEXT NOT NULL DEFAULT 'monthly',
             subscription_tier TEXT NOT NULL,
             is_active BOOLEAN NOT NULL DEFAULT TRUE
         )`,

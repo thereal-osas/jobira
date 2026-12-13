@@ -76,6 +76,7 @@ func (a *App) registerRoutes() {
 	})
 
 	health.RegisterRoutes(a.R, health.NewHandler())
+	health.RegisterReadinessRoutes(a.R, health.NewReadinessHandler(a.DB))
 
 	jwtIssuer := jwtsecurity.NewIssuer(a.Cfg.JWTSecret)
 

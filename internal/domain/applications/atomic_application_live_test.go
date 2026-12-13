@@ -50,7 +50,7 @@ func openAtomicApplicationLiveDB(t *testing.T) (*sql.DB, context.Context) {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_test" {
+	if database != "jobira_talent_test_20261212182541" {
 		t.Fatalf("Unsafe test database: %s", database)
 	}
 
@@ -64,7 +64,7 @@ func openAtomicApplicationLiveDB(t *testing.T) (*sql.DB, context.Context) {
 		t.Fatal(err)
 	}
 
-	if version != 43 || dirty {
+	if version != 77 || dirty {
 		t.Fatalf(
 			"Unexpected migration state: version=%d dirty=%v",
 			version,
@@ -136,6 +136,24 @@ func openAtomicApplicationLiveDB(t *testing.T) (*sql.DB, context.Context) {
 	}
 
 	if _, err := db.ExecContext(ctx, `
+        UPDATE pg_temp.users
+SET role = 'cleaner',
+    account_family = 'solo',
+    account_status = 'active'
+WHERE id = 20;
+        ALTER TABLE pg_temp.user_daily_access ALTER COLUMN applications_today SET DEFAULT 0;
+        ALTER TABLE pg_temp.user_daily_access ALTER COLUMN jobs_posted_today SET DEFAULT 0;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN application_count SET DEFAULT 0;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN job_post_count SET DEFAULT 0;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN free_application_limit SET DEFAULT 5;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN free_job_post_limit SET DEFAULT 2;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN trial_days SET DEFAULT 10;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN daily_application_limit SET DEFAULT 5;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN free_job_visibility_delay_minutes SET DEFAULT 20;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN daily_job_post_limit SET DEFAULT 5;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN free_applications_used SET DEFAULT 0;
+        ALTER TABLE pg_temp.user_usage ALTER COLUMN free_job_posts_used SET DEFAULT 0;
+        ALTER TABLE pg_temp.jobs ALTER COLUMN vacancy_count SET DEFAULT 1;
         INSERT INTO pg_temp.jobs (
             id,
             client_id,

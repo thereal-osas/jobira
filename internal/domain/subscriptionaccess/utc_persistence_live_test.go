@@ -48,7 +48,7 @@ func newUTCVerificationDB(t *testing.T) (*sql.DB, context.Context) {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_test" {
+	if database != "jobira_talent_test_20261212182541" {
 		t.Fatalf("unsafe test database: %s", database)
 	}
 
@@ -60,7 +60,9 @@ func newUTCVerificationDB(t *testing.T) (*sql.DB, context.Context) {
             application_count integer NOT NULL DEFAULT 0,
             job_post_count integer NOT NULL DEFAULT 0,
             free_application_limit integer NOT NULL DEFAULT 5,
-            free_job_post_limit integer NOT NULL DEFAULT 5,
+            free_applications_used integer NOT NULL DEFAULT 0,
+            free_job_post_limit integer NOT NULL DEFAULT 2,
+            free_job_posts_used integer NOT NULL DEFAULT 0,
             monetisation_enabled boolean NOT NULL DEFAULT false,
             trial_started_at timestamp NOT NULL,
             trial_ends_at timestamp,

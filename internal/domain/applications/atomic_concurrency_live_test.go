@@ -37,7 +37,7 @@ func openAtomicConcurrencyDB(
 	if (parsed.Hostname() != "localhost" &&
 		parsed.Hostname() != "127.0.0.1") ||
 		parsed.Port() != "5433" ||
-		parsed.Path != "/jobira_test" {
+		parsed.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("Unsafe test database URL")
 	}
 
@@ -66,7 +66,7 @@ func openAtomicConcurrencyDB(
 		t.Fatal(err)
 	}
 
-	if database != "jobira_test" {
+	if database != "jobira_talent_test_20261212182541" {
 		t.Fatalf("Unsafe database: %s", database)
 	}
 
@@ -80,7 +80,7 @@ func openAtomicConcurrencyDB(
 		t.Fatal(err)
 	}
 
-	if version != 57 || dirty {
+	if version != 77 || dirty {
 		t.Fatal("Test database migration state is invalid")
 	}
 
@@ -118,6 +118,7 @@ func openAtomicConcurrencyDB(
 		"jobs",
 		"applications",
 		"application_timeline",
+		"job_invitations",
 		"user_usage",
 		"user_daily_access",
 		"user_subscriptions",
@@ -456,6 +457,7 @@ func TestAtomicConcurrencyLive_LifetimeLimit(t *testing.T) {
         INSERT INTO user_usage (
             user_id,
             application_count,
+            free_applications_used,
             free_application_limit,
             daily_application_limit,
             trial_started_at,
@@ -465,6 +467,7 @@ func TestAtomicConcurrencyLive_LifetimeLimit(t *testing.T) {
         )
         VALUES (
             20,
+            4,
             4,
             5,
             5,
@@ -491,6 +494,12 @@ func TestAtomicConcurrencyLive_LifetimeLimit(t *testing.T) {
 	assertAtomicConcurrentCounters(
 		t, ctx, db, 1, 5, 1,
 	)
+
+	atomicLiveCount(t, ctx, db, `
+        SELECT free_applications_used
+        FROM user_usage
+        WHERE user_id = 20
+    `, 5)
 }
 
 func TestAtomicConcurrencyLive_DailyLimit(t *testing.T) {
@@ -500,19 +509,23 @@ func TestAtomicConcurrencyLive_DailyLimit(t *testing.T) {
         INSERT INTO user_usage (
             user_id,
             application_count,
+            free_applications_used,
             free_application_limit,
             daily_application_limit,
             trial_started_at,
+            trial_ends_at,
             trial_days,
             monetisation_enabled
         )
         VALUES (
             20,
             0,
+            0,
             5,
             5,
-            now() - interval '1 day',
-            14,
+            now() - interval '30 days',
+            now() - interval '20 days',
+            10,
             true
         )
     `)
@@ -536,11 +549,17 @@ func TestAtomicConcurrencyLive_DailyLimit(t *testing.T) {
 	assertAtomicConcurrentResults(
 		t,
 		results,
-		1,
-		subscriptionaccess.ErrDailyApplicationLimit,
+		5,
+		subscriptionaccess.ErrApplicationLimitReached,
 	)
 
 	assertAtomicConcurrentCounters(
-		t, ctx, db, 1, 1, 5,
+		t, ctx, db, 5, 5, 9,
 	)
+	atomicLiveCount(t, ctx, db, `
+        SELECT free_applications_used
+        FROM user_usage
+        WHERE user_id = 20
+    `, 5)
+
 }

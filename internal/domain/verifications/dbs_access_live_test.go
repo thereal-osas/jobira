@@ -37,7 +37,7 @@ func TestDBSAccessLiveAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_test" {
+	if database != "jobira_test" && database != "jobira_talent_test_20261212182541" {
 		t.Fatal("wrong database")
 	}
 
@@ -47,8 +47,8 @@ func TestDBSAccessLiveAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != 68 || dirty {
-		t.Fatal("expected clean migration 68")
+	if dirty || !((database == "jobira_test" && version == 68) || (database == "jobira_talent_test_20261212182541" && version == 77)) {
+		t.Fatal("unexpected database and migration combination")
 	}
 
 	stamp := time.Now().UnixNano()

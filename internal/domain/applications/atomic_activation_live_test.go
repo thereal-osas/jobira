@@ -61,6 +61,7 @@ func prepareAtomicActivation(
         INSERT INTO user_usage (
             user_id,
             application_count,
+            free_applications_used,
             free_application_limit,
             daily_application_limit,
             trial_started_at,
@@ -69,7 +70,7 @@ func prepareAtomicActivation(
             monetisation_enabled
         )
         VALUES (
-            20, $1, 5, 5,
+            20, $1, $1, 5, 5,
             now() - interval '30 days',
             now() - interval '16 days',
             14, true
@@ -87,6 +88,12 @@ func prepareAtomicActivation(
         )
         VALUES (20, CURRENT_DATE, 0, 0)
     `)
+
+	atomicLiveCount(t, ctx, db, `
+        SELECT free_applications_used
+        FROM user_usage
+        WHERE user_id = 20
+    `, used)
 
 	return db, ctx
 }
@@ -247,7 +254,7 @@ func TestAtomicActivationLive_ActivationFirst(t *testing.T) {
 
 	waitAtomicActivationBlocked(
 		t, ctx, db,
-		"%FROM users%FOR KEY SHARE%",
+		"%FROM users%FOR SHARE%",
 		application,
 	)
 

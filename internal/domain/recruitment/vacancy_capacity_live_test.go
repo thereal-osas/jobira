@@ -37,8 +37,8 @@ func TestLiveRecruitmentVacancyCapacity(t *testing.T) {
         FROM schema_migrations
     `).Scan(&name, &port, &version, &dirty)
 
-	if err != nil || name != "jobira_test" ||
-		port != 5433 || version != 69 || dirty {
+	if err != nil || (name != "jobira_test" && name != "jobira_talent_test_20261212182541") ||
+		port != 5433 || (version != 69 && version != 77) || dirty {
 		t.Fatalf("unsafe database: %s %d %d %v %v",
 			name, port, version, dirty, err)
 	}

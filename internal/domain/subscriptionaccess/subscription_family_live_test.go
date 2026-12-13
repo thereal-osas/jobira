@@ -43,7 +43,7 @@ func runFamilySecurityCases(
 	if (uri.Hostname() != "localhost" &&
 		uri.Hostname() != "127.0.0.1") ||
 		uri.Port() != "5433" ||
-		(uri.Path != "/jobira" && uri.Path != "/jobira_test") {
+		uri.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("refusing non-local Jobira database")
 	}
 
@@ -68,7 +68,7 @@ func runFamilySecurityCases(
                 $4::integer AS application_limit,
                 $5::boolean AS posting_included,
                 $6::integer AS job_post_limit
-        ) sp
+        ) sp CROSS JOIN (SELECT 'trial'::text AS status) us
     `
 
 	for _, tc := range cases {

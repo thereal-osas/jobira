@@ -93,4 +93,22 @@ func expectRepeatSecurity(
 			"completed",
 		),
 	)
+
+	mock.ExpectQuery(
+		regexp.QuoteMeta(`
+            SELECT id
+            FROM users
+            WHERE id = $1
+              AND account_status = 'active'
+            FOR SHARE
+        `),
+	).WithArgs(uint(5)).WillReturnRows(
+		sqlmock.NewRows([]string{"id"}).AddRow(5),
+	)
+
+	mock.ExpectQuery(
+		`SELECT sp\.id FROM user_subscriptions us`,
+	).WithArgs(uint(5)).WillReturnRows(
+		sqlmock.NewRows([]string{"id"}).AddRow(1),
+	)
 }

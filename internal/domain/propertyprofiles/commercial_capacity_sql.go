@@ -71,6 +71,7 @@ func enforceTransactionalPropertyCapacity(
           ON sp.id = us.plan_id
         WHERE us.user_id = $1
           AND sp.plan_type = $2
+          AND sp.role_type = 'client'
           AND us.status = 'active'
           AND us.current_period_end > NOW()
           AND (

@@ -228,7 +228,7 @@ uu.free_job_posts_used,
 	status.CanPostJob = status.JobsPostedToday < status.DailyJobPostLimit
 	status.CanViewApplicants = true
 	status.CanContactCleaners = true
-	status.CanUseRepeatBooking = true
+	status.CanUseRepeatBooking = status.Premium || status.LaunchGraceActive
 
 	if status.Premium {
 		status.CanPostJob = paidPostingAllowed(&status)

@@ -26,7 +26,7 @@ func prepareWorkspaceMutation(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_identity_test" ||
+	if database != "jobira_talent_test_20261212182541" ||
 		schema == "" || schema == "public" {
 		t.Fatal("unsafe workspace fixture schema")
 	}

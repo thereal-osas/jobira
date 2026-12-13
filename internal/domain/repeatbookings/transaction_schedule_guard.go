@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"time"
+
+	"github.com/rodrigueghenda/jobira/internal/domain/subscriptionaccess"
 )
 
 func validateBookAgainSchedule(input BookAgainTransaction) error {
@@ -45,6 +47,16 @@ func guardBookAgainSchedule(
 		return err
 	}
 
+	eligible, err := subscriptionaccess.CanUseRepeatBookingInTransaction(
+		ctx, tx, input.ClientID,
+	)
+	if err != nil {
+		return fmt.Errorf("check repeat booking entitlement: %w", err)
+	}
+	if !eligible {
+		return ErrForbidden
+	}
+
 	buffer := time.Duration(input.BufferMinutes) * time.Minute
 
 	conflictStart := input.ScheduledAt.Add(-buffer)
@@ -52,7 +64,7 @@ func guardBookAgainSchedule(
 
 	var conflict bool
 
-	err := tx.QueryRowContext(
+	err = tx.QueryRowContext(
 		ctx,
 		`SELECT EXISTS (
             SELECT 1

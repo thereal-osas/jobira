@@ -102,7 +102,7 @@ func TestLiveConcurrentPermissionRevocation(t *testing.T) {
                 `).Scan(&database, &schema)
 
 				if err != nil ||
-					database != "jobira_identity_test" ||
+					database != "jobira_talent_test_20261212182541" ||
 					!strings.HasPrefix(schema, "posting_failure_test_") {
 					t.Fatalf("unsafe concurrency fixture: %v", err)
 				}

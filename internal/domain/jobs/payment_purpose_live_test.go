@@ -25,7 +25,7 @@ func newPaymentPurposeLiveDB(t *testing.T) *sql.DB {
 	if err != nil || parsed == nil ||
 		parsed.Hostname() != "localhost" ||
 		parsed.Port() != "5433" ||
-		parsed.Path != "/jobira_identity_test" {
+		parsed.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("only isolated Jobira identity database permitted")
 	}
 
@@ -53,8 +53,8 @@ func newPaymentPurposeLiveDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_identity_test" ||
-		port != 5433 || version != 54 || dirty {
+	if database != "jobira_talent_test_20261212182541" ||
+		port != 5433 || version != 77 || dirty {
 		t.Fatal("isolated database safety guard failed")
 	}
 

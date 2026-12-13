@@ -34,7 +34,7 @@ func TestIntegration_ConcurrentVerifiedUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if databaseName != "jobira_test" {
+	if databaseName != "jobira_test" && databaseName != "jobira_talent_test_20261212182541" {
 		t.Fatalf("refusing to modify database %q", databaseName)
 	}
 
