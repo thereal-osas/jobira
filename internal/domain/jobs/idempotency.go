@@ -23,5 +23,6 @@ func sameJobRequest(job *Job, req CreateJobRequest) bool {
 		job.JobType == req.JobType &&
 		job.ListingType == req.ListingType &&
 		job.JobPurpose == req.JobPurpose &&
+		job.RequiresRightToWork == req.RequiresRightToWork &&
 		job.Budget == req.Budget
 }

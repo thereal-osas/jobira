@@ -75,11 +75,11 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 		updated_at,
 		reposted_from_job_id,
 		idempotency_key,
-		idempotency_request_hash, job_purpose, vacancy_count
+		idempotency_request_hash, job_purpose, vacancy_count, requires_right_to_work
 	)
 	VALUES (
 		$1, $2, $3, $4, $5, $6, $7, $8,
-		$9, $10, $11, $12, $13, $14, $15, $16, $17, NULLIF($18, ''), $19
+		$9, $10, $11, $12, $13, $14, $15, $16, $17, NULLIF($18, ''), $19, $20
 	)
 	RETURNING id
 	`)).
@@ -102,6 +102,7 @@ func TestSQLRepository_Create_Success(t *testing.T) {
 			job.IdempotencyKey,
 			job.IdempotencyRequestHash,
 			job.JobPurpose, 1,
+			false,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(12),
@@ -174,6 +175,7 @@ func TestSQLRepository_Create_Error(t *testing.T) {
 			job.IdempotencyKey,
 			job.IdempotencyRequestHash,
 			job.JobPurpose, 1,
+			false,
 		).
 		WillReturnError(expected)
 
@@ -207,7 +209,7 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -224,14 +226,14 @@ func TestSQLRepository_GetByID_Success(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		80,
 		"open",
 		now,
 		now,
 	)
 
-	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*requires_right_to_work,\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnRows(rows)
 
@@ -261,7 +263,7 @@ func TestSQLRepository_GetByID_NotFound(t *testing.T) {
 	db, mock := newJobsSQLMock(t)
 	repo := NewSQLRepository(db)
 
-	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*requires_right_to_work,\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(99)).
 		WillReturnError(sql.ErrNoRows)
 
@@ -282,7 +284,7 @@ func TestSQLRepository_GetByID_DatabaseError(t *testing.T) {
 
 	expected := errors.New("query failed")
 
-	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*requires_right_to_work,\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnError(expected)
 
@@ -312,7 +314,7 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -329,14 +331,14 @@ func TestSQLRepository_GetByID_ScanError(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		80,
 		"open",
 		time.Now(),
 		time.Now(),
 	)
 
-	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
+	mock.ExpectQuery(`SELECT\s+id,\s*client_id,\s*company_id,\s*property_id,\s*title,\s*description,\s*location,\s*latitude,\s*longitude,\s*job_type,\s*listing_type,\s*COALESCE\(job_purpose,\s*''\),\s*requires_right_to_work,\s*vacancy_count,\s*\(\s*SELECT COUNT\(DISTINCT a\.id\)::integer\s+FROM applications a\s+WHERE a\.job_id = jobs\.id\s+AND \(\s*a\.status IN \('accepted', 'completed'\)\s+OR EXISTS \(\s*SELECT 1\s+FROM recruitment_hiring_outcomes h\s+WHERE h\.application_id = a\.id\s+AND h\.status = 'confirmed'\s*\)\s*\)\s*\),\s*budget,\s*status,\s*created_at,\s*updated_at\s+FROM jobs\s+WHERE id = \$1\s+LIMIT 1`).
 		WithArgs(uint(12)).
 		WillReturnRows(rows)
 
@@ -368,7 +370,7 @@ func TestSQLRepository_List_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -386,7 +388,7 @@ func TestSQLRepository_List_Success(t *testing.T) {
 			nil,
 			"domestic",
 			"shift",
-			"", 1, 0,
+			"", false, 1, 0,
 			50,
 			"open",
 			now,
@@ -404,7 +406,7 @@ func TestSQLRepository_List_Success(t *testing.T) {
 			nil,
 			"commercial",
 			"job",
-			"", 1, 0,
+			"", false, 1, 0,
 			100,
 			"open",
 			now,
@@ -453,7 +455,7 @@ func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -470,7 +472,7 @@ func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		80,
 		"open",
 		now,
@@ -537,7 +539,7 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -554,7 +556,7 @@ func TestSQLRepository_List_ScanError(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		50,
 		"open",
 		time.Now(),
@@ -591,7 +593,7 @@ func TestSQLRepository_List_RowsError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -608,7 +610,7 @@ func TestSQLRepository_List_RowsError(t *testing.T) {
 			nil,
 			"domestic",
 			"shift",
-			"", 1, 0,
+			"", false, 1, 0,
 			50,
 			"open",
 			now,
@@ -647,7 +649,7 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -664,7 +666,7 @@ func TestSQLRepository_ListByClientID_Success(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		50,
 		"open",
 		now,
@@ -728,7 +730,7 @@ func TestSQLRepository_ListByClientID_ScanError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -745,7 +747,7 @@ func TestSQLRepository_ListByClientID_ScanError(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		50,
 		"open",
 		time.Now(),
@@ -784,7 +786,7 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -802,7 +804,7 @@ func TestSQLRepository_ListByClientID_RowsError(t *testing.T) {
 			nil,
 			"domestic",
 			"shift",
-			"", 1, 0,
+			"", false, 1, 0,
 			50,
 			"open",
 			now,
@@ -1045,7 +1047,7 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1062,7 +1064,7 @@ func TestSQLRepository_Search_Success(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		100,
 		"open",
 		now,
@@ -1117,7 +1119,7 @@ func TestSQLRepository_Search_OnlyOpenJobs(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1134,7 +1136,7 @@ func TestSQLRepository_Search_OnlyOpenJobs(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		100,
 		"open",
 		now,
@@ -1189,7 +1191,7 @@ func TestSQLRepository_Search_NoFilters(t *testing.T) {
 			"latitude",
 			"longitude",
 			"job_type",
-			"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+			"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 			"budget",
 			"status",
 			"created_at",
@@ -1241,7 +1243,7 @@ func TestSQLRepository_Search_ScanError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1258,7 +1260,7 @@ func TestSQLRepository_Search_ScanError(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		100,
 		"open",
 		time.Now(),
@@ -1296,7 +1298,7 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1314,7 +1316,7 @@ func TestSQLRepository_Search_RowsError(t *testing.T) {
 			nil,
 			"domestic",
 			"shift",
-			"", 1, 0,
+			"", false, 1, 0,
 			100,
 			"open",
 			now,
@@ -1377,7 +1379,7 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		"latitude",
 		"longitude",
 		"job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 		"budget",
 		"status",
 		"created_at",
@@ -1394,7 +1396,7 @@ func TestSQLRepository_ListForAdmin_Success(t *testing.T) {
 		nil,
 		"domestic",
 		"shift",
-		"", 1, 0,
+		"", false, 1, 0,
 		150,
 		"paused",
 		now,
@@ -1483,7 +1485,7 @@ func TestSQLRepository_ListForAdmin_JobTypeWithoutStatus(t *testing.T) {
 				"latitude",
 				"longitude",
 				"job_type",
-				"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+				"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 				"budget",
 				"status",
 				"created_at",
@@ -1546,7 +1548,7 @@ func TestSQLRepository_ListForAdmin_NoFilters(t *testing.T) {
 				"latitude",
 				"longitude",
 				"job_type",
-				"listing_type", "job_purpose", "vacancy_count", "filled_vacancies",
+				"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies",
 				"budget",
 				"status",
 				"created_at",
@@ -1699,6 +1701,7 @@ func TestSQLRepository_Create_RepostedJob(t *testing.T) {
 			job.IdempotencyKey,
 			job.IdempotencyRequestHash,
 			job.JobPurpose, 1,
+			false,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(99),

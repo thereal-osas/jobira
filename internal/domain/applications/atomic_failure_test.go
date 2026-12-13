@@ -14,11 +14,11 @@ func expectAtomicFailureJob(
 ) {
 	mock.ExpectBegin()
 
-	mock.ExpectQuery(`SELECT client_id, status FROM jobs`).
+	mock.ExpectQuery(`SELECT client_id, status, requires_right_to_work FROM jobs`).
 		WithArgs(10).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"client_id", "status"}).
-				AddRow(30, "open"),
+			sqlmock.NewRows([]string{"client_id", "status", "requires_right_to_work"}).
+				AddRow(30, "open", false),
 		)
 }
 
@@ -118,11 +118,11 @@ func TestAtomicFailureSecurity_JobRejection(t *testing.T) {
 
 			mock.ExpectBegin()
 
-			mock.ExpectQuery(`SELECT client_id, status FROM jobs`).
+			mock.ExpectQuery(`SELECT client_id, status, requires_right_to_work FROM jobs`).
 				WithArgs(10).
 				WillReturnRows(
-					sqlmock.NewRows([]string{"client_id", "status"}).
-						AddRow(tc.owner, tc.status),
+					sqlmock.NewRows([]string{"client_id", "status", "requires_right_to_work"}).
+						AddRow(tc.owner, tc.status, false),
 				)
 
 			mock.ExpectRollback()

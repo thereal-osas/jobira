@@ -138,7 +138,37 @@ func TestIntegration_RecurringPropertyPersistence(t *testing.T) {
 
 			_, err = db.ExecContext(ctx, `
 CREATE TABLE users (
-    id BIGINT PRIMARY KEY
+    id BIGINT PRIMARY KEY,
+    account_status TEXT NOT NULL DEFAULT 'active',
+    role TEXT NOT NULL DEFAULT 'client',
+    account_family TEXT NOT NULL DEFAULT 'household'
+);
+
+CREATE TABLE subscription_plans (
+    id BIGINT PRIMARY KEY,
+    role_type TEXT NOT NULL,
+    plan_type TEXT NOT NULL,
+    subscription_tier TEXT NOT NULL,
+    posting_included BOOLEAN NOT NULL,
+    job_post_limit INTEGER NOT NULL,
+    billing_interval TEXT NOT NULL DEFAULT 'monthly',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE user_subscriptions (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id),
+    plan_id BIGINT NOT NULL REFERENCES subscription_plans(id),
+    status TEXT NOT NULL,
+    current_period_end TIMESTAMP,
+    cancel_at TIMESTAMP
+);
+
+INSERT INTO subscription_plans (
+    id, role_type, plan_type, subscription_tier,
+    posting_included, job_post_limit
+) VALUES (
+    1, 'client', 'household', 'standard', TRUE, 999
 );
 
 CREATE TABLE companies (
@@ -169,7 +199,17 @@ CREATE TABLE jobs (
 );
 
 CREATE TABLE applications (
-    id BIGINT PRIMARY KEY
+    id BIGINT PRIMARY KEY,
+    job_id BIGINT,
+    cleaner_id BIGINT,
+    talent_pool_entry_id BIGINT NULL
+);
+
+CREATE TABLE job_invitations (
+    id BIGINT PRIMARY KEY,
+    job_id BIGINT,
+    cleaner_id BIGINT,
+    talent_pool_entry_id BIGINT NULL
 );
 
 CREATE TABLE booking_recurring_series (
@@ -231,13 +271,24 @@ CREATE TABLE bookings (
 );
 
 INSERT INTO users (id) VALUES (10), (20);
+UPDATE users
+SET role = 'cleaner', account_family = 'solo'
+WHERE id = 20;
+
+INSERT INTO user_subscriptions (
+    user_id, plan_id, status, current_period_end
+)
+SELECT id, 1, 'active',
+       (NOW() AT TIME ZONE 'UTC') + INTERVAL '30 days'
+FROM users
+WHERE id IN (10, 11);
 INSERT INTO companies (id, owner_id) VALUES (40, 10);
 
 INSERT INTO company_members
     (company_id, user_id, role, status)
 VALUES
     (40, 10, 'owner', 'active');
-INSERT INTO applications (id) VALUES (60);
+INSERT INTO applications (id, job_id, cleaner_id) VALUES (60, 30, 20);
 `)
 
 			if err != nil {

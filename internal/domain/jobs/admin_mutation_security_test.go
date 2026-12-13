@@ -235,6 +235,7 @@ func TestAdministratorMutationPublishingSecurity(t *testing.T) {
 					persisted.Status,
 					persisted.UpdatedAt,
 					candidate.JobPurpose,
+					candidate.RequiresRightToWork,
 				).WillReturnResult(
 					sqlmock.NewResult(0, 1),
 				)

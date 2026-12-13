@@ -23,13 +23,13 @@ func TestDatabaseReadiness(t *testing.T) {
 		dirty      bool
 		want       int
 	}{
-		{name: "ready", version: 77, want: 200},
+		{name: "ready", version: 78, want: 200},
 		{name: "database_unavailable", pingError: true, want: 503},
 		{name: "migration_query_failure", queryError: true, want: 503},
 		{name: "missing_migration", noRows: true, want: 503},
-		{name: "dirty_migration", version: 77, dirty: true, want: 503},
-		{name: "older_migration", version: 76, want: 503},
-		{name: "newer_migration", version: 78, want: 503},
+		{name: "dirty_migration", version: 78, dirty: true, want: 503},
+		{name: "older_migration", version: 77, want: 503},
+		{name: "newer_migration", version: 79, want: 503},
 		{name: "database_timeout", timeout: true, want: 503},
 	}
 

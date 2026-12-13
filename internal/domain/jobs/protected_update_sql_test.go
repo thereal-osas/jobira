@@ -50,6 +50,7 @@ func expectProtectedUpdate(
 		expectedStatus,
 		job.UpdatedAt,
 		job.JobPurpose,
+		job.RequiresRightToWork,
 	)
 }
 

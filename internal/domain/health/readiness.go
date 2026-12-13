@@ -9,7 +9,7 @@ import (
 	"github.com/rodrigueghenda/jobira/internal/transport/http/response"
 )
 
-const expectedMigrationVersion = 77
+const expectedMigrationVersion = 78
 
 type ReadinessHandler struct {
 	db      *sql.DB

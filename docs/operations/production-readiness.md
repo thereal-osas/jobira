@@ -240,3 +240,102 @@ execution passed with every conditional test enabled.
 
 Railway staging, external integrations, production backup
 retention and deployment approval remain separate gates.
+
+## Final Phase 1 Release Addendum
+
+Date: 2026-12-13
+
+### Release activation
+
+- Company Talent Pool
+- DealFlow
+- Recruitment Intelligence
+- Company Workforce
+- Small Team Intelligence
+- Duo Intelligence
+- Admin Command Centre
+- DBS Client Access
+- Property Readiness
+- Household Cleaning Memory
+- Professional Passport
+- Automatic Message Translation
+
+Legacy job messaging remains disabled in favour of
+the modern protected conversation system.
+
+### Commercial and security implementation
+
+- Right to Work verification remains optional for ordinary jobs.
+- Hiring parties can require current verified Right to Work
+  credentials for individual jobs.
+- Personal verification evidence remains private.
+- Recurring booking creation requires eligible customer access.
+- Recurring transactions validate application attribution.
+- Existing Talent Pool authorization prevents bypass.
+- Existing confirmed bookings remain protected.
+- Zero commission commercial policy remains unchanged.
+
+### Accepted local evidence
+
+- Recurring transaction security: 28 individual scenarios.
+- Recurring PostgreSQL integration: five suites, 55 pass events,
+  zero failures and zero skips.
+- Live moderation: 11 individual scenarios, zero failures.
+- Final backend build and Go vet passed.
+- Migration inventory: 78 up and 78 down files.
+- Isolated database migration 77 to 78 passed.
+- Fresh disposable database migration to version 78 passed.
+- Migration 78 down and reapplication passed.
+- Right to Work column: boolean, non-null, default false.
+- Final container image built successfully.
+- Runtime UID and GID: 10001:10001.
+- FFmpeg and FFprobe 5.1.9 verified.
+- Four executable runtime components verified.
+- GET /health returned 200.
+- GET /ready returned 200.
+- POST /ready returned 405.
+- Graceful shutdown returned exit code zero.
+- Disposable runtime resources removed.
+
+Previously validated image: jobira-backend:phase1-release
+
+Historical image identity: sha256:4488295a4f185747aa1b10c56d3be11a257965d05150bb64b0579178689e0b47
+
+The image tag was subsequently unavailable in the local Docker
+daemon. The successful build and runtime evidence is retained.
+The deployment developer must build the release from GitHub.
+
+### Deployment responsibilities
+
+The deployment developer must configure and validate:
+
+- Railway backend and PostgreSQL environment.
+- Migration version 78 before production readiness.
+- Stripe catalogue, credentials and webhooks.
+- AWS Translate credentials, region and permissions.
+- AWS media and verification storage.
+- SMTP delivery configuration.
+- Booking and verification reminder scheduling.
+- Hosted backup, monitoring and recovery procedures.
+- Staging acceptance and production release approval.
+
+### Validation boundaries
+
+Local acceptance is not hosted production acceptance.
+
+External services were not exercised using live credentials.
+
+FFmpeg availability does not establish the complete hosted
+Professional Passport video-processing lifecycle.
+
+Successful paid Talent Pool recurring booking lifecycle and
+DealFlow compatibility were not independently established
+by the final recurring integration batch.
+
+Migration 78 reversibility was tested on a disposable database.
+Production rollback must not discard Right to Work job data.
+
+Regression evidence is consolidated across accepted batches,
+not one uninterrupted final full-suite execution.
+
+Phase 2 remains outside this release.

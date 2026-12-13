@@ -302,6 +302,7 @@ func executeModerationOnlyUpdate(
           AND COALESCE(job_purpose, '') = $15
           AND client_id = $16
           AND company_id IS NOT DISTINCT FROM $17
+          AND requires_right_to_work IS NOT DISTINCT FROM $18
     `,
 		job.Status,
 		now,
@@ -320,6 +321,7 @@ func executeModerationOnlyUpdate(
 		job.JobPurpose,
 		job.ClientID,
 		job.CompanyID,
+		job.RequiresRightToWork,
 	)
 
 	if err != nil {

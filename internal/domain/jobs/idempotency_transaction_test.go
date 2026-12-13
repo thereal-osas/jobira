@@ -68,6 +68,7 @@ func expectTransactionJobInsert(
 			"transaction-test-001",
 			"original-request-fingerprint",
 			"commercial_cleaning", 1,
+			false,
 		).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(jobID),

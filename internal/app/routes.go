@@ -6,9 +6,11 @@ import (
 
 	"context"
 	"log"
+	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/translate"
 	"github.com/rodrigueghenda/jobira/internal/domain/admin"
 	adminmoderationdomain "github.com/rodrigueghenda/jobira/internal/domain/adminmoderation"
 	adminsubscriptionsdomain "github.com/rodrigueghenda/jobira/internal/domain/adminsubscriptions"
@@ -136,7 +138,7 @@ func (a *App) registerRoutes() {
 
 	propertyProfilesRepo := propertyprofilesdomain.NewSQLRepository(a.DB)
 
-	const propertyReadinessReleased = false
+	const propertyReadinessReleased = true
 
 	if propertyReadinessReleased {
 		propertyReadinessHandler :=
@@ -149,7 +151,7 @@ func (a *App) registerRoutes() {
 		)
 	}
 
-	const householdCleaningMemoryReleased = false
+	const householdCleaningMemoryReleased = true
 
 	if householdCleaningMemoryReleased {
 		cleaningMemoryHandler :=
@@ -431,7 +433,7 @@ func (a *App) registerRoutes() {
 	favoritesHandler := favoritesdomain.NewHandler(favoritesService)
 	favoritesdomain.RegisterRoutes(a.R, favoritesHandler, authMiddleware)
 
-	const companyTalentPoolReleased = false
+	const companyTalentPoolReleased = true
 
 	if companyTalentPoolReleased {
 		talentPoolRepo := favoritesdomain.NewTalentPoolRepository(a.DB)
@@ -562,7 +564,7 @@ func (a *App) registerRoutes() {
 
 	bookingsService.SetAvailabilityChecker(availabilityService)
 
-	const recruitmentIntelligenceReleased = false
+	const recruitmentIntelligenceReleased = true
 
 	if recruitmentIntelligenceReleased {
 		intelligenceRepo :=
@@ -578,7 +580,7 @@ func (a *App) registerRoutes() {
 		)
 	}
 
-	const companyWorkforceReleased = false
+	const companyWorkforceReleased = true
 
 	if companyWorkforceReleased {
 		workforceHandler :=
@@ -595,7 +597,7 @@ func (a *App) registerRoutes() {
 		)
 	}
 
-	const smallTeamIntelligenceReleased = false
+	const smallTeamIntelligenceReleased = true
 
 	if smallTeamIntelligenceReleased {
 		smallTeamHandler :=
@@ -612,7 +614,7 @@ func (a *App) registerRoutes() {
 		)
 	}
 
-	const duoIntelligenceReleased = false
+	const duoIntelligenceReleased = true
 
 	if duoIntelligenceReleased {
 		duoIntelligenceHandler :=
@@ -656,7 +658,7 @@ func (a *App) registerRoutes() {
 		authMiddleware,
 	)
 
-	const dealFlowReleased = false
+	const dealFlowReleased = true
 
 	if dealFlowReleased {
 		dealFlowRepo := dealflowdomain.NewSQLRepository(a.DB)
@@ -676,10 +678,34 @@ func (a *App) registerRoutes() {
 		bookingsService,
 	)
 
-	const automaticTranslationReleased = false
+	const automaticTranslationReleased = true
 
 	if automaticTranslationReleased {
-		translationService := chatdomain.NewTranslationService(a.DB, nil)
+		var translationProvider chatdomain.TranslationProvider
+
+		if a.Cfg.AWSRegion != "" {
+			ctx, cancel := context.WithTimeout(
+				context.Background(), 5*time.Second,
+			)
+
+			translationConfig, err := awsconfig.LoadDefaultConfig(
+				ctx,
+				awsconfig.WithRegion(a.Cfg.AWSRegion),
+			)
+			cancel()
+
+			if err != nil {
+				log.Print("Amazon Translate configuration unavailable")
+			} else {
+				translationProvider = chatdomain.NewAmazonTranslationProvider(
+					translate.NewFromConfig(translationConfig),
+				)
+			}
+		}
+
+		translationService := chatdomain.NewTranslationService(
+			a.DB, translationProvider,
+		)
 
 		chatService.SetTranslationService(translationService)
 
@@ -731,7 +757,7 @@ func (a *App) registerRoutes() {
 
 	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, adminOnlyMiddleware)
 
-	const dbsClientAccessReleased = false
+	const dbsClientAccessReleased = true
 	if dbsClientAccessReleased {
 		dbsAccessHandler := verificationsdomain.NewDBSAccessHandler(verificationsRepo)
 		verificationsdomain.RegisterDBSAccessRoutes(a.R, dbsAccessHandler, authMiddleware)
@@ -917,7 +943,7 @@ func (a *App) registerRoutes() {
 	)
 	adminHandler := admin.NewHandler(adminService)
 
-	const adminCommandCentreReleased = false
+	const adminCommandCentreReleased = true
 
 	if adminCommandCentreReleased {
 		commandCentreRepo := admin.NewCommandCentreRepository(a.DB)
@@ -975,7 +1001,7 @@ func (a *App) registerRoutes() {
 		authMiddleware,
 	)
 
-	const professionalPassportReleased = false
+	const professionalPassportReleased = true
 	if professionalPassportReleased {
 		passportRepo := profilesdomain.NewPassportRepository(a.DB)
 		passportHandler := profilesdomain.NewPassportHandler(passportRepo)

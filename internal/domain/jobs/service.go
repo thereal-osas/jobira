@@ -368,6 +368,7 @@ func (s *Service) Create(ctx context.Context, clientID uint, req CreateJobReques
 		JobType:                req.JobType,
 		ListingType:            req.ListingType,
 		JobPurpose:             req.JobPurpose,
+		RequiresRightToWork:    req.RequiresRightToWork,
 		Budget:                 req.Budget,
 		Status:                 jobStatus,
 		RepostedFromJobID:      req.RepostedFromJobID,
@@ -480,16 +481,17 @@ func (s *Service) Duplicate(ctx context.Context, jobID uint, clientID uint, keys
 	}
 
 	req := CreateJobRequest{
-		CompanyID:         existingJob.CompanyID,
-		PropertyID:        existingJob.PropertyID,
-		Title:             existingJob.Title,
-		Description:       existingJob.Description,
-		Location:          existingJob.Location,
-		JobType:           existingJob.JobType,
-		ListingType:       existingJob.ListingType,
-		JobPurpose:        existingJob.JobPurpose,
-		Budget:            existingJob.Budget,
-		RepostedFromJobID: &existingJob.ID,
+		CompanyID:           existingJob.CompanyID,
+		PropertyID:          existingJob.PropertyID,
+		Title:               existingJob.Title,
+		Description:         existingJob.Description,
+		Location:            existingJob.Location,
+		JobType:             existingJob.JobType,
+		ListingType:         existingJob.ListingType,
+		JobPurpose:          existingJob.JobPurpose,
+		RequiresRightToWork: existingJob.RequiresRightToWork,
+		Budget:              existingJob.Budget,
+		RepostedFromJobID:   &existingJob.ID,
 	}
 
 	if len(keys) > 0 {
@@ -590,6 +592,9 @@ func (s *Service) Update(ctx context.Context, id uint, clientID uint, role strin
 		role == "admin",
 	); err != nil {
 		return nil, err
+	}
+	if req.RequiresRightToWork != nil {
+		existingJob.RequiresRightToWork = *req.RequiresRightToWork
 	}
 
 	if req.PropertyID.Present {

@@ -22,11 +22,11 @@ func TestAtomicUserLockSecurity_ExistingCleaner(t *testing.T) {
 
 	mock.ExpectBegin()
 
-	mock.ExpectQuery(`SELECT client_id, status FROM jobs WHERE id = \$1 FOR UPDATE`).
+	mock.ExpectQuery(`SELECT client_id, status, requires_right_to_work FROM jobs WHERE id = \$1 FOR UPDATE`).
 		WithArgs(10).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"client_id", "status"}).
-				AddRow(30, "open"),
+			sqlmock.NewRows([]string{"client_id", "status", "requires_right_to_work"}).
+				AddRow(30, "open", false),
 		)
 
 	mock.ExpectQuery(`SELECT role, COALESCE\(account_family, ''\), account_status FROM users WHERE id = \$1 FOR SHARE`).
@@ -68,11 +68,11 @@ func TestAtomicUserLockSecurity_MissingCleaner(t *testing.T) {
 
 	mock.ExpectBegin()
 
-	mock.ExpectQuery(`SELECT client_id, status FROM jobs WHERE id = \$1 FOR UPDATE`).
+	mock.ExpectQuery(`SELECT client_id, status, requires_right_to_work FROM jobs WHERE id = \$1 FOR UPDATE`).
 		WithArgs(10).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"client_id", "status"}).
-				AddRow(30, "open"),
+			sqlmock.NewRows([]string{"client_id", "status", "requires_right_to_work"}).
+				AddRow(30, "open", false),
 		)
 
 	mock.ExpectQuery(`SELECT role, COALESCE\(account_family, ''\), account_status FROM users WHERE id = \$1 FOR SHARE`).
@@ -111,11 +111,11 @@ func TestAtomicUserLockSecurity_DatabaseFailure(t *testing.T) {
 
 	mock.ExpectBegin()
 
-	mock.ExpectQuery(`SELECT client_id, status FROM jobs WHERE id = \$1 FOR UPDATE`).
+	mock.ExpectQuery(`SELECT client_id, status, requires_right_to_work FROM jobs WHERE id = \$1 FOR UPDATE`).
 		WithArgs(10).
 		WillReturnRows(
-			sqlmock.NewRows([]string{"client_id", "status"}).
-				AddRow(30, "open"),
+			sqlmock.NewRows([]string{"client_id", "status", "requires_right_to_work"}).
+				AddRow(30, "open", false),
 		)
 
 	mock.ExpectQuery(`SELECT role, COALESCE\(account_family, ''\), account_status FROM users WHERE id = \$1 FOR SHARE`).

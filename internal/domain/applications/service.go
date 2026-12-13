@@ -250,7 +250,36 @@ func (s *Service) ListByJobID(ctx context.Context, jobID uint, userID uint, role
 		return nil, ErrForbidden
 	}
 
-	return s.repo.ListByJobID(ctx, jobID)
+	applications, err := s.repo.ListByJobID(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.VerificationChecker == nil {
+		return applications, nil
+	}
+
+	verifiedByCleaner := make(map[uint]bool)
+
+	for i := range applications {
+		cleanerID := applications[i].CleanerID
+
+		verified, exists := verifiedByCleaner[cleanerID]
+		if !exists {
+			verified, err = s.VerificationChecker.HasCurrentVerification(
+				ctx, cleanerID, "right_to_work",
+			)
+			if err != nil {
+				return nil, err
+			}
+			verifiedByCleaner[cleanerID] = verified
+		}
+
+		value := verified
+		applications[i].RightToWorkVerified = &value
+	}
+
+	return applications, nil
 }
 
 func (s *Service) ListMine(ctx context.Context, cleanerID uint) ([]Application, error) {

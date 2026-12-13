@@ -49,13 +49,13 @@ func legacyLookupRows(job *Job) *sqlmock.Rows {
 		"id", "client_id", "company_id", "property_id",
 		"title", "description", "location",
 		"latitude", "longitude", "job_type",
-		"listing_type", "job_purpose", "vacancy_count", "filled_vacancies", "budget",
+		"listing_type", "job_purpose", "requires_right_to_work", "vacancy_count", "filled_vacancies", "budget",
 		"status", "created_at", "updated_at",
 	}).AddRow(
 		job.ID, job.ClientID, nil, job.PropertyID,
 		job.Title, job.Description, job.Location,
 		nil, nil, job.JobType,
-		job.ListingType, job.JobPurpose, normalizedVacancyCount(job.VacancyCount), job.FilledVacancies, job.Budget,
+		job.ListingType, job.JobPurpose, job.RequiresRightToWork, normalizedVacancyCount(job.VacancyCount), job.FilledVacancies, job.Budget,
 		job.Status, job.UpdatedAt.Add(-time.Hour),
 		job.UpdatedAt,
 	)

@@ -49,13 +49,13 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 
 	var clientID uint
 	var jobStatus string
-
+	var requiresRightToWork bool
 	err = tx.QueryRowContext(ctx, `
-        SELECT client_id, status
-        FROM jobs
+        SELECT client_id, status, requires_right_to_work
+FROM jobs
         WHERE id = $1
         FOR UPDATE
-    `, pending.JobID).Scan(&clientID, &jobStatus)
+    `, pending.JobID).Scan(&clientID, &jobStatus, &requiresRightToWork)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrInvalidInput
@@ -76,6 +76,30 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 		ctx, tx, pending.CleanerID,
 	); err != nil {
 		return err
+	}
+	if requiresRightToWork {
+		var verificationID uint
+
+		err := tx.QueryRowContext(ctx, `
+        SELECT id
+        FROM verification_requests
+        WHERE user_id = $1
+          AND company_id IS NULL
+          AND verification_type = 'right_to_work'
+          AND status = 'approved'
+          AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+        ORDER BY id DESC
+        LIMIT 1
+        FOR SHARE
+    `, pending.CleanerID).Scan(&verificationID)
+
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrRightToWorkRequired
+		}
+
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrVerificationUnavailable, err)
+		}
 	}
 
 	accessRepo := subscriptionaccess.NewTransactionalSQLRepository(tx)

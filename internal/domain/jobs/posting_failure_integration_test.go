@@ -60,7 +60,7 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
     `).Scan(&database, &version, &dirty)
 
 	if err != nil || database != "jobira_talent_test_20261212182541" ||
-		version != 77 || dirty {
+		version != 78 || dirty {
 		t.Fatalf("unsafe database: %s version=%d dirty=%v err=%v",
 			database, version, dirty, err)
 	}
