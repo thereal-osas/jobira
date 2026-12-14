@@ -962,4 +962,4 @@ func clampPercentage(
 	return value
 }
 
-const lifetimeLeaderboardReleased = false
+const lifetimeLeaderboardReleased = true

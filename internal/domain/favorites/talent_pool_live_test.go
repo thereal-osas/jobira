@@ -43,7 +43,7 @@ func TestLiveCompanyTalentPool(t *testing.T) {
     `).Scan(&name, &port, &version, &dirty)
 
 	if err != nil || !regexp.MustCompile(`^jobira_talent_test_[0-9]{14}$`).MatchString(name) ||
-		port != 5433 || version != 77 || dirty {
+		port != 5433 || version != 78 || dirty {
 		t.Fatalf("unsafe database: %s %d %d %v %v",
 			name, port, version, dirty, err)
 	}

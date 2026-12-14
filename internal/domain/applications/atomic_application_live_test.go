@@ -64,7 +64,7 @@ func openAtomicApplicationLiveDB(t *testing.T) (*sql.DB, context.Context) {
 		t.Fatal(err)
 	}
 
-	if version != 77 || dirty {
+	if version != 78 || dirty {
 		t.Fatalf(
 			"Unexpected migration state: version=%d dirty=%v",
 			version,
@@ -154,6 +154,7 @@ WHERE id = 20;
         ALTER TABLE pg_temp.user_usage ALTER COLUMN free_applications_used SET DEFAULT 0;
         ALTER TABLE pg_temp.user_usage ALTER COLUMN free_job_posts_used SET DEFAULT 0;
         ALTER TABLE pg_temp.jobs ALTER COLUMN vacancy_count SET DEFAULT 1;
+        ALTER TABLE pg_temp.jobs ALTER COLUMN requires_right_to_work SET DEFAULT FALSE;
         INSERT INTO pg_temp.jobs (
             id,
             client_id,

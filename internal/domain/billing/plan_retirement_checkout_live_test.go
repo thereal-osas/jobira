@@ -57,7 +57,7 @@ func TestLiveRetirementCheckoutDiscovery(t *testing.T) {
 		"SELECT version, dirty FROM public.schema_migrations",
 	).Scan(&version, &dirty)
 
-	if err != nil || version != 43 || dirty {
+	if err != nil || (version != 43 && version != 74 && version != 78) || dirty {
 		t.Fatalf("unexpected migration: %d %v %v",
 			version, dirty, err)
 	}

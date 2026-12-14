@@ -47,7 +47,7 @@ func TestCommandCentreLive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_test" || version != 71 || dirty {
+	if database != "jobira_test" || (version != 71 && version != 74) || dirty {
 		t.Fatal("Unexpected acceptance database state")
 	}
 

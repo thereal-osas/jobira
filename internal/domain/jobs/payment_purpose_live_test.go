@@ -54,7 +54,7 @@ func newPaymentPurposeLiveDB(t *testing.T) *sql.DB {
 	}
 
 	if database != "jobira_talent_test_20261212182541" ||
-		port != 5433 || version != 77 || dirty {
+		port != 5433 || (version != 77 && version != 78) || dirty {
 		t.Fatal("isolated database safety guard failed")
 	}
 

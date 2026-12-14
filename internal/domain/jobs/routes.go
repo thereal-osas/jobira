@@ -14,7 +14,7 @@ func RegisterRoutes(
 	r.Route("/jobs", func(r chi.Router) {
 		r.Get("/search", handler.Search)
 		r.Get("/", handler.List)
-		r.Get("/{id}", handler.GetByID)
+		r.Get("/{id}", handler.GetPublicByID)
 
 		r.Group(func(r chi.Router) {
 			r.Use(authMiddleware)

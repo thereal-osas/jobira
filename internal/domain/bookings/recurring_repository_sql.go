@@ -52,6 +52,14 @@ func (r *SQLRecurringBookingRepository) CreateSeriesWithBookings(
 		return nil, fmt.Errorf("lock cleaner schedule: %w", err)
 	}
 
+	if _, err := tx.ExecContext(ctx, `
+    SELECT pg_advisory_xact_lock(
+        hashtextextended('jobira:dealflow:job:' || $1::text, 0)
+    )
+`, params.JobID); err != nil {
+		return nil, fmt.Errorf("lock recurring DealFlow contract: %w", err)
+	}
+
 	if err := bookingsecurity.LockBookingUsers(
 		ctx,
 		tx,
@@ -147,6 +155,12 @@ func (r *SQLRecurringBookingRepository) CreateSeriesWithBookings(
 		}
 	}
 
+	agreement, err := loadRecurringDealFlowAgreement(
+		ctx, tx, params,
+	)
+	if err != nil {
+		return nil, err
+	}
 	for _, slot := range params.Slots {
 		if !slot.EndAt.After(slot.StartAt) ||
 			!slot.StartAt.After(time.Now()) {
@@ -294,6 +308,25 @@ RETURNING id`,
 				"create recurring occurrence: %w",
 				err,
 			)
+		}
+
+		attached := false
+
+		if agreement != nil && len(occurrences) == 0 {
+			attached, err = attachInitialRecurringDealFlow(
+				ctx, tx, params, bookingID,
+			)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		if !attached {
+			if err := persistRecurringDealFlowAgreement(
+				ctx, tx, bookingID, agreement,
+			); err != nil {
+				return nil, err
+			}
 		}
 
 		occurrences = append(

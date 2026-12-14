@@ -66,8 +66,8 @@ func TestLiveCheckoutPurchaseEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != 43 || dirty {
-		t.Fatal("expected clean migration 43")
+	if (version != 43 && version != 74 && version != 78) || dirty {
+		t.Fatal("expected clean migration 43, 74 or 78")
 	}
 
 	schema := fmt.Sprintf(

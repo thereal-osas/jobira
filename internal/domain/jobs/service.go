@@ -886,3 +886,22 @@ func (s *Service) updateJobProtectedAs(
 		expectedStatus, expectedUpdatedAt,
 	)
 }
+
+func (s *Service) GetPublicByID(
+	ctx context.Context,
+	id uint,
+) (*Job, error) {
+	if id == 0 {
+		return nil, ErrInvalidInput
+	}
+
+	reader, ok := s.repo.(interface {
+		GetPublicByID(context.Context, uint) (*Job, error)
+	})
+
+	if !ok {
+		return nil, ErrJobNotFound
+	}
+
+	return reader.GetPublicByID(ctx, id)
+}

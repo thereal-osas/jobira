@@ -74,7 +74,44 @@ func TestIntegration_PropertyOwnership(t *testing.T) {
 	defer db.Close()
 
 	_, err = db.ExecContext(ctx, `
-        CREATE TABLE companies (
+        CREATE TABLE users (
+    id BIGINT PRIMARY KEY,
+    role TEXT NOT NULL,
+    account_family TEXT NOT NULL,
+    account_status TEXT NOT NULL
+);
+
+CREATE TABLE subscription_plans (
+    id BIGINT PRIMARY KEY,
+    plan_type TEXT NOT NULL,
+    role_type TEXT NOT NULL,
+    subscription_tier TEXT NOT NULL,
+    billing_interval TEXT NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE user_subscriptions (
+    user_id BIGINT NOT NULL,
+    plan_id BIGINT NOT NULL,
+    status TEXT NOT NULL,
+    current_period_end TIMESTAMPTZ,
+    cancel_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE platform_access_settings (
+    id BIGINT PRIMARY KEY,
+    launch_grace_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    launch_grace_started_at TIMESTAMP
+);
+
+INSERT INTO users (
+    id,role,account_family,account_status
+) VALUES
+    (10,'client','household','active'),
+    (20,'client','household','active');
+
+CREATE TABLE companies (
             id BIGINT PRIMARY KEY,
             owner_id BIGINT NOT NULL
         );
@@ -106,12 +143,17 @@ func TestIntegration_PropertyOwnership(t *testing.T) {
 	repo := NewSQLRepository(db)
 
 	property := &Property{
-		OwnerUserID:  10,
-		Name:         "Test Flat",
-		PropertyType: PropertyTypeFlat,
-		AddressLine1: "1 Test Street",
-		City:         "London",
-		Postcode:     "E1 1AA",
+		OwnerUserID:     10,
+		Name:            "Test Flat",
+		PropertyType:    PropertyTypeFlat,
+		PropertyPurpose: "personal_cleaning",
+		AddressLine1:    "1 Test Street",
+		City:            "London",
+		Postcode:        "E1 1AA",
+	}
+
+	if !CanManagePropertyPurpose("household", property.PropertyPurpose, property.PropertyType) {
+		t.Fatal("Household purpose rejected")
 	}
 
 	if err := repo.Create(ctx, property); err != nil {

@@ -424,6 +424,14 @@ func (r *SQLRepository) ListLeaderboard(
 			FROM company_members member
 			WHERE member.user_id = cr.cleaner_id
 			AND member.status = 'active'
+    AND EXISTS (
+        SELECT 1
+        FROM companies membership_company
+        JOIN users membership_owner
+          ON membership_owner.id = membership_company.owner_id
+        WHERE membership_company.id = member.company_id
+          AND membership_owner.account_status = 'active'
+    )
 			ORDER BY member.created_at DESC
 			LIMIT 1
 		) cm
@@ -432,8 +440,8 @@ func (r *SQLRepository) ListLeaderboard(
 		LEFT JOIN companies c
 			ON c.id = cm.company_id
 
-		WHERE (
-			$1 = ''
+		WHERE u.account_status = 'active' AND (
+                        $1 = ''
 			OR u.full_name ILIKE '%' || $1 || '%'
 			OR COALESCE(c.name, '') ILIKE '%' || $1 || '%'
 		)

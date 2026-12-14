@@ -15,7 +15,7 @@ func expectRepeatSecurity(
 	for _, id := range []uint{5, 8} {
 		mock.ExpectQuery(
 			regexp.QuoteMeta(
-				"SELECT id FROM users WHERE id = $1 FOR KEY SHARE",
+				"SELECT id FROM users WHERE id = $1 AND account_status = 'active' FOR SHARE",
 			),
 		).WithArgs(id).WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(id),

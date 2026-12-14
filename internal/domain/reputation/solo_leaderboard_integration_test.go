@@ -82,6 +82,7 @@ func TestIntegration_SoloLeaderboard(t *testing.T) {
 
 	_, err = db.ExecContext(ctx, `
 		CREATE TABLE users (
+ account_status TEXT NOT NULL DEFAULT 'active',
 			id BIGINT PRIMARY KEY,
 			full_name TEXT NOT NULL
 		);
@@ -117,8 +118,9 @@ func TestIntegration_SoloLeaderboard(t *testing.T) {
 		);
 
 		CREATE TABLE companies (
-			id BIGINT PRIMARY KEY,
-			name TEXT NOT NULL
+                id BIGINT PRIMARY KEY,
+                name TEXT NOT NULL,
+                owner_id BIGINT NOT NULL DEFAULT 1
 		);
 
 		CREATE TABLE company_members (

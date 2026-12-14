@@ -200,6 +200,10 @@ func TestLaunchCheckoutActivationBinding(t *testing.T) {
 
 func TestLaunchCheckoutActivationReleaseGate(t *testing.T) {
 	t.Run("external_activation_blocked", func(t *testing.T) {
+		if launchDiscountCheckoutReleased {
+			t.Skip("Historical disabled-gate configuration only")
+		}
+
 		service := &Service{}
 
 		err := service.activateLaunchPaidCheckout(

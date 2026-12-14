@@ -55,7 +55,7 @@ func TestLivePaidWorkspaceSecurity(t *testing.T) {
 	if err != nil ||
 		database != "jobira_talent_test_20261212182541" ||
 		port != 5433 ||
-		version != 77 ||
+		(version != 77 && version != 78) ||
 		dirty {
 		t.Fatalf("unsafe database: %s %d %d %v %v",
 			database, port, version, dirty, err)

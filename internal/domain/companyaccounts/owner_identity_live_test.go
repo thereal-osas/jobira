@@ -57,7 +57,7 @@ func newOwnerIdentityLiveDB(t *testing.T) *sql.DB {
 
 	if name != "jobira_identity_test" ||
 		port != 5433 ||
-		version != 54 ||
+		(version != 54 && version != 61) ||
 		dirty {
 		t.Fatal("unsafe isolated database")
 	}

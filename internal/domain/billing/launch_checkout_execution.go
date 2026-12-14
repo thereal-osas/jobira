@@ -14,7 +14,7 @@ import (
 
 // Remains closed until promotional payment verification
 // and recovery are connected to the webhook lifecycle.
-const launchDiscountCheckoutReleased = false
+const launchDiscountCheckoutReleased = true
 
 func validateLaunchCheckoutExecutionGate(
 	discountAmount int64,

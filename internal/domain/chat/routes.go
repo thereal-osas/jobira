@@ -11,30 +11,50 @@ func RegisterRoutes(
 	handler *Handler,
 	authMiddleware func(http.Handler) http.Handler,
 ) {
+	RegisterRoutesWithExistingWork(
+		router, handler, authMiddleware, authMiddleware,
+	)
+}
+
+func RegisterRoutesWithExistingWork(
+	router chi.Router,
+	handler *Handler,
+	authMiddleware func(http.Handler) http.Handler,
+	existingWorkAuthMiddleware func(http.Handler) http.Handler,
+) {
 	router.Route("/chat", func(r chi.Router) {
-		r.Use(authMiddleware)
-
-		r.Post("/conversations", handler.CreateConversation)
-		r.Get("/conversations", handler.ListConversations)
-
-		r.Get(
-			"/conversations/{conversationID}",
-			handler.GetConversation,
+		r.With(authMiddleware).Post(
+			"/conversations",
+			handler.CreateConversation,
 		)
 
-		r.Post(
-			"/conversations/{conversationID}/messages",
-			handler.SendMessage,
-		)
+		r.Group(func(existing chi.Router) {
+			existing.Use(existingWorkAuthMiddleware)
 
-		r.Get(
-			"/conversations/{conversationID}/messages",
-			handler.ListMessages,
-		)
+			existing.Get(
+				"/conversations",
+				handler.ListConversations,
+			)
 
-		r.Post(
-			"/conversations/{conversationID}/read",
-			handler.MarkAsRead,
-		)
+			existing.Get(
+				"/conversations/{conversationID}",
+				handler.GetConversation,
+			)
+
+			existing.Post(
+				"/conversations/{conversationID}/messages",
+				handler.SendMessage,
+			)
+
+			existing.Get(
+				"/conversations/{conversationID}/messages",
+				handler.ListMessages,
+			)
+
+			existing.Post(
+				"/conversations/{conversationID}/read",
+				handler.MarkAsRead,
+			)
+		})
 	})
 }

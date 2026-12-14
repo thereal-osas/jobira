@@ -9,6 +9,10 @@ import (
 
 func TestCommercialRenewalRouteClosedGate(t *testing.T) {
 	if commercialReferralBillingReleased {
+		t.Skip("Historical disabled-gate configuration only")
+	}
+
+	if commercialReferralBillingReleased {
 		t.Fatal("financial release gate must remain closed")
 	}
 

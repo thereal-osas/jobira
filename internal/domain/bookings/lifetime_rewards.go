@@ -7,7 +7,7 @@ import (
 	reputationdomain "github.com/rodrigueghenda/jobira/internal/domain/reputation"
 )
 
-const lifetimeBookingRewardsReleased = false
+const lifetimeBookingRewardsReleased = true
 
 type lifetimeBookingAwarder interface {
 	AwardConfirmedBooking(

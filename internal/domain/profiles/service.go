@@ -598,7 +598,15 @@ func (s *Service) GetNewOnJobiraStatus(ctx context.Context, userID uint) (*NewOn
 		return nil, ErrInvalidInput
 	}
 
-	profile, err := s.repo.GetByUserID(ctx, userID)
+	reader, ok := s.repo.(interface {
+		GetDiscoverableByUserID(context.Context, uint) (*CleanerProfile, error)
+	})
+
+	if !ok {
+		return nil, ErrProfileNotFound
+	}
+
+	profile, err := reader.GetDiscoverableByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

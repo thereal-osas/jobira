@@ -288,10 +288,38 @@ func (r *SQLRepository) CreateMessage(ctx context.Context, message *Message) err
         SELECT CASE
             WHEN c.application_id IS NULL THEN (
                 c.status = 'active'
-                AND sender.account_status = 'active'
                 AND (
-                    sender.id IN (c.client_id, c.cleaner_id)
-                    OR sender.role = 'admin'
+                    (
+                        sender.account_status = 'active'
+                        AND sender.role = 'admin'
+                    )
+                    OR (
+                        sender.id IN (c.client_id, c.cleaner_id)
+                        AND (
+                            (
+                                sender.account_status = 'active'
+                                AND client.account_status = 'active'
+                                AND cleaner.account_status = 'active'
+                            )
+                            OR (
+                                sender.account_status IN ('active', 'closing')
+                                AND client.account_status IN ('active', 'closing')
+                                AND cleaner.account_status IN ('active', 'closing')
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM bookings b
+                                    WHERE b.id = c.booking_id
+                                      AND b.client_id = c.client_id
+                                      AND b.cleaner_id = c.cleaner_id
+                                      AND b.status IN (
+                                          'confirmed',
+                                          'in_progress',
+                                          'completed'
+                                      )
+                                )
+                            )
+                        )
+                    )
                 )
             )
             ELSE (

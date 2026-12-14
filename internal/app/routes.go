@@ -11,6 +11,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/translate"
+	accountclosuredomain "github.com/rodrigueghenda/jobira/internal/domain/accountclosure"
 	"github.com/rodrigueghenda/jobira/internal/domain/admin"
 	adminmoderationdomain "github.com/rodrigueghenda/jobira/internal/domain/adminmoderation"
 	adminsubscriptionsdomain "github.com/rodrigueghenda/jobira/internal/domain/adminsubscriptions"
@@ -124,6 +125,71 @@ func (a *App) registerRoutes() {
 
 	userHandler := usersdomain.NewHandler(userService)
 	usersdomain.RegisterRoutes(a.R, userHandler, authMiddleware)
+
+	// Protected account closure.
+	// Activation requires financial concurrency and discovery acceptance.
+	const accountClosureReleased = true
+
+	if accountClosureReleased {
+		closureRepo :=
+			accountclosuredomain.NewSQLRepository(a.DB)
+
+		closureAuthMiddleware := middleware.Auth(
+			jwtIssuer,
+			accountclosuredomain.NewClosureAccountStatusChecker(a.DB),
+		)
+
+		closureHandler :=
+			accountclosuredomain.NewHandler(closureRepo)
+
+		accountclosuredomain.RegisterRoutes(
+			a.R,
+			closureHandler,
+			closureAuthMiddleware,
+		)
+
+		closureSupportHandler :=
+			accountclosuredomain.NewSupportHandler(closureRepo)
+
+		accountclosuredomain.RegisterSupportRoutes(
+			a.R,
+			closureSupportHandler,
+			authMiddleware,
+			adminOnlyMiddleware,
+		)
+
+		closureCancellationProvider :=
+			accountclosuredomain.NewStripeCancellationProvider()
+
+		closureCancellationService :=
+			accountclosuredomain.NewSubscriptionCancellationService(
+				closureCancellationProvider,
+			)
+
+		closureResolutionWorkflow :=
+			accountclosuredomain.NewClosureResolutionWorkflow(
+				closureRepo,
+				closureCancellationService,
+			)
+
+		closureResolutionCoordinator :=
+			accountclosuredomain.NewResolutionCoordinator(
+				a.DB,
+				closureResolutionWorkflow,
+			)
+
+		closureResolutionHandler :=
+			accountclosuredomain.NewSupportResolutionHandler(
+				closureResolutionCoordinator,
+			)
+
+		accountclosuredomain.RegisterSupportResolutionRoutes(
+			a.R,
+			closureResolutionHandler,
+			authMiddleware,
+			adminOnlyMiddleware,
+		)
+	}
 
 	usageRepo := usagedomain.NewSQLRepository(a.DB)
 	usageService := usagedomain.NewService(usageRepo)
@@ -652,11 +718,25 @@ func (a *App) registerRoutes() {
 
 	bookingsHandler := bookingsdomain.NewHandler(bookingsService)
 
-	bookingsdomain.RegisterRoutes(
-		a.R,
-		bookingsHandler,
-		authMiddleware,
-	)
+	if accountClosureReleased {
+		existingWorkAuthMiddleware := middleware.Auth(
+			jwtIssuer,
+			accountclosuredomain.NewExistingWorkAccountStatusChecker(a.DB),
+		)
+
+		bookingsdomain.RegisterRoutesWithExistingWork(
+			a.R,
+			bookingsHandler,
+			authMiddleware,
+			existingWorkAuthMiddleware,
+		)
+	} else {
+		bookingsdomain.RegisterRoutes(
+			a.R,
+			bookingsHandler,
+			authMiddleware,
+		)
+	}
 
 	const dealFlowReleased = true
 
@@ -718,11 +798,25 @@ func (a *App) registerRoutes() {
 
 	chatHandler := chatdomain.NewHandler(chatService)
 
-	chatdomain.RegisterRoutes(
-		a.R,
-		chatHandler,
-		authMiddleware,
-	)
+	if accountClosureReleased {
+		existingWorkChatAuth := middleware.Auth(
+			jwtIssuer,
+			accountclosuredomain.NewExistingWorkAccountStatusChecker(a.DB),
+		)
+
+		chatdomain.RegisterRoutesWithExistingWork(
+			a.R,
+			chatHandler,
+			authMiddleware,
+			existingWorkChatAuth,
+		)
+	} else {
+		chatdomain.RegisterRoutes(
+			a.R,
+			chatHandler,
+			authMiddleware,
+		)
+	}
 
 	savedJobsRepo := savedjobsdomain.NewSQLRepository(a.DB)
 	savedJobsService := savedjobsdomain.NewService(savedJobsRepo)
@@ -747,10 +841,10 @@ func (a *App) registerRoutes() {
 	verificationsService.SetXPUserLookup(usersdomain.NewSQLRepository(a.DB))
 
 	// Connect verification checks to job applications.
-	// Keep enforcement disabled during initial API testing.
+	// Enforce verification for jobs requiring Right to Work.
 	applicationsService.ConfigureRightToWork(
 		verificationsService,
-		false,
+		true,
 	)
 
 	verificationsHandler := verificationsdomain.NewHandler(verificationsService)

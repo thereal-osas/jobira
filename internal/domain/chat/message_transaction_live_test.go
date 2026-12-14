@@ -57,7 +57,7 @@ func TestLiveMessageTransactionSecurity(t *testing.T) {
 
 	if err != nil ||
 		name != "jobira_talent_test_20261212182541" ||
-		port != 5433 || version != 77 || dirty {
+		port != 5433 || (version != 77 && version != 78) || dirty {
 		t.Fatalf("unsafe database state: %v", err)
 	}
 
@@ -102,6 +102,17 @@ func TestLiveMessageTransactionSecurity(t *testing.T) {
 
 	exec(`SET search_path = pg_temp, pg_catalog`)
 
+	exec(`CREATE TEMP TABLE bookings (
+        id BIGINT PRIMARY KEY,
+        client_id BIGINT NOT NULL,
+        cleaner_id BIGINT NOT NULL,
+        status TEXT NOT NULL
+    )`)
+
+	exec(`INSERT INTO bookings VALUES
+        (100,1,2,'confirmed'),
+        (102,1,5,'confirmed')`)
+
 	exec(`INSERT INTO users VALUES
         (1,'client','active'),
         (2,'cleaner','active'),
@@ -117,6 +128,35 @@ func TestLiveMessageTransactionSecurity(t *testing.T) {
         (11,NULL,101,1,2,'active'),
         (12,102,NULL,1,5,'active')`)
 
+	exec(`INSERT INTO users VALUES
+        (6,'client','closing'),
+        (7,'cleaner','closing'),
+        (8,'cleaner','closed')`)
+
+	exec(`INSERT INTO bookings VALUES
+        (200,6,2,'confirmed'),
+        (201,1,7,'in_progress'),
+        (202,6,7,'completed'),
+        (203,6,2,'cancelled'),
+        (204,1,2,'confirmed'),
+        (205,6,8,'confirmed'),
+        (206,6,2,'pending')`)
+
+	exec(`INSERT INTO conversations (
+        id,booking_id,application_id,
+        client_id,cleaner_id,status
+    ) VALUES
+        (20,200,NULL,6,2,'active'),
+        (21,201,NULL,1,7,'active'),
+        (22,202,NULL,6,7,'active'),
+        (23,203,NULL,6,2,'active'),
+        (24,204,NULL,6,2,'active'),
+        (25,205,NULL,6,8,'active'),
+        (26,206,NULL,6,2,'active'),
+        (27,NULL,201,6,2,'active'),
+        (28,200,NULL,6,2,'closed'),
+        (29,999,NULL,6,2,'active')`)
+
 	repo := NewSQLRepository(db)
 
 	cases := []struct {
@@ -127,6 +167,18 @@ func TestLiveMessageTransactionSecurity(t *testing.T) {
 		forceFailure bool
 	}{
 		{"participant_message_persisted", 10, 1, true, false},
+		{"closure_01_confirmed_client", 20, 6, true, false},
+		{"closure_02_confirmed_counterparty", 20, 2, true, false},
+		{"closure_03_in_progress_cleaner", 21, 7, true, false},
+		{"closure_04_in_progress_counterparty", 21, 1, true, false},
+		{"closure_05_completed_both_closing", 22, 6, true, false},
+		{"closure_06_cancelled_booking_denied", 23, 6, false, false},
+		{"closure_07_booking_identity_mismatch", 24, 6, false, false},
+		{"closure_08_closed_counterparty_denied", 25, 6, false, false},
+		{"closure_09_pending_booking_denied", 26, 6, false, false},
+		{"closure_10_application_message_denied", 27, 6, false, false},
+		{"closure_11_closed_conversation_denied", 28, 6, false, false},
+		{"closure_12_missing_booking_denied", 29, 6, false, false},
 		{"outsider_no_message_written", 10, 3, false, false},
 		{"administrator_booking_message", 10, 4, true, false},
 		{"administrator_application_denied", 11, 4, false, false},

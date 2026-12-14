@@ -36,6 +36,10 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isMonitoringProbe(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		ip := r.RemoteAddr
 
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
@@ -87,4 +91,11 @@ func (rl *RateLimiter) cleanup() {
 
 		rl.mu.Unlock()
 	}
+}
+
+func isMonitoringProbe(r *http.Request) bool {
+	return r.Method == http.MethodGet &&
+		(r.URL.Path == "/health" ||
+			r.URL.Path == "/ready") &&
+		r.URL.EscapedPath() == r.URL.Path
 }

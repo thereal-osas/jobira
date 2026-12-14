@@ -129,6 +129,26 @@ func (r *SQLRepository) List(ctx context.Context) ([]Job, error) {
 			updated_at
 		FROM jobs
 		WHERE status = 'open'
+AND (
+    (
+        jobs.company_id IS NULL
+        AND EXISTS (
+            SELECT 1 FROM users job_owner
+            WHERE job_owner.id = jobs.client_id
+              AND job_owner.account_status = 'active'
+        )
+    )
+    OR (
+        jobs.company_id IS NOT NULL
+        AND EXISTS (
+            SELECT 1 FROM companies job_company
+            JOIN users company_owner
+              ON company_owner.id = job_company.owner_id
+            WHERE job_company.id = jobs.company_id
+              AND company_owner.account_status = 'active'
+        )
+    )
+)
 		ORDER BY created_at DESC
 	`
 
@@ -345,6 +365,28 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchJobRequest) ([]Job
 			updated_at
 		FROM jobs
 		WHERE status = 'open'
+                AND (
+                    (
+                        jobs.company_id IS NULL
+                        AND EXISTS (
+                            SELECT 1
+                            FROM users job_owner
+                            WHERE job_owner.id = jobs.client_id
+                              AND job_owner.account_status = 'active'
+                        )
+                    )
+                    OR (
+                        jobs.company_id IS NOT NULL
+                        AND EXISTS (
+                            SELECT 1
+                            FROM companies job_company
+                            JOIN users company_owner
+                              ON company_owner.id = job_company.owner_id
+                            WHERE job_company.id = jobs.company_id
+                              AND company_owner.account_status = 'active'
+                        )
+                    )
+                )
 	`
 
 	args := []interface{}{}
@@ -805,6 +847,96 @@ func (r *SQLRepository) GetByIdempotencyKey(ctx context.Context, clientID uint, 
 		return nil, err
 	}
 	job.IdempotencyKey = &key
+	job.RemainingVacancies = remainingVacancyCount(job.VacancyCount, job.FilledVacancies)
+	return &job, nil
+}
+
+func (r *SQLRepository) GetPublicByID(ctx context.Context, id uint) (*Job, error) {
+	query := `
+	SELECT
+		id,
+		client_id,
+		company_id,
+		property_id,
+		title,
+		description,
+		location,
+		latitude,
+		longitude,
+		job_type,
+		listing_type, COALESCE(job_purpose, ''), requires_right_to_work, vacancy_count,
+(
+    SELECT COUNT(DISTINCT a.id)::integer
+    FROM applications a
+    WHERE a.job_id = jobs.id
+    AND (
+        a.status IN ('accepted', 'completed')
+        OR EXISTS (
+            SELECT 1
+            FROM recruitment_hiring_outcomes h
+            WHERE h.application_id = a.id
+            AND h.status = 'confirmed'
+        )
+    )
+),
+		budget,
+		status,
+		created_at,
+		updated_at
+	FROM jobs
+	WHERE id = $1
+AND (
+    (
+        jobs.company_id IS NULL
+        AND EXISTS (
+            SELECT 1 FROM users job_owner
+            WHERE job_owner.id = jobs.client_id
+              AND job_owner.account_status = 'active'
+        )
+    )
+    OR (
+        jobs.company_id IS NOT NULL
+        AND EXISTS (
+            SELECT 1 FROM companies job_company
+            JOIN users company_owner
+              ON company_owner.id = job_company.owner_id
+            WHERE job_company.id = jobs.company_id
+              AND company_owner.account_status = 'active'
+        )
+    )
+)
+	LIMIT 1
+`
+
+	var job Job
+
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&job.ID,
+		&job.ClientID,
+		&job.CompanyID,
+		&job.PropertyID,
+		&job.Title,
+		&job.Description,
+		&job.Location,
+		&job.Latitude,
+		&job.Longitude,
+		&job.JobType,
+		&job.ListingType,
+		&job.JobPurpose, &job.RequiresRightToWork, &job.VacancyCount, &job.FilledVacancies,
+		&job.Budget,
+		&job.Status,
+		&job.CreatedAt,
+		&job.UpdatedAt,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrJobNotFound
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
 	job.RemainingVacancies = remainingVacancyCount(job.VacancyCount, job.FilledVacancies)
 	return &job, nil
 }

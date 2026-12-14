@@ -129,6 +129,14 @@ CREATE TABLE applications (
     cleaner_id BIGINT,
     talent_pool_entry_id BIGINT NULL
 );
+CREATE TABLE dealflow_negotiations (
+    id BIGSERIAL PRIMARY KEY,
+    application_id BIGINT NOT NULL UNIQUE
+        REFERENCES applications(id),
+    status TEXT NOT NULL,
+    booking_id BIGINT NULL
+);
+
 
 CREATE TABLE job_invitations (
     id BIGINT PRIMARY KEY,
@@ -382,6 +390,14 @@ CREATE TABLE applications (
     cleaner_id BIGINT,
     talent_pool_entry_id BIGINT NULL
 );
+CREATE TABLE dealflow_negotiations (
+    id BIGSERIAL PRIMARY KEY,
+    application_id BIGINT NOT NULL UNIQUE
+        REFERENCES applications(id),
+    status TEXT NOT NULL,
+    booking_id BIGINT NULL
+);
+
 
 CREATE TABLE job_invitations (
     id BIGINT PRIMARY KEY,
@@ -617,6 +633,14 @@ CREATE TABLE applications (
     cleaner_id BIGINT,
     talent_pool_entry_id BIGINT NULL
 );
+CREATE TABLE dealflow_negotiations (
+    id BIGSERIAL PRIMARY KEY,
+    application_id BIGINT NOT NULL UNIQUE
+        REFERENCES applications(id),
+    status TEXT NOT NULL,
+    booking_id BIGINT NULL
+);
+
 
 CREATE TABLE job_invitations (
     id BIGINT PRIMARY KEY,

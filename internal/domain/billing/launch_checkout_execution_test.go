@@ -14,7 +14,7 @@ func TestLaunchCheckoutExecutionGate(t *testing.T) {
 		allowed bool
 	}{
 		{"normal_checkout", 0, true},
-		{"discount_blocked", 180, false},
+		{"discount_gate_policy", 180, launchDiscountCheckoutReleased},
 		{"negative_discount", -1, false},
 	}
 

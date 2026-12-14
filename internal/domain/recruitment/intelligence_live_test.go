@@ -44,7 +44,7 @@ func TestRecruitmentIntelligenceLive(t *testing.T) {
         SELECT version,dirty FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || (version != 74 && version != 77) || dirty {
+	if err != nil || (version != 74 && version != 78) || dirty {
 		t.Fatalf("Unexpected migration state: %d %v %v",
 			version, dirty, err)
 	}

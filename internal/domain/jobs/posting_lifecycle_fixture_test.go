@@ -61,7 +61,7 @@ func newPostingLifecycleRepository(
         FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || version != 77 || dirty {
+	if err != nil || (version != 77 && version != 78) || dirty {
 		t.Fatalf(
 			"migration version=%d dirty=%v error=%v",
 			version, dirty, err,

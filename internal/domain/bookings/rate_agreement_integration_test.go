@@ -72,6 +72,9 @@ func TestIntegration_RateAgreementLifecycle(t *testing.T) {
 
 	_, err = db.ExecContext(ctx, `
 CREATE TABLE bookings (
+    job_id BIGINT NULL,
+    recurring_series_id BIGINT NULL,
+    application_id BIGINT NULL,
 id BIGINT PRIMARY KEY,
 client_id BIGINT NOT NULL,
 cleaner_id BIGINT NOT NULL,
@@ -83,6 +86,7 @@ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE dealflow_negotiations (
+    application_id BIGINT NULL,
     id BIGSERIAL PRIMARY KEY,
     booking_id BIGINT UNIQUE,
     status TEXT NOT NULL DEFAULT 'active'

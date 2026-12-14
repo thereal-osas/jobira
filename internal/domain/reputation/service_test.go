@@ -956,9 +956,13 @@ func TestService_ListLeaderboard_DefaultReputationRanking(t *testing.T) {
 			ctx context.Context,
 			filters LeaderboardFilters,
 		) ([]LeaderboardEntry, error) {
-			if filters.SortBy != "reputation" {
+			expectedSort := "reputation"
+			if lifetimeLeaderboardReleased {
+				expectedSort = "lifetime_xp"
+			}
+			if filters.SortBy != expectedSort {
 				t.Fatalf(
-					"expected default sort reputation, got %q",
+					"unexpected default sort, got %q",
 					filters.SortBy,
 				)
 			}
@@ -980,6 +984,7 @@ func TestService_ListLeaderboard_DefaultReputationRanking(t *testing.T) {
 			return []LeaderboardEntry{
 				{
 					CleanerID:                1,
+					LifetimeXP:               100,
 					FullName:                 "Cleaner One",
 					AverageRating:            4.0,
 					TotalReviews:             10,
@@ -992,6 +997,7 @@ func TestService_ListLeaderboard_DefaultReputationRanking(t *testing.T) {
 				},
 				{
 					CleanerID:                2,
+					LifetimeXP:               500,
 					FullName:                 "Cleaner Two",
 					AverageRating:            5.0,
 					TotalReviews:             20,
@@ -1004,6 +1010,7 @@ func TestService_ListLeaderboard_DefaultReputationRanking(t *testing.T) {
 				},
 				{
 					CleanerID:                3,
+					LifetimeXP:               300,
 					FullName:                 "Cleaner Three",
 					AverageRating:            4.7,
 					TotalReviews:             15,
@@ -1266,9 +1273,13 @@ func TestService_ListLeaderboard_NormalisesFilters(t *testing.T) {
 			ctx context.Context,
 			filters LeaderboardFilters,
 		) ([]LeaderboardEntry, error) {
-			if filters.SortBy != "reputation" {
+			expectedSort := "reputation"
+			if lifetimeLeaderboardReleased {
+				expectedSort = "lifetime_xp"
+			}
+			if filters.SortBy != expectedSort {
 				t.Fatalf(
-					"expected invalid sort to default to reputation, got %q",
+					"unexpected normalised sort, got %q",
 					filters.SortBy,
 				)
 			}
@@ -1468,4 +1479,22 @@ func TestReliabilityScore_ConfirmedNoShowReducesScore(t *testing.T) {
 			withNoShow.CancellationRate,
 		)
 	}
+}
+
+func (m *mockRepository) AwardXP(
+	ctx context.Context,
+	actorType XPActorType,
+	actorID uint,
+	event XPEvent,
+	sourceKey string,
+) (bool, error) {
+	return true, nil
+}
+
+func (m *mockRepository) GetXPBalance(
+	ctx context.Context,
+	actorType XPActorType,
+	actorID uint,
+) (*XPBalance, error) {
+	return &XPBalance{}, nil
 }

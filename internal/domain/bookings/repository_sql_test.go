@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"regexp"
 	"testing"
 	"time"
@@ -2107,6 +2108,42 @@ func TestSQLRepository_CloseWithTransaction_Success(t *testing.T) {
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
+	if lifetimeBookingRewardsReleased {
+		mock.ExpectQuery(
+			`(?s)SELECT.*b.cleaner_id.*b.provider_company_id.*b.client_rating.*FROM bookings b`,
+		).WithArgs(input.BookingID).
+			WillReturnRows(sqlmock.NewRows(
+				[]string{"cleaner_id", "provider_company_id", "client_rating", "repeat"},
+			).AddRow(input.CleanerID, nil, input.Rating, false))
+
+		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+			WithArgs(fmt.Sprintf("jobira:lifetime-xp:cleaner:%d", input.CleanerID)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		mock.ExpectQuery(`(?s)SELECT COUNT\(\*\).*FROM bookings.*WHERE cleaner_id`).
+			WithArgs(input.CleanerID).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+		mock.ExpectQuery(`INSERT INTO xp_ledger`).
+			WithArgs("cleaner", input.CleanerID, "completed_booking",
+				fmt.Sprintf("lifetime:completed_booking:%d", input.BookingID), 5).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+
+		mock.ExpectExec(`INSERT INTO xp_balances`).
+			WithArgs("cleaner", input.CleanerID, 5).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+
+		if input.Rating >= 4 && input.Rating <= 5 {
+			mock.ExpectQuery(`INSERT INTO xp_ledger`).
+				WithArgs("cleaner", input.CleanerID, "positive_verified_review",
+					fmt.Sprintf("lifetime:positive_verified_review:%d", input.BookingID), 3).
+				WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(2))
+
+			mock.ExpectExec(`INSERT INTO xp_balances`).
+				WithArgs("cleaner", input.CleanerID, 3).
+				WillReturnResult(sqlmock.NewResult(1, 1))
+		}
+	}
 	mock.ExpectCommit()
 
 	err := repo.CloseWithTransaction(context.Background(), input)
@@ -2614,6 +2651,42 @@ func TestSQLRepository_CloseWithTransaction_CommitError(t *testing.T) {
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
+	if lifetimeBookingRewardsReleased {
+		mock.ExpectQuery(
+			`(?s)SELECT.*b.cleaner_id.*b.provider_company_id.*b.client_rating.*FROM bookings b`,
+		).WithArgs(input.BookingID).
+			WillReturnRows(sqlmock.NewRows(
+				[]string{"cleaner_id", "provider_company_id", "client_rating", "repeat"},
+			).AddRow(input.CleanerID, nil, input.Rating, false))
+
+		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+			WithArgs(fmt.Sprintf("jobira:lifetime-xp:cleaner:%d", input.CleanerID)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		mock.ExpectQuery(`(?s)SELECT COUNT\(\*\).*FROM bookings.*WHERE cleaner_id`).
+			WithArgs(input.CleanerID).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+		mock.ExpectQuery(`INSERT INTO xp_ledger`).
+			WithArgs("cleaner", input.CleanerID, "completed_booking",
+				fmt.Sprintf("lifetime:completed_booking:%d", input.BookingID), 5).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+
+		mock.ExpectExec(`INSERT INTO xp_balances`).
+			WithArgs("cleaner", input.CleanerID, 5).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+
+		if input.Rating >= 4 && input.Rating <= 5 {
+			mock.ExpectQuery(`INSERT INTO xp_ledger`).
+				WithArgs("cleaner", input.CleanerID, "positive_verified_review",
+					fmt.Sprintf("lifetime:positive_verified_review:%d", input.BookingID), 3).
+				WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(2))
+
+			mock.ExpectExec(`INSERT INTO xp_balances`).
+				WithArgs("cleaner", input.CleanerID, 3).
+				WillReturnResult(sqlmock.NewResult(1, 1))
+		}
+	}
 	mock.ExpectCommit().WillReturnError(expected)
 
 	err := repo.CloseWithTransaction(context.Background(), input)

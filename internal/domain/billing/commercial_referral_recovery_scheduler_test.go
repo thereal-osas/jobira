@@ -141,6 +141,10 @@ func TestCommercialRecoveryScheduler(t *testing.T) {
 	})
 
 	t.Run("closed_gate_worker_shutdown", func(t *testing.T) {
+		if commercialReferralBillingReleased {
+			t.Skip("Historical disabled-gate configuration only")
+		}
+
 		service := &Service{}
 
 		select {

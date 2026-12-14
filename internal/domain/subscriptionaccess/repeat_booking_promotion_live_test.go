@@ -54,7 +54,7 @@ func TestLiveRepeatBookingPromotionalEntitlement(t *testing.T) {
 
 	if err != nil ||
 		name != "jobira_talent_test_20261212182541" ||
-		port != 5433 || version != 77 || dirty {
+		port != 5433 || version != 78 || dirty {
 		t.Fatalf("unsafe database state: %v", err)
 	}
 

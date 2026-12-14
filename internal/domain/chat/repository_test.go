@@ -825,7 +825,7 @@ func TestSQLRepository_CreateMessage_Success(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(
-		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.id IN.*sender\.role = 'admin'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
+		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.role = 'admin'.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*sender\.account_status IN \('active', 'closing'\).*client\.account_status IN \('active', 'closing'\).*cleaner\.account_status IN \('active', 'closing'\).*FROM bookings b.*b\.id = c\.booking_id.*b\.client_id = c\.client_id.*b\.cleaner_id = c\.cleaner_id.*b\.status IN.*'confirmed'.*'in_progress'.*'completed'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
 	).
 		WithArgs(message.ConversationID, message.SenderID).
 		WillReturnRows(
@@ -930,7 +930,7 @@ func TestSQLRepository_CreateMessage_InsertFails(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(
-		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.id IN.*sender\.role = 'admin'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
+		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.role = 'admin'.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*sender\.account_status IN \('active', 'closing'\).*client\.account_status IN \('active', 'closing'\).*cleaner\.account_status IN \('active', 'closing'\).*FROM bookings b.*b\.id = c\.booking_id.*b\.client_id = c\.client_id.*b\.cleaner_id = c\.cleaner_id.*b\.status IN.*'confirmed'.*'in_progress'.*'completed'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
 	).
 		WithArgs(message.ConversationID, message.SenderID).
 		WillReturnRows(
@@ -981,7 +981,7 @@ func TestSQLRepository_CreateMessage_UpdateFails(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(
-		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.id IN.*sender\.role = 'admin'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
+		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.role = 'admin'.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*sender\.account_status IN \('active', 'closing'\).*client\.account_status IN \('active', 'closing'\).*cleaner\.account_status IN \('active', 'closing'\).*FROM bookings b.*b\.id = c\.booking_id.*b\.client_id = c\.client_id.*b\.cleaner_id = c\.cleaner_id.*b\.status IN.*'confirmed'.*'in_progress'.*'completed'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
 	).
 		WithArgs(message.ConversationID, message.SenderID).
 		WillReturnRows(
@@ -1059,7 +1059,7 @@ func TestSQLRepository_CreateMessage_RowsAffectedFails(
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(
-		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.id IN.*sender\.role = 'admin'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
+		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.role = 'admin'.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*sender\.account_status IN \('active', 'closing'\).*client\.account_status IN \('active', 'closing'\).*cleaner\.account_status IN \('active', 'closing'\).*FROM bookings b.*b\.id = c\.booking_id.*b\.client_id = c\.client_id.*b\.cleaner_id = c\.cleaner_id.*b\.status IN.*'confirmed'.*'in_progress'.*'completed'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
 	).
 		WithArgs(message.ConversationID, message.SenderID).
 		WillReturnRows(
@@ -1138,7 +1138,7 @@ func TestSQLRepository_CreateMessage_ConversationNotFound(
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(
-		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.id IN.*sender\.role = 'admin'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
+		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.role = 'admin'.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*sender\.account_status IN \('active', 'closing'\).*client\.account_status IN \('active', 'closing'\).*cleaner\.account_status IN \('active', 'closing'\).*FROM bookings b.*b\.id = c\.booking_id.*b\.client_id = c\.client_id.*b\.cleaner_id = c\.cleaner_id.*b\.status IN.*'confirmed'.*'in_progress'.*'completed'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
 	).
 		WithArgs(message.ConversationID, message.SenderID).
 		WillReturnRows(
@@ -1216,7 +1216,7 @@ func TestSQLRepository_CreateMessage_CommitFails(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(
-		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.id IN.*sender\.role = 'admin'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
+		`(?s)SELECT CASE.*application_id IS NULL.*sender\.account_status = 'active'.*sender\.role = 'admin'.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*sender\.account_status IN \('active', 'closing'\).*client\.account_status IN \('active', 'closing'\).*cleaner\.account_status IN \('active', 'closing'\).*FROM bookings b.*b\.id = c\.booking_id.*b\.client_id = c\.client_id.*b\.cleaner_id = c\.cleaner_id.*b\.status IN.*'confirmed'.*'in_progress'.*'completed'.*ELSE.*sender\.id IN.*sender\.account_status = 'active'.*client\.account_status = 'active'.*cleaner\.account_status = 'active'.*FROM conversations c.*JOIN users sender ON sender\.id = \$2.*FOR UPDATE OF c.*FOR SHARE OF client, cleaner, sender`,
 	).
 		WithArgs(message.ConversationID, message.SenderID).
 		WillReturnRows(

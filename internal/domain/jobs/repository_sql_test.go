@@ -480,7 +480,7 @@ func TestSQLRepository_List_OnlyOpenJobs(t *testing.T) {
 	)
 
 	mock.ExpectQuery(
-		`(?s)FROM jobs\s+WHERE status = 'open'\s+ORDER BY created_at DESC`,
+		`(?s)FROM jobs\s+WHERE status = 'open'\s+AND\s+\(\s+\(\s+jobs\.company_id IS NULL\s+AND EXISTS\s+\(\s+SELECT 1\s+FROM users job_owner\s+WHERE job_owner\.id = jobs\.client_id\s+AND job_owner\.account_status = 'active'\s+\)\s+\)\s+OR\s+\(\s+jobs\.company_id IS NOT NULL\s+AND EXISTS\s+\(\s+SELECT 1\s+FROM companies job_company\s+JOIN users company_owner\s+ON company_owner\.id = job_company\.owner_id\s+WHERE job_company\.id = jobs\.company_id\s+AND company_owner\.account_status = 'active'\s+\)\s+\)\s+\)\s+ORDER BY created_at DESC`,
 	).WillReturnRows(rows)
 
 	jobs, err := repo.List(context.Background())
@@ -1144,7 +1144,7 @@ func TestSQLRepository_Search_OnlyOpenJobs(t *testing.T) {
 	)
 
 	mock.ExpectQuery(
-		`(?s)FROM jobs\s+WHERE status = 'open'\s+AND LOWER\(location\) LIKE LOWER\(\$1\)`,
+		`(?s)FROM jobs\s+WHERE status = 'open'\s+AND\s+\(\s+\(\s+jobs\.company_id IS NULL\s+AND EXISTS\s+\(\s+SELECT 1\s+FROM users job_owner\s+WHERE job_owner\.id = jobs\.client_id\s+AND job_owner\.account_status = 'active'\s+\)\s+\)\s+OR\s+\(\s+jobs\.company_id IS NOT NULL\s+AND EXISTS\s+\(\s+SELECT 1\s+FROM companies job_company\s+JOIN users company_owner\s+ON company_owner\.id = job_company\.owner_id\s+WHERE job_company\.id = jobs\.company_id\s+AND company_owner\.account_status = 'active'\s+\)\s+\)\s+\)\s+AND LOWER\(location\) LIKE LOWER\(\$1\)`,
 	).
 		WithArgs("%London%").
 		WillReturnRows(rows)

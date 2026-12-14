@@ -65,8 +65,8 @@ func newLivePAYGAtomicRepository(t *testing.T) *SQLRepository {
 		t.Fatal(err)
 	}
 
-	if version != 53 || dirty {
-		t.Fatal("migration 40 must be applied cleanly")
+	if (version != 53 && version != 61) || dirty {
+		t.Fatal("migration 53 or 61 must be applied cleanly")
 	}
 
 	schema := fmt.Sprintf(

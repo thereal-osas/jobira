@@ -111,7 +111,7 @@ func TestLockBookingUsers(t *testing.T) {
 
 			for _, id := range tt.lockIDs {
 				query := mock.ExpectQuery(
-					`SELECT id\s+FROM users\s+WHERE id = \$1\s+FOR KEY SHARE`,
+					`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
 				).WithArgs(id)
 
 				if id == tt.failAt && tt.queryErr != nil {

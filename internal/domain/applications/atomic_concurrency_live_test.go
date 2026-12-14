@@ -80,7 +80,7 @@ func openAtomicConcurrencyDB(
 		t.Fatal(err)
 	}
 
-	if version != 77 || dirty {
+	if (version != 77 && version != 78) || dirty {
 		t.Fatal("Test database migration state is invalid")
 	}
 

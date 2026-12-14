@@ -66,7 +66,7 @@ func TestLiveTalentPoolCommercialTransactions(t *testing.T) {
 	if err != nil ||
 		actualDatabase != database ||
 		port != 5433 ||
-		version != 77 || dirty {
+		version != 78 || dirty {
 		t.Fatalf("unsafe migration state: %v", err)
 	}
 

@@ -356,6 +356,12 @@ func (r *SQLRepository) Search(ctx context.Context, req SearchProfilesRequest) (
 			updated_at
 		FROM cleaner_profiles
 		WHERE 1=1
+                AND EXISTS (
+                    SELECT 1
+                    FROM users profile_owner
+                    WHERE profile_owner.id = cleaner_profiles.user_id
+                      AND profile_owner.account_status = 'active'
+                )
 	`
 
 	args := []interface{}{}
@@ -709,4 +715,82 @@ func (r *SQLRepository) GetFullHistory(ctx context.Context, userID uint) ([]JobH
 	}
 
 	return history, nil
+}
+
+func (r *SQLRepository) GetDiscoverableByUserID(ctx context.Context, userID uint) (*CleanerProfile, error) {
+	query := `
+		SELECT
+			id,
+			user_id,
+			bio,
+			location,
+			country,
+			city,
+			region,
+			postcode_area,
+			latitude,
+			longitude,
+			availability_status,
+			travel_radius_miles,
+			jobs_completed,
+			jobs_cancelled,
+			response_rate,
+			reliability_score,
+			Badge,
+			years_experience,
+			hourly_rate,
+			services_offered,
+			is_verified,
+			verification_status,
+			created_at,
+			updated_at
+		FROM cleaner_profiles
+		WHERE user_id = $1
+    AND EXISTS (
+        SELECT 1
+        FROM users profile_owner
+        WHERE profile_owner.id = cleaner_profiles.user_id
+          AND profile_owner.account_status = 'active'
+    )
+		LIMIT 1
+	`
+
+	var profiles CleanerProfile
+
+	err := r.db.QueryRowContext(ctx, query, userID).Scan(
+		&profiles.ID,
+		&profiles.UserID,
+		&profiles.Bio,
+		&profiles.Location,
+		&profiles.Country,
+		&profiles.City,
+		&profiles.Region,
+		&profiles.PostcodeArea,
+		&profiles.Latitude,
+		&profiles.Longitude,
+		&profiles.AvailabilityStatus,
+		&profiles.TravelRadiusMiles,
+		&profiles.JobsCompleted,
+		&profiles.JobsCancelled,
+		&profiles.ResponseRate,
+		&profiles.ReliabilityScore,
+		&profiles.Badge,
+		&profiles.YearsExperience,
+		&profiles.HourlyRate,
+		&profiles.ServicesOffered,
+		&profiles.IsVerified,
+		&profiles.VerificationStatus,
+		&profiles.CreatedAt,
+		&profiles.UpdatedAt,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrProfileNotFound
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &profiles, nil
 }

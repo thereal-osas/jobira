@@ -51,7 +51,7 @@ func TestInstantRepeatBookingLive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if database != target.Path[1:] || version != 77 || dirty {
+	if database != target.Path[1:] || (version != 77 && version != 78) || dirty {
 		t.Fatal("Incorrect acceptance database state")
 	}
 
@@ -181,6 +181,86 @@ func TestInstantRepeatBookingLive(t *testing.T) {
 	}
 
 	var standardPlan, premiumPlan uint
+
+	type repeatPlanState struct {
+		id     uint
+		active bool
+	}
+
+	var originalPlanStates []repeatPlanState
+
+	planRows, err := db.QueryContext(ctx, `
+        SELECT id, is_active
+        FROM subscription_plans
+        WHERE role_type='client'
+          AND plan_type='household'
+          AND subscription_tier IN ('standard','premium')
+          AND billing_interval='annual'
+        ORDER BY id
+    `)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for planRows.Next() {
+		var state repeatPlanState
+
+		if err := planRows.Scan(
+			&state.id, &state.active,
+		); err != nil {
+			planRows.Close()
+			t.Fatal(err)
+		}
+
+		originalPlanStates = append(originalPlanStates, state)
+	}
+
+	if err := planRows.Err(); err != nil {
+		planRows.Close()
+		t.Fatal(err)
+	}
+
+	planRows.Close()
+
+	if len(originalPlanStates) != 2 {
+		t.Fatal("Expected two existing annual household plans")
+	}
+
+	t.Cleanup(func() {
+		restoreDB, err := sql.Open("postgres", dsn)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer restoreDB.Close()
+
+		for _, state := range originalPlanStates {
+			_, err := restoreDB.ExecContext(
+				context.Background(),
+				`UPDATE subscription_plans
+                 SET is_active=$1 WHERE id=$2`,
+				state.active, state.id,
+			)
+			if err != nil {
+				t.Errorf("Plan fixture restoration: %v", err)
+			}
+		}
+	})
+
+	for _, state := range originalPlanStates {
+		if !state.active {
+			_, err := db.ExecContext(ctx, `
+                UPDATE subscription_plans
+                SET is_active=TRUE
+                WHERE id=$1
+            `, state.id)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 
 	findPlan := func(tier string) uint {
 		t.Helper()

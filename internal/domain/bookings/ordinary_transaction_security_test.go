@@ -88,7 +88,7 @@ func TestOrdinaryBookingTransactionSecurity(t *testing.T) {
 
 				for _, participant := range participants {
 					query := mock.ExpectQuery(
-						`SELECT id\s+FROM users\s+WHERE id = \$1\s+FOR KEY SHARE`,
+						`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
 					).WithArgs(participant.id)
 
 					switch tt.stage {

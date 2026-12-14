@@ -47,7 +47,7 @@ func TestDBSAccessLiveAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if dirty || !((database == "jobira_test" && version == 68) || (database == "jobira_talent_test_20261212182541" && version == 77)) {
+	if database != "jobira_talent_test_20261212182541" || version != 78 || dirty {
 		t.Fatal("unexpected database and migration combination")
 	}
 
