@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/translate"
 	accountclosuredomain "github.com/rodrigueghenda/jobira/internal/domain/accountclosure"
 	"github.com/rodrigueghenda/jobira/internal/domain/admin"
+	adminaccessdomain "github.com/rodrigueghenda/jobira/internal/domain/adminaccess"
 	adminmoderationdomain "github.com/rodrigueghenda/jobira/internal/domain/adminmoderation"
 	adminsubscriptionsdomain "github.com/rodrigueghenda/jobira/internal/domain/adminsubscriptions"
 	analyticsdomain "github.com/rodrigueghenda/jobira/internal/domain/analytics"
@@ -86,7 +87,21 @@ func (a *App) registerRoutes() {
 	userRepo := usersdomain.NewSQLRepository(a.DB)
 	userService := usersdomain.NewService(userRepo)
 
-	authMiddleware := middleware.Auth(
+	adminAccessRepo := adminaccessdomain.NewSQLRepository(a.DB)
+
+	resolvedAuth := func(
+		issuer *jwtsecurity.Issuer,
+		checker middleware.AccountStatusChecker,
+	) func(http.Handler) http.Handler {
+		authenticate := middleware.Auth(issuer, checker)
+		resolve := adminaccessdomain.ResolveIdentity(adminAccessRepo)
+
+		return func(next http.Handler) http.Handler {
+			return authenticate(resolve(adminaccessdomain.IsolateRestrictedSession(next)))
+		}
+	}
+
+	authMiddleware := resolvedAuth(
 		jwtIssuer,
 		userService,
 	)
@@ -95,7 +110,10 @@ func (a *App) registerRoutes() {
 	reputationRepo := reputationdomain.NewSQLRepository(a.DB)
 	reputationService := reputationdomain.NewService(reputationRepo).WithCredentialRepository(reputationdomain.NewSQLCredentialRepository(a.DB))
 
-	adminOnlyMiddleware := middleware.RequireRole("admin")
+	adminOnlyMiddleware := adminaccessdomain.RequireSuperAdministrator(adminAccessRepo)
+	adminaccessdomain.RegisterManagementRoutes(a.R, adminAccessRepo, authMiddleware)
+	adminaccessdomain.RegisterOperationsRoutes(a.R, adminAccessRepo, authMiddleware)
+	adminaccessdomain.RegisterOperationalModerationRoutes(a.R, adminAccessRepo, authMiddleware)
 
 	var emailSender emaildomain.Sender
 
@@ -134,7 +152,7 @@ func (a *App) registerRoutes() {
 		closureRepo :=
 			accountclosuredomain.NewSQLRepository(a.DB)
 
-		closureAuthMiddleware := middleware.Auth(
+		closureAuthMiddleware := resolvedAuth(
 			jwtIssuer,
 			accountclosuredomain.NewClosureAccountStatusChecker(a.DB),
 		)
@@ -719,7 +737,7 @@ func (a *App) registerRoutes() {
 	bookingsHandler := bookingsdomain.NewHandler(bookingsService)
 
 	if accountClosureReleased {
-		existingWorkAuthMiddleware := middleware.Auth(
+		existingWorkAuthMiddleware := resolvedAuth(
 			jwtIssuer,
 			accountclosuredomain.NewExistingWorkAccountStatusChecker(a.DB),
 		)
@@ -799,7 +817,7 @@ func (a *App) registerRoutes() {
 	chatHandler := chatdomain.NewHandler(chatService)
 
 	if accountClosureReleased {
-		existingWorkChatAuth := middleware.Auth(
+		existingWorkChatAuth := resolvedAuth(
 			jwtIssuer,
 			accountclosuredomain.NewExistingWorkAccountStatusChecker(a.DB),
 		)
