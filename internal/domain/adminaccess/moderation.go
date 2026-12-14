@@ -283,18 +283,43 @@ func (h *OperationsHandler) executeModeration(
 
 		next = previous
 
-	case "report.review":
+	case "report.review", "report.resolve", "report.dismiss":
 		err = tx.QueryRowContext(ctx, `
             SELECT status FROM reports
             WHERE id = $1
-            FOR SHARE
+            FOR UPDATE
         `, targetID).Scan(&previous)
 
 		if err != nil {
 			return err
 		}
 
-		next = previous
+		if previous != "open" && previous != "reviewing" {
+			return errModerationConflict
+		}
+
+		switch action.Action {
+		case "report.review":
+			next = "reviewing"
+		case "report.resolve":
+			next = "resolved"
+		case "report.dismiss":
+			next = "dismissed"
+		}
+
+		if previous == next {
+			return errModerationConflict
+		}
+
+		_, err = tx.ExecContext(ctx, `
+            UPDATE reports
+            SET status = $2,
+                admin_notes = $3,
+                reviewed_by = $4,
+                reviewed_at = NOW(),
+                updated_at = NOW()
+            WHERE id = $1
+        `, targetID, next, reason, actorID)
 
 	default:
 		return ErrAccessDenied
@@ -360,6 +385,18 @@ func RegisterOperationalModerationRoutes(
 				ApplicationsModerate,
 				"application",
 				"application.flag",
+			},
+		},
+		{
+			"/reports/{targetID}/resolve",
+			moderationAction{
+				ReportsModerate, "report", "report.resolve",
+			},
+		},
+		{
+			"/reports/{targetID}/dismiss",
+			moderationAction{
+				ReportsModerate, "report", "report.dismiss",
 			},
 		},
 		{

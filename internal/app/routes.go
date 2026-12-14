@@ -114,6 +114,8 @@ func (a *App) registerRoutes() {
 	adminaccessdomain.RegisterManagementRoutes(a.R, adminAccessRepo, authMiddleware)
 	adminaccessdomain.RegisterOperationsRoutes(a.R, adminAccessRepo, authMiddleware)
 	adminaccessdomain.RegisterOperationalModerationRoutes(a.R, adminAccessRepo, authMiddleware)
+	adminaccessdomain.RegisterOperationalMediaRoutes(a.R, adminAccessRepo, authMiddleware)
+	adminaccessdomain.RegisterOperationalCleanerReportRoutes(a.R, adminAccessRepo, authMiddleware)
 
 	var emailSender emaildomain.Sender
 

@@ -49,6 +49,13 @@ LIMIT $1 OFFSET $2
 
 const operationalApplicationsSQL = `
 SELECT jsonb_build_object(
+        'moderation_flagged', EXISTS (
+            SELECT 1
+            FROM admin_audit_logs audit
+            WHERE audit.target_type = 'application'
+              AND audit.target_id = a.id
+              AND audit.action = 'application.flag'
+        ),
     'id', a.id,
     'job_id', a.job_id,
     'cleaner_id', a.cleaner_id,
@@ -76,6 +83,11 @@ LIMIT $1 OFFSET $2
 
 const operationalReportsSQL = `
 SELECT jsonb_build_object(
+    'reason', reason,
+    'details', COALESCE(details, ''),
+    'admin_notes', COALESCE(admin_notes, ''),
+    'reviewed_by', reviewed_by,
+    'reviewed_at', reviewed_at,
     'id', id,
     'reporter_id', reporter_id,
     'reported_user_id', reported_user_id,

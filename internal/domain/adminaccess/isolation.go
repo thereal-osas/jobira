@@ -24,7 +24,7 @@ func allowedOperationsRequest(method, path string) bool {
 			"/admin/operations/bookings",
 			"/admin/operations/reports",
 			"/admin/operations/analytics",
-			"/admin/operations/subscriptions":
+			"/admin/operations/subscriptions", "/admin/operations/media", "/admin/operations/cleaner-reports":
 			return true
 		}
 
@@ -51,6 +51,12 @@ func allowedOperationsRequest(method, path string) bool {
 	}
 
 	switch parts[3] {
+	case "cleaner-reports":
+		return parts[5] == "resolve" ||
+			parts[5] == "dismiss"
+	case "media":
+		return parts[5] == "approve" ||
+			parts[5] == "reject"
 	case "users":
 		return parts[5] == "suspend" ||
 			parts[5] == "reactivate"
@@ -59,7 +65,7 @@ func allowedOperationsRequest(method, path string) bool {
 	case "applications":
 		return parts[5] == "flag"
 	case "reports":
-		return parts[5] == "review"
+		return parts[5] == "review" || parts[5] == "resolve" || parts[5] == "dismiss"
 	}
 
 	return false
@@ -87,6 +93,35 @@ func IsolateRestrictedSession(
 			return
 		}
 
+		if actor.Role == "admin" &&
+			r.Method == http.MethodDelete && !allowedPlanSoftDisable(r.URL.Path) {
+			response.Error(w, 403, "administrator deletion prohibited")
+			return
+		}
+
 		next.ServeHTTP(w, r)
 	})
+}
+
+func allowedPlanSoftDisable(path string) bool {
+	const prefix = "/admin/subscriptions/plans/"
+
+	if len(path) <= len(prefix) ||
+		path[:len(prefix)] != prefix {
+		return false
+	}
+
+	id := path[len(prefix):]
+
+	if id[0] == '0' {
+		return false
+	}
+
+	for _, ch := range id {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+	}
+
+	return true
 }
