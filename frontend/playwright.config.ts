@@ -5,8 +5,13 @@ import { defineConfig, devices } from "@playwright/test";
 const apiUrl = process.env.E2E_API_URL ?? "http://localhost:8080";
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:5173";
 
+// E2E_LAUNCH_MODE=waitlist runs only the pre-launch spec, against an API
+// started with LAUNCH_MODE=waitlist. Normal runs skip it.
+const waitlistRun = process.env.E2E_LAUNCH_MODE === "waitlist";
+
 export default defineConfig({
   testDir: "./e2e",
+  ...(waitlistRun ? { testMatch: /launch\.spec\.ts/ } : { testIgnore: /launch\.spec\.ts/ }),
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
   workers: 1,

@@ -3,6 +3,8 @@ import { testUsers } from "./helpers";
 
 test.describe("public pages", () => {
   test("waitlist: join, see place, and a referral moves the referrer up @mobile", async ({ page, browser }, testInfo) => {
+    // Two browsers and several page loads: allow extra time under load.
+    test.slow();
     // Each project (desktop, mobile) signs up its own people.
     const run = `${testUsers().run}-${testInfo.project.name}`;
 

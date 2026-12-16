@@ -15,6 +15,8 @@ func clearConfigEnv(t *testing.T) {
 		"APP_ENV",
 		"JWT_SECRET",
 		"BOOKING_REMINDER_INTERVAL",
+		"LAUNCH_MODE",
+		"TEAM_EMAILS",
 		"AWS_REGION",
 		"MEDIA_S3_BUCKET",
 	}
@@ -418,4 +420,78 @@ func TestLoad_AWSMediaConfiguration(t *testing.T) {
 	if cfg.MediaS3Bucket != "jobira-media-test" {
 		t.Fatalf("expected media bucket jobira-media-test, got %q", cfg.MediaS3Bucket)
 	}
+}
+
+func TestLoad_LaunchModeDefaultsToLive(t *testing.T) {
+	clearConfigEnv(t)
+
+	cfg := Load()
+
+	if cfg.LaunchMode != LaunchModeLive {
+		t.Fatalf("expected live, got %q", cfg.LaunchMode)
+	}
+}
+
+func TestLoad_WaitlistModeAndTeamEmails(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("LAUNCH_MODE", " Waitlist ")
+	t.Setenv("TEAM_EMAILS", "Dev@Jobira.co.uk, ,ops@jobira.co.uk")
+
+	cfg := Load()
+
+	if cfg.LaunchMode != LaunchModeWaitlist {
+		t.Fatalf("expected waitlist, got %q", cfg.LaunchMode)
+	}
+
+	if len(cfg.TeamEmails) != 2 || cfg.TeamEmails[0] != "dev@jobira.co.uk" || cfg.TeamEmails[1] != "ops@jobira.co.uk" {
+		t.Fatalf("unexpected team emails %v", cfg.TeamEmails)
+	}
+}
+
+func TestLoad_InvalidLaunchMode_Panics(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("LAUNCH_MODE", "soon")
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+
+	Load()
+}
+
+// Payments are closed before launch, so production in waitlist mode starts
+// without Stripe settings (email is still required for welcome emails).
+func TestLoad_ProductionWaitlistModeWithoutStripe(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("JWT_SECRET", "super-secret")
+	t.Setenv("LAUNCH_MODE", "waitlist")
+	t.Setenv("SMTP_HOST", "smtp.example.com")
+	t.Setenv("SMTP_PORT", "587")
+	t.Setenv("SMTP_FROM", "hello@example.com")
+
+	cfg := Load()
+
+	if cfg.LaunchMode != LaunchModeWaitlist {
+		t.Fatalf("expected waitlist, got %q", cfg.LaunchMode)
+	}
+}
+
+func TestLoad_ProductionLiveModeStillRequiresStripe(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("JWT_SECRET", "super-secret")
+	t.Setenv("SMTP_HOST", "smtp.example.com")
+	t.Setenv("SMTP_PORT", "587")
+	t.Setenv("SMTP_FROM", "hello@example.com")
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic without Stripe settings in live mode")
+		}
+	}()
+
+	Load()
 }

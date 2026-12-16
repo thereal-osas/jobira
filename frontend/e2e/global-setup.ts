@@ -21,9 +21,26 @@ async function api<T>(endpoint: string, init: RequestInit & { token?: string } =
 
 type Auth = { token: string; user: { id: number; full_name: string; email: string } };
 
-async function register(fullName: string, email: string, role: "client" | "cleaner"): Promise<Auth> {
-  return api<Auth>("/auth/register", { method: "POST", body: JSON.stringify({ full_name: fullName, email, password: PASSWORD, role }) });
+// Account families from the commercial-launch backend: household is a client,
+// solo is a professional (role "cleaner").
+async function register(fullName: string, email: string, family: "household" | "solo"): Promise<Auth> {
+  return api<Auth>("/auth/register", { method: "POST", body: JSON.stringify({ full_name: fullName, email, password: PASSWORD, account_family: family }) });
 }
+
+// The database won't turn an existing account into an admin, so the admin is
+// created directly (cmd/promote-admin -create), then signed in.
+function createAdmin(fullName: string, email: string): Promise<Auth> {
+  execFileSync("go", ["run", "./cmd/promote-admin", "-create", "-email", email, "-name", fullName], {
+    cwd: repoRoot,
+    stdio: "inherit",
+    env: { ...process.env, ADMIN_PASSWORD: PASSWORD },
+  });
+  return api<Auth>("/auth/login", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) });
+}
+
+// In waitlist mode (E2E_LAUNCH_MODE=waitlist) sign-up is closed, so only the
+// admin is created; the launch spec runs on its own.
+const waitlistRun = process.env.E2E_LAUNCH_MODE === "waitlist";
 
 // Creates a fresh client, cleaner (with a profile) and admin for this run.
 export default async function globalSetup() {
@@ -38,9 +55,17 @@ export default async function globalSetup() {
   }
 
   const run = Date.now().toString(36);
-  const client = await register("Erin Client", `e2e-client-${run}@test.jobira`, "client");
-  const cleaner = await register("Eli Cleaner", `e2e-cleaner-${run}@test.jobira`, "cleaner");
-  const admin = await register("Ada Admin", `e2e-admin-${run}@test.jobira`, "client");
+  const admin = await createAdmin("Ada Admin", `e2e-admin-${run}@test.jobira`);
+
+  if (waitlistRun) {
+    const users = { run, admin: { id: admin.user.id, email: admin.user.email, name: admin.user.full_name } };
+    mkdirSync(path.dirname(USERS_FILE), { recursive: true });
+    writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+    return;
+  }
+
+  const client = await register("Erin Client", `e2e-client-${run}@test.jobira`, "household");
+  const cleaner = await register("Eli Cleaner", `e2e-cleaner-${run}@test.jobira`, "solo");
 
   await api("/profiles", {
     method: "POST",
@@ -59,8 +84,6 @@ export default async function globalSetup() {
       services_offered: "Domestic, Deep cleaning",
     }),
   });
-
-  execFileSync("go", ["run", "./cmd/promote-admin", "-email", admin.user.email], { cwd: repoRoot, stdio: "inherit", env: process.env });
 
   const users: TestUsers = {
     run,

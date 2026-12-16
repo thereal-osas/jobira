@@ -46,7 +46,22 @@ type Config struct {
 	// BookingReminderInterval is how often the booking reminder
 	// processor runs. Zero disables it.
 	BookingReminderInterval time.Duration
+
+	// LaunchMode is "live" (everything open) or "waitlist" (pre-launch: only
+	// the waitlist, sign-in and admin are reachable, plus full access for
+	// admins and TeamEmails). Defaults to live.
+	LaunchMode string
+
+	// TeamEmails can sign up and use the whole platform while LaunchMode
+	// is "waitlist". Lower-cased.
+	TeamEmails []string
 }
+
+// Launch modes for LAUNCH_MODE.
+const (
+	LaunchModeLive     = "live"
+	LaunchModeWaitlist = "waitlist"
+)
 
 var defaultDevCORSOrigins = []string{
 	"http://localhost:5173",
@@ -154,6 +169,17 @@ func Load() Config {
 		)
 	}
 
+	launchMode := strings.ToLower(strings.TrimSpace(os.Getenv("LAUNCH_MODE")))
+	if launchMode == "" {
+		launchMode = LaunchModeLive
+	}
+
+	if launchMode != LaunchModeLive && launchMode != LaunchModeWaitlist {
+		panic(fmt.Sprintf("invalid LAUNCH_MODE %q: must be live or waitlist", launchMode))
+	}
+
+	teamEmails := splitCSV(strings.ToLower(os.Getenv("TEAM_EMAILS")))
+
 	if appEnv == "production" {
 		requiredSMTP := map[string]string{
 			"SMTP_HOST": smtpHost,
@@ -167,6 +193,11 @@ func Load() Config {
 			"STRIPE_SUCCESS_URL":       stripeSuccessURL,
 			"STRIPE_CANCEL_URL":        stripeCancelURL,
 			"STRIPE_PORTAL_RETURN_URL": stripePortalReturnURL,
+		}
+
+		// Payments are closed until launch, so Stripe is only needed when live.
+		if launchMode == LaunchModeWaitlist {
+			requiredStripe = nil
 		}
 
 		for name, value := range requiredStripe {
@@ -222,6 +253,9 @@ func Load() Config {
 		WebhookRateLimitPerMinute: webhookRateLimitPerMinute,
 
 		BookingReminderInterval: bookingReminderInterval,
+
+		LaunchMode: launchMode,
+		TeamEmails: teamEmails,
 	}
 }
 

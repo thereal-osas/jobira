@@ -1,5 +1,6 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { Outlet, Link, createRootRouteWithContext, useRouter, HeadContent } from "@tanstack/react-router";
+import { Outlet, Link, createRootRouteWithContext, useRouter, HeadContent, redirect } from "@tanstack/react-router";
+import { isOpenBeforeLaunch, loadLaunchStatus } from "@/lib/launch";
 import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -76,6 +77,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
+  // Before launch, everyone except admins and the team only sees the waitlist.
+  beforeLoad: async ({ context, location }) => {
+    const launch = await loadLaunchStatus(context.queryClient);
+    if (launch.mode === "waitlist" && !launch.full_access && !isOpenBeforeLaunch(location.pathname)) {
+      throw redirect({ to: "/coming-soon" });
+    }
+  },
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
   errorComponent: ErrorComponent,

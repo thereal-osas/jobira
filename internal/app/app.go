@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rodrigueghenda/jobira/internal/config"
 	bookingsdomain "github.com/rodrigueghenda/jobira/internal/domain/bookings"
+	jwtsecurity "github.com/rodrigueghenda/jobira/internal/security/jwt"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/middleware"
 )
 
@@ -46,6 +47,15 @@ func New(cfg config.Config, db *sql.DB) (*App, error) {
 	r.Use(middleware.Recover)
 	r.Use(middleware.CORS(cfg.CORSAllowedOrigins))
 	r.Use(middleware.SplitRateLimit(isWebhook, webhookLimiter, apiLimiter))
+
+	// Before launch only the waitlist, sign-in and admin are open (LAUNCH_MODE).
+	launchGate := middleware.NewLaunchGate(
+		cfg.LaunchMode == config.LaunchModeWaitlist,
+		jwtsecurity.NewIssuer(cfg.JWTSecret),
+		cfg.TeamEmails,
+	)
+	r.Use(launchGate.Middleware)
+	r.Get("/launch", launchGate.LaunchStatus)
 
 	app := &App{
 		Cfg: cfg,
