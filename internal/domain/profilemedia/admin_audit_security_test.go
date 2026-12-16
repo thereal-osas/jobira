@@ -49,6 +49,12 @@ func TestMediaAdministrativeAuditSecurity(t *testing.T) {
 			"event",
 		},
 		{
+			"xp_lookup_failure",
+			ModerationApproved,
+			&reviewerID,
+			"xp",
+		},
+		{
 			"commit_failure",
 			ModerationApproved,
 			&reviewerID,
@@ -148,8 +154,22 @@ func TestMediaAdministrativeAuditSecurity(t *testing.T) {
 				}
 			}
 
+			if tt.failure != "event" && tt.failure != "audit" {
+				lookup := mock.ExpectQuery(
+					`SELECT p[.]user_id FROM passport_portfolio_media m JOIN passport_portfolio_projects p ON p[.]id = m[.]project_id WHERE m[.]media_id = [$]1`,
+				).WithArgs(uint(30))
+
+				if tt.failure == "xp" {
+					lookup.WillReturnError(databaseErr)
+				} else {
+					lookup.WillReturnRows(
+						sqlmock.NewRows([]string{"user_id"}),
+					)
+				}
+			}
+
 			switch tt.failure {
-			case "event", "audit":
+			case "event", "audit", "xp":
 				mock.ExpectRollback()
 			case "commit":
 				mock.ExpectCommit().

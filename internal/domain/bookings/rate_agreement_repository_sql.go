@@ -185,9 +185,20 @@ func (r *SQLRateAgreementRepository) Upsert(
 			err = tx.QueryRowContext(ctx, `
                 SELECT EXISTS (
                     SELECT 1
-                    FROM dealflow_negotiations
-                    WHERE booking_id = $1
-                      AND status = 'accepted'
+                    FROM dealflow_negotiations n
+JOIN bookings original_booking
+  ON original_booking.id = n.booking_id
+JOIN bookings target_booking
+  ON target_booking.id = $1
+WHERE n.status = 'accepted'
+  AND (
+      n.booking_id = target_booking.id
+      OR (
+          original_booking.recurring_series_id IS NOT NULL
+          AND original_booking.recurring_series_id =
+              target_booking.recurring_series_id
+      )
+  )
                 )
             `, bookingID).Scan(&dealFlowLocked)
 

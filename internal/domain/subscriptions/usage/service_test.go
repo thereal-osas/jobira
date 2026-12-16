@@ -772,6 +772,7 @@ func TestCanPostJob_FreeLimitReached(
 			usage: &UserUsage{
 				UserID:              5,
 				JobPostCount:        5,
+				FreeJobPostsUsed:    5,
 				FreeJobPostLimit:    5,
 				MonetisationEnabled: true,
 			},

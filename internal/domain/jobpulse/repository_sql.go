@@ -56,6 +56,26 @@ func (r *SQLRepository) GetSnapshot(ctx context.Context, jobID uint) (*JobPulseS
 )
 
 		WHERE j.id = $1
+AND (
+    (
+        j.company_id IS NULL
+        AND EXISTS (
+            SELECT 1 FROM users job_owner
+            WHERE job_owner.id = j.client_id
+              AND job_owner.account_status = 'active'
+        )
+    )
+    OR (
+        j.company_id IS NOT NULL
+        AND EXISTS (
+            SELECT 1 FROM companies job_company
+            JOIN users company_owner
+              ON company_owner.id = job_company.owner_id
+            WHERE job_company.id = j.company_id
+              AND company_owner.account_status = 'active'
+        )
+    )
+)
 
 		GROUP BY
 			j.id,

@@ -33,7 +33,7 @@ func newLivePublicationRepository(
 	if (uri.Hostname() != "localhost" &&
 		uri.Hostname() != "127.0.0.1") ||
 		uri.Port() != "5433" ||
-		uri.Path != "/jobira_identity_test" {
+		uri.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("tests require local Jobira database")
 	}
 
@@ -63,7 +63,7 @@ func newLivePublicationRepository(
         FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || version != 54 || dirty {
+	if err != nil || (version != 77 && version != 78) || dirty {
 		t.Fatalf(
 			"migration version=%d dirty=%v error=%v",
 			version, dirty, err,
@@ -131,6 +131,8 @@ func newLivePublicationRepository(
 		"job_posting_payments",
 		"user_daily_access",
 		"user_usage",
+		"applications",
+		"recruitment_hiring_outcomes",
 	}
 
 	for _, table := range tables {
@@ -144,6 +146,26 @@ func newLivePublicationRepository(
 			ctx, statement,
 		); err != nil {
 			t.Fatal(err)
+		}
+
+		// LIKE INCLUDING ALL creates independent identity sequences.
+		// Only ordinary sequence defaults require replacement.
+		var identityColumn bool
+
+		err := db.QueryRowContext(ctx, `
+            SELECT is_identity = 'YES'
+            FROM information_schema.columns
+            WHERE table_schema = current_schema()
+            AND table_name = $1
+            AND column_name = 'id'
+        `, table).Scan(&identityColumn)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if identityColumn {
+			continue
 		}
 
 		// Replace copied sequence defaults with

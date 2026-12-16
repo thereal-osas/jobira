@@ -707,7 +707,7 @@ func TestSQLRepository_GetCleanerSeatLimit_Success(
 	repo := NewSQLRepository(db)
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*AND us\.status = 'active'`,
+		`(?s)SELECT.*AND paid\.status = 'active'`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
@@ -752,7 +752,7 @@ func TestSQLRepository_GetCleanerSeatLimit_NotFound(
 	repo := NewSQLRepository(db)
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*AND us\.status = 'active'`,
+		`(?s)SELECT.*AND paid\.status = 'active'`,
 	).
 		WithArgs(uint(10)).
 		WillReturnError(
@@ -957,7 +957,7 @@ func TestSQLRepository_GetCompanySubscriptionAccess_DuoSuccess(t *testing.T) {
 	repo := NewSQLRepository(db)
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*sp\.plan_type.*sp\.cleaner_seat_limit.*us\.status = 'active'.*us\.current_period_end > \(NOW\(\) AT TIME ZONE 'UTC'\).*us\.cancel_at IS NULL.*us\.cancel_at > \(NOW\(\) AT TIME ZONE 'UTC'\).*c\.account_type = sp\.plan_type.*sp\.plan_type IN`,
+		`(?s)SELECT.*sp\.plan_type.*sp\.cleaner_seat_limit.*paid\.status = 'active'.*paid\.current_period_end > \(NOW\(\) AT TIME ZONE 'UTC'\).*paid\.cancel_at IS NULL.*paid\.cancel_at > \(NOW\(\) AT TIME ZONE 'UTC'\).*c\.account_type = sp\.plan_type.*sp\.plan_type IN`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
@@ -1001,7 +1001,7 @@ func TestSQLRepository_GetCompanySubscriptionAccess_NotFound(t *testing.T) {
 	repo := NewSQLRepository(db)
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*sp\.plan_type.*sp\.cleaner_seat_limit.*us\.status = 'active'.*us\.current_period_end > \(NOW\(\) AT TIME ZONE 'UTC'\).*us\.cancel_at IS NULL.*us\.cancel_at > \(NOW\(\) AT TIME ZONE 'UTC'\).*c\.account_type = sp\.plan_type.*sp\.plan_type IN`,
+		`(?s)SELECT.*sp\.plan_type.*sp\.cleaner_seat_limit.*paid\.status = 'active'.*paid\.current_period_end > \(NOW\(\) AT TIME ZONE 'UTC'\).*paid\.cancel_at IS NULL.*paid\.cancel_at > \(NOW\(\) AT TIME ZONE 'UTC'\).*c\.account_type = sp\.plan_type.*sp\.plan_type IN`,
 	).
 		WithArgs(uint(10)).
 		WillReturnError(sql.ErrNoRows)
@@ -1619,7 +1619,7 @@ func TestSQLRepository_UpdateMemberRole_DuoSuccess(t *testing.T) {
 
 	// Recheck the active subscription.
 	mock.ExpectQuery(
-		`(?s)SELECT.*sp\.plan_type.*sp\.cleaner_seat_limit.*us\.status = 'active'.*us\.current_period_end > \(NOW\(\) AT TIME ZONE 'UTC'\).*us\.cancel_at IS NULL.*us\.cancel_at > \(NOW\(\) AT TIME ZONE 'UTC'\).*c\.account_type = sp\.plan_type.*sp\.plan_type IN`,
+		`(?s)SELECT.*sp\.plan_type.*sp\.cleaner_seat_limit.*paid\.status = 'active'.*paid\.current_period_end > \(NOW\(\) AT TIME ZONE 'UTC'\).*paid\.cancel_at IS NULL.*paid\.cancel_at > \(NOW\(\) AT TIME ZONE 'UTC'\).*c\.account_type = sp\.plan_type.*sp\.plan_type IN`,
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(

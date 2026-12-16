@@ -29,8 +29,8 @@ func newLiveSubscriptionRetrievalDB(t *testing.T) *sql.DB {
 	if (parsed.Hostname() != "localhost" &&
 		parsed.Hostname() != "127.0.0.1") ||
 		parsed.Port() != "5433" ||
-		parsed.Path != "/jobira" {
-		t.Fatal("only local Jobira database permitted")
+		parsed.Path != "/jobira_talent_test_20261212182541" {
+		t.Fatal("only isolated Jobira acceptance database permitted")
 	}
 
 	db, err := sql.Open("postgres", dsn)
@@ -48,7 +48,7 @@ func newLiveSubscriptionRetrievalDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 
-	if database != "jobira" {
+	if database != "jobira_talent_test_20261212182541" {
 		t.Fatal("unexpected database")
 	}
 

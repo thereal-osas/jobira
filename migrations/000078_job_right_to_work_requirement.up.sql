@@ -1,0 +1,2 @@
+ALTER TABLE jobs
+ADD COLUMN requires_right_to_work BOOLEAN NOT NULL DEFAULT FALSE;

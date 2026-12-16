@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/rodrigueghenda/jobira/internal/domain/favorites"
 )
 
 func attachDealFlowAgreement(
@@ -20,6 +21,26 @@ func attachDealFlowAgreement(
 	var applicationID uint
 	var status string
 	var linkedBookingID sql.NullInt64
+
+	if err := favorites.AuthorizeTalentPoolBookingInTransaction(
+		ctx,
+		tx,
+		booking.JobID,
+		booking.ClientID,
+		booking.CleanerID,
+		booking.ApplicationID,
+	); err != nil {
+		switch {
+		case errors.Is(err, favorites.ErrInvalidInput):
+			return ErrInvalidInput
+		case errors.Is(err, favorites.ErrTalentForbidden),
+			errors.Is(err, favorites.ErrTalentSubscription),
+			errors.Is(err, favorites.ErrCleanerTalentSubscription):
+			return ErrForbidden
+		default:
+			return err
+		}
+	}
 
 	err := tx.QueryRowContext(ctx, `
         SELECT n.id,

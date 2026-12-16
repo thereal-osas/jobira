@@ -36,6 +36,11 @@ func NewService(
 func (s *Service) Create(ctx context.Context, jobID uint, clientID uint, req CreateJobInvitationRequest) (*JobInvitation, error) {
 	req.Message = strings.TrimSpace(req.Message)
 
+	if req.TalentPoolEntryID != nil &&
+		*req.TalentPoolEntryID == 0 {
+		return nil, ErrInvalidInput
+	}
+
 	if jobID == 0 || clientID == 0 || req.CleanerID == 0 {
 		return nil, ErrInvalidInput
 	}
@@ -82,11 +87,12 @@ func (s *Service) Create(ctx context.Context, jobID uint, clientID uint, req Cre
 	}
 
 	invitation := &JobInvitation{
-		JobID:     jobID,
-		ClientID:  clientID,
-		CleanerID: req.CleanerID,
-		Status:    "sent",
-		Message:   req.Message,
+		TalentPoolEntryID: req.TalentPoolEntryID,
+		JobID:             jobID,
+		ClientID:          clientID,
+		CleanerID:         req.CleanerID,
+		Status:            "sent",
+		Message:           req.Message,
 	}
 
 	if err := s.repo.Create(ctx, invitation); err != nil {

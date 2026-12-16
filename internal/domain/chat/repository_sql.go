@@ -286,10 +286,46 @@ func (r *SQLRepository) CreateMessage(ctx context.Context, message *Message) err
 
 	err = tx.QueryRowContext(ctx, `
         SELECT CASE
-            WHEN c.application_id IS NULL THEN TRUE
+            WHEN c.application_id IS NULL THEN (
+                c.status = 'active'
+                AND (
+                    (
+                        sender.account_status = 'active'
+                        AND sender.role = 'admin'
+                    )
+                    OR (
+                        sender.id IN (c.client_id, c.cleaner_id)
+                        AND (
+                            (
+                                sender.account_status = 'active'
+                                AND client.account_status = 'active'
+                                AND cleaner.account_status = 'active'
+                            )
+                            OR (
+                                sender.account_status IN ('active', 'closing')
+                                AND client.account_status IN ('active', 'closing')
+                                AND cleaner.account_status IN ('active', 'closing')
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM bookings b
+                                    WHERE b.id = c.booking_id
+                                      AND b.client_id = c.client_id
+                                      AND b.cleaner_id = c.cleaner_id
+                                      AND b.status IN (
+                                          'confirmed',
+                                          'in_progress',
+                                          'completed'
+                                      )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
             ELSE (
                 c.status = 'active'
-                AND $2 IN (c.client_id, c.cleaner_id)
+                AND sender.id IN (c.client_id, c.cleaner_id)
+                AND sender.account_status = 'active'
                 AND client.account_status = 'active'
                 AND cleaner.account_status = 'active'
             )
@@ -297,9 +333,10 @@ func (r *SQLRepository) CreateMessage(ctx context.Context, message *Message) err
         FROM conversations c
         JOIN users client ON client.id = c.client_id
         JOIN users cleaner ON cleaner.id = c.cleaner_id
+        JOIN users sender ON sender.id = $2
         WHERE c.id = $1
         FOR UPDATE OF c
-        FOR SHARE OF client, cleaner
+        FOR SHARE OF client, cleaner, sender
     `,
 		message.ConversationID,
 		message.SenderID,

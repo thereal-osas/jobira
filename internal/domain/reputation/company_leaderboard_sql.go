@@ -161,8 +161,14 @@ LEFT JOIN repeat_clients rc
 	ON rc.company_id = bs.company_id
 
 WHERE EXISTS (
-	SELECT 1
-	FROM user_subscriptions us
+    SELECT 1
+    FROM users owner
+    WHERE owner.id = c.owner_id
+      AND owner.account_status = 'active'
+)
+AND EXISTS (
+    SELECT 1
+    FROM user_subscriptions us
 	JOIN subscription_plans sp
 		ON sp.id = us.plan_id
 	WHERE us.user_id = c.owner_id

@@ -27,7 +27,7 @@ func TestLivePaidWorkspaceSecurity(t *testing.T) {
 
 	if parsed.Hostname() != "localhost" ||
 		parsed.Port() != "5433" ||
-		parsed.Path != "/jobira_identity_test" {
+		parsed.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("only local identity database permitted")
 	}
 
@@ -53,9 +53,9 @@ func TestLivePaidWorkspaceSecurity(t *testing.T) {
     `).Scan(&database, &port, &version, &dirty)
 
 	if err != nil ||
-		database != "jobira_identity_test" ||
+		database != "jobira_talent_test_20261212182541" ||
 		port != 5433 ||
-		version != 54 ||
+		(version != 77 && version != 78) ||
 		dirty {
 		t.Fatalf("unsafe database: %s %d %d %v %v",
 			database, port, version, dirty, err)

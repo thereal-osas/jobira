@@ -71,7 +71,15 @@ func TestIntegration_CompanyLeaderboard(t *testing.T) {
 	defer db.Close()
 
 	_, err = db.ExecContext(ctx, `
-		CREATE TABLE companies (
+		CREATE TABLE users (
+                id BIGINT PRIMARY KEY,
+                account_status TEXT NOT NULL DEFAULT 'active'
+            );
+
+            INSERT INTO users(id)
+            VALUES (101),(102),(103),(104);
+
+            CREATE TABLE companies (
 			id BIGINT PRIMARY KEY,
 			owner_id BIGINT NOT NULL,
 			name TEXT NOT NULL,

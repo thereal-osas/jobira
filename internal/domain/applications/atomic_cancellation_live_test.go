@@ -163,7 +163,7 @@ func TestAtomicCancellationLive_CancellationFirst(t *testing.T) {
 
 	waitAtomicActivationBlocked(
 		t, ctx, db,
-		"%FROM users%FOR KEY SHARE%",
+		"%FROM users%FOR SHARE%",
 		application,
 	)
 

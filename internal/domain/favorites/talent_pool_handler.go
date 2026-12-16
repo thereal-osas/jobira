@@ -26,6 +26,8 @@ func talentHTTPError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrTalentForbidden),
 		errors.Is(err, ErrCleanerBlocked):
 		response.Error(w, http.StatusForbidden, "talent pool access denied")
+	case errors.Is(err, ErrCleanerTalentSubscription):
+		response.Error(w, http.StatusForbidden, "cleaner subscription required to accept talent pool invitation")
 	case errors.Is(err, ErrTalentSubscription):
 		response.Error(w, http.StatusForbidden, "eligible talent pool subscription required")
 	case errors.Is(err, ErrTalentCapacity):
@@ -244,6 +246,7 @@ func RegisterTalentPoolRoutes(
 		r.Use(authMiddleware)
 
 		r.Get("/companies/{companyID}", h.List)
+		r.Get("/companies/{companyID}/discovery", h.Discover)
 		r.Post("/companies/{companyID}/invitations", h.Invite)
 		r.Post("/companies/{companyID}/invitations/bulk", h.InviteBulk)
 		r.Get("/me", h.List)
@@ -251,4 +254,35 @@ func RegisterTalentPoolRoutes(
 		r.Post("/entries/{entryID}/remove", h.Remove)
 		r.Post("/entries/{entryID}/leave", h.Leave)
 	})
+}
+
+func (h *TalentPoolHandler) Discover(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	actor, err := identity.FromContext(r.Context())
+	if err != nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	companyID, err := parseIDParam(r, "companyID")
+	if err != nil || companyID == 0 {
+		talentHTTPError(w, ErrInvalidInput)
+		return
+	}
+
+	candidates, err := h.repo.Discover(
+		r.Context(),
+		actor.UserID,
+		companyID,
+		r.URL.Query().Get("search"),
+	)
+	if err != nil {
+		talentHTTPError(w, err)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	response.JSON(w, http.StatusOK, candidates)
 }

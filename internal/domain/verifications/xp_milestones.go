@@ -94,7 +94,7 @@ func (s *Service) awardVerificationMilestone(
 	}
 }
 
-const lifetimeCredentialRewardsReleased = false
+const lifetimeCredentialRewardsReleased = true
 
 func (s *Service) awardLifetimeCredential(
 	ctx context.Context,

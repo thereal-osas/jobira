@@ -67,7 +67,7 @@ func newLiveIdentityRepository(t *testing.T) *SQLRepository {
 
 	if name != "jobira_identity_test" ||
 		port != 5433 ||
-		version != 53 ||
+		(version != 53 && version != 61) ||
 		dirty {
 		t.Fatal("unsafe identity database baseline")
 	}

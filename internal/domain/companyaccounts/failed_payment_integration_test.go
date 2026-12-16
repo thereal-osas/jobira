@@ -50,7 +50,7 @@ func TestIntegration_FailedPaymentCompanyRestrictions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != 54 || dirty {
+	if version < 74 || version > 76 || dirty {
 		t.Fatalf("unexpected migration state: %d/%v", version, dirty)
 	}
 
@@ -113,8 +113,11 @@ func TestIntegration_FailedPaymentCompanyRestrictions(t *testing.T) {
 
 				exec(`
                     CREATE TABLE users (
-                        id BIGINT PRIMARY KEY
-                    );
+                        id BIGINT PRIMARY KEY,
+                        role TEXT NOT NULL DEFAULT 'company',
+                        account_family TEXT NOT NULL DEFAULT 'company',
+                        account_status TEXT NOT NULL DEFAULT 'active'
+);
 
                     CREATE TABLE companies (
                         id BIGINT PRIMARY KEY,
@@ -126,8 +129,13 @@ func TestIntegration_FailedPaymentCompanyRestrictions(t *testing.T) {
                         id BIGINT PRIMARY KEY,
                         plan_type TEXT NOT NULL,
                         cleaner_seat_limit INTEGER NOT NULL,
-                        is_active BOOLEAN NOT NULL
-                    );
+                        is_active BOOLEAN NOT NULL,
+                        role_type TEXT NOT NULL DEFAULT 'company',
+                        subscription_tier TEXT NOT NULL DEFAULT 'standard',
+                        billing_interval TEXT NOT NULL DEFAULT 'monthly',
+                        included_permanent_seats INTEGER
+                            GENERATED ALWAYS AS (cleaner_seat_limit) STORED
+);
 
                     CREATE TABLE user_subscriptions (
                         id BIGINT PRIMARY KEY,
@@ -136,8 +144,31 @@ func TestIntegration_FailedPaymentCompanyRestrictions(t *testing.T) {
                         status TEXT NOT NULL,
                         current_period_end TIMESTAMP NOT NULL,
                         cancel_at TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                        stripe_subscription_id TEXT
+);
+                    CREATE TABLE company_paid_seat_entitlements (
+                        user_id BIGINT NOT NULL,
+                        plan_id BIGINT NOT NULL,
+                        stripe_subscription_id TEXT NOT NULL,
+                        stripe_price_id TEXT NOT NULL,
+                        billing_interval TEXT NOT NULL,
+                        paid_period_end TIMESTAMPTZ NOT NULL,
+                        quantity INTEGER NOT NULL
+                    );
+
+                    CREATE TABLE company_seat_prices (
+                        billing_interval TEXT NOT NULL,
+                        stripe_price_id TEXT NOT NULL
+                    );
+
+                    CREATE TABLE platform_access_settings (
+                        id BIGINT PRIMARY KEY,
+                        launch_grace_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                        launch_grace_started_at TIMESTAMP,
                         updated_at TIMESTAMP NOT NULL DEFAULT NOW()
                     );
+
 
                     CREATE TABLE company_members (
                         id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

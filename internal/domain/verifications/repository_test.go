@@ -664,6 +664,23 @@ func TestSQLRepository_Review_Success(t *testing.T) {
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
+	if lifetimeCredentialRewardsReleased {
+		mock.ExpectQuery(
+			`(?s)SELECT.*v.user_id.*v.company_id.*v.verification_type.*u.role.*FROM verification_requests`,
+		).WithArgs(uint(10)).
+			WillReturnRows(sqlmock.NewRows(
+				[]string{"user_id", "company_id", "verification_type", "role"},
+			).AddRow(20, nil, VerificationTypeRightToWork, "cleaner"))
+
+		mock.ExpectQuery(`INSERT INTO xp_ledger`).
+			WithArgs("cleaner", uint(20), "verified_credential",
+				"lifetime:verified_credential:2", 5).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+
+		mock.ExpectExec(`INSERT INTO xp_balances`).
+			WithArgs("cleaner", uint(20), 5).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+	}
 	mock.ExpectCommit()
 	err := repository.Review(
 		context.Background(),
@@ -814,6 +831,23 @@ func TestSQLRepository_ReviewWithEvidence_Success(t *testing.T) {
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
+	if lifetimeCredentialRewardsReleased {
+		mock.ExpectQuery(
+			`(?s)SELECT.*v.user_id.*v.company_id.*v.verification_type.*u.role.*FROM verification_requests`,
+		).WithArgs(uint(10)).
+			WillReturnRows(sqlmock.NewRows(
+				[]string{"user_id", "company_id", "verification_type", "role"},
+			).AddRow(20, nil, VerificationTypeRightToWork, "cleaner"))
+
+		mock.ExpectQuery(`INSERT INTO xp_ledger`).
+			WithArgs("cleaner", uint(20), "verified_credential",
+				"lifetime:verified_credential:2", 5).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+
+		mock.ExpectExec(`INSERT INTO xp_balances`).
+			WithArgs("cleaner", uint(20), 5).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+	}
 	mock.ExpectCommit()
 	err := repository.ReviewWithEvidence(
 		context.Background(),

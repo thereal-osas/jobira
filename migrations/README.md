@@ -4,8 +4,8 @@ Jobira uses [golang-migrate](https://github.com/golang-migrate/migrate) with
 plain SQL files. Each change is a pair of files:
 
 ```
-000075_waitlist_signups.up.sql     applies the change
-000075_waitlist_signups.down.sql   reverses it
+000082_waitlist_signups.up.sql     applies the change
+000082_waitlist_signups.down.sql   reverses it
 ```
 
 The schema targets **PostgreSQL 17 or later**. `000001` is a `pg_dump` from
@@ -159,13 +159,24 @@ key does not match an active plan.
 | 000072 | passport professional evidence |
 | 000073 | passport portfolio |
 | 000074 | passport historical xp |
-| 000075 | `waitlist_signups`, for pre-launch sign-ups and referrals |
-| 000076 | `waitlist_signups.service`: what a sign-up offers or needs (cleaning, housekeeping, property agent, or their own words) |
-| 000077 | `users.public_code`: a short ID such as JB-7KQ4M for every account, backfilled for existing users |
+| 000075 | talent pool eligibility |
+| 000076 | talent pool invitation expiry |
+| 000077 | talent pool offer provenance |
+| 000078 | job Right to Work requirement |
+| 000079 | protected account closure |
+| 000080 | closure cancellation evidence |
+| 000081 | restricted administrator access |
+| 000082 | `waitlist_signups`, for pre-launch sign-ups and referrals |
+| 000083 | `waitlist_signups.service`: what a sign-up offers or needs (cleaning, housekeeping, property agent, or their own words) |
+| 000084 | `users.public_code`: a short ID such as JB-7KQ4M for every account, backfilled for existing users |
 
-000015–000074 came from the backend `feature/commercial-launch` work; see
+000015–000081 came from the backend `feature/commercial-launch` work; see
 `docs/handover/BACKEND_HANDOVER.md`. The waitlist and public-code migrations
-were renumbered to 000075–000077 when the branches were merged, and the
+were renumbered to 000082–000084 when the branches were merged, and the
 frontend branch's earlier role, webhook and company-plan migrations were
 dropped in favour of account families (000045–000050), webhook security
 (000039) and the commercial catalogue (000055).
+
+When you add a migration, use the next free number and update
+`expectedMigrationVersion` in `internal/domain/health/readiness.go`;
+`/ready` fails, and Railway rejects the deployment, if they differ.

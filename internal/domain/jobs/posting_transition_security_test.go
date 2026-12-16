@@ -29,6 +29,7 @@ func (r *postingTransitionUsageRepo) GetByUserID(
 	return &usagedomain.UserUsage{
 		UserID:              userID,
 		JobPostCount:        r.used,
+		FreeJobPostsUsed:    r.used,
 		FreeJobPostLimit:    5,
 		MonetisationEnabled: true,
 	}, nil

@@ -104,7 +104,8 @@ func executeProtectedUpdate(
                 WHEN $12::boolean THEN $13::bigint
                 ELSE property_id
             END,
-            job_purpose = COALESCE(NULLIF($16, ''), job_purpose)
+            job_purpose = COALESCE(NULLIF($16, ''), job_purpose),
+requires_right_to_work = $17
         WHERE id = $11
           AND status = $14
           AND updated_at = $15
@@ -137,6 +138,7 @@ func executeProtectedUpdate(
 		expectedStatus,
 		expectedUpdatedAt,
 		job.JobPurpose,
+		job.RequiresRightToWork,
 	)
 
 	if err != nil {

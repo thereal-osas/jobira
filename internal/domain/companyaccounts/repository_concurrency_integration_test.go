@@ -80,8 +80,11 @@ func TestIntegration_NonDuoConcurrentSeatAllocation(t *testing.T) {
 
 			_, err = db.ExecContext(ctx, `
                 CREATE TABLE users (
-                    id BIGINT PRIMARY KEY
-                );
+                    id BIGINT PRIMARY KEY,
+                        role TEXT NOT NULL DEFAULT 'company',
+                        account_family TEXT NOT NULL DEFAULT 'company',
+                        account_status TEXT NOT NULL DEFAULT 'active'
+);
 
                 CREATE TABLE companies (
                     id BIGINT PRIMARY KEY,
@@ -93,8 +96,13 @@ func TestIntegration_NonDuoConcurrentSeatAllocation(t *testing.T) {
                     id BIGINT PRIMARY KEY,
                     plan_type TEXT NOT NULL,
                     cleaner_seat_limit INTEGER NOT NULL,
-                    is_active BOOLEAN NOT NULL DEFAULT TRUE
-                );
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        role_type TEXT NOT NULL DEFAULT 'company',
+                        subscription_tier TEXT NOT NULL DEFAULT 'standard',
+                        billing_interval TEXT NOT NULL DEFAULT 'monthly',
+                        included_permanent_seats INTEGER
+                            GENERATED ALWAYS AS (cleaner_seat_limit) STORED
+);
 
                 CREATE TABLE user_subscriptions (
                     id BIGINT PRIMARY KEY,
@@ -103,8 +111,31 @@ func TestIntegration_NonDuoConcurrentSeatAllocation(t *testing.T) {
                     status TEXT NOT NULL,
                     current_period_end TIMESTAMP NOT NULL,
                     cancel_at TIMESTAMP,
-                    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-                );
+                    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                        stripe_subscription_id TEXT
+);
+                    CREATE TABLE company_paid_seat_entitlements (
+                        user_id BIGINT NOT NULL,
+                        plan_id BIGINT NOT NULL,
+                        stripe_subscription_id TEXT NOT NULL,
+                        stripe_price_id TEXT NOT NULL,
+                        billing_interval TEXT NOT NULL,
+                        paid_period_end TIMESTAMPTZ NOT NULL,
+                        quantity INTEGER NOT NULL
+                    );
+
+                    CREATE TABLE company_seat_prices (
+                        billing_interval TEXT NOT NULL,
+                        stripe_price_id TEXT NOT NULL
+                    );
+
+                    CREATE TABLE platform_access_settings (
+                        id BIGINT PRIMARY KEY,
+                        launch_grace_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                        launch_grace_started_at TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+                    );
+
 
                 CREATE TABLE company_members (
                     id BIGSERIAL PRIMARY KEY,
@@ -293,7 +324,11 @@ func TestIntegration_NonDuoConcurrentSeatUpdates(t *testing.T) {
 				db.SetMaxOpenConns(10)
 
 				_, err = db.ExecContext(ctx, `
-                    CREATE TABLE users (id BIGINT PRIMARY KEY);
+                    CREATE TABLE users (id BIGINT PRIMARY KEY,
+                        role TEXT NOT NULL DEFAULT 'company',
+                        account_family TEXT NOT NULL DEFAULT 'company',
+                        account_status TEXT NOT NULL DEFAULT 'active'
+);
                     CREATE TABLE companies (
                         id BIGINT PRIMARY KEY,
                         owner_id BIGINT NOT NULL,
@@ -303,8 +338,13 @@ func TestIntegration_NonDuoConcurrentSeatUpdates(t *testing.T) {
                         id BIGINT PRIMARY KEY,
                         plan_type TEXT NOT NULL,
                         cleaner_seat_limit INTEGER NOT NULL,
-                        is_active BOOLEAN NOT NULL DEFAULT TRUE
-                    );
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        role_type TEXT NOT NULL DEFAULT 'company',
+                        subscription_tier TEXT NOT NULL DEFAULT 'standard',
+                        billing_interval TEXT NOT NULL DEFAULT 'monthly',
+                        included_permanent_seats INTEGER
+                            GENERATED ALWAYS AS (cleaner_seat_limit) STORED
+);
                     CREATE TABLE user_subscriptions (
                         id BIGINT PRIMARY KEY,
                         user_id BIGINT NOT NULL,
@@ -312,8 +352,31 @@ func TestIntegration_NonDuoConcurrentSeatUpdates(t *testing.T) {
                         status TEXT NOT NULL,
                         current_period_end TIMESTAMP NOT NULL,
                         cancel_at TIMESTAMP,
+                        updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                        stripe_subscription_id TEXT
+);
+                    CREATE TABLE company_paid_seat_entitlements (
+                        user_id BIGINT NOT NULL,
+                        plan_id BIGINT NOT NULL,
+                        stripe_subscription_id TEXT NOT NULL,
+                        stripe_price_id TEXT NOT NULL,
+                        billing_interval TEXT NOT NULL,
+                        paid_period_end TIMESTAMPTZ NOT NULL,
+                        quantity INTEGER NOT NULL
+                    );
+
+                    CREATE TABLE company_seat_prices (
+                        billing_interval TEXT NOT NULL,
+                        stripe_price_id TEXT NOT NULL
+                    );
+
+                    CREATE TABLE platform_access_settings (
+                        id BIGINT PRIMARY KEY,
+                        launch_grace_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                        launch_grace_started_at TIMESTAMP,
                         updated_at TIMESTAMP NOT NULL DEFAULT NOW()
                     );
+
                     CREATE TABLE company_members (
                         id BIGSERIAL PRIMARY KEY,
                         company_id BIGINT NOT NULL,
@@ -343,8 +406,8 @@ func TestIntegration_NonDuoConcurrentSeatUpdates(t *testing.T) {
 					{
 						query: `INSERT INTO subscription_plans
                                 (id, plan_type, cleaner_seat_limit, is_active)
-                                VALUES (20, $1, 3, TRUE)`,
-						args: []any{planType},
+                                VALUES (20, $1, CASE WHEN $1 = 'company' AND $2 = 'promotion' THEN 4 ELSE 3 END, TRUE)`,
+						args: []any{planType, operation},
 					},
 					{
 						query: `INSERT INTO user_subscriptions
@@ -442,17 +505,31 @@ func TestIntegration_NonDuoConcurrentSeatUpdates(t *testing.T) {
                     SELECT COUNT(*)
                     FROM company_members
                     WHERE company_id = 10
-                      AND role = 'cleaner'
+                      AND (role = 'cleaner' OR ($1 = 'company' AND role = 'admin'))
                       AND status = 'active'
-                `).Scan(&occupied)
+                `, planType).Scan(&occupied)
 				if err != nil {
 					t.Fatal(err)
 				}
 
-				if successes != 1 || rejected != 1 || occupied != 3 {
+				expectedSuccesses := 1
+				expectedRejected := 1
+				expectedOccupied := 3
+
+				if planType == "company" && operation == "promotion" {
+					// Active administrators already consume company seats.
+					// Changing their role must not consume additional capacity.
+					expectedSuccesses = 2
+					expectedRejected = 0
+					expectedOccupied = 4
+				}
+
+				if successes != expectedSuccesses ||
+					rejected != expectedRejected ||
+					occupied != expectedOccupied {
 					t.Fatalf(
-						"expected 1 success, 1 rejection, 3 occupied; "+
-							"got success=%d rejected=%d occupied=%d",
+						"expected success=%d rejected=%d occupied=%d; got success=%d rejected=%d occupied=%d",
+						expectedSuccesses, expectedRejected, expectedOccupied,
 						successes, rejected, occupied,
 					)
 				}

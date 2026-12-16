@@ -25,7 +25,7 @@ func TestLiveTranslationPreferences(t *testing.T) {
 	if err != nil ||
 		parsed.Hostname() != "localhost" ||
 		parsed.Port() != "5433" ||
-		parsed.Path != "/jobira_test" {
+		parsed.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("unsafe database configuration")
 	}
 
@@ -49,8 +49,8 @@ func TestLiveTranslationPreferences(t *testing.T) {
         FROM schema_migrations
     `).Scan(&database, &version, &dirty)
 
-	if err != nil || database != "jobira_test" ||
-		version != 71 || dirty {
+	if err != nil || database != "jobira_talent_test_20261212182541" ||
+		version != 78 || dirty {
 		t.Fatalf("unsafe migration state: %v", err)
 	}
 

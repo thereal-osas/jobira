@@ -46,6 +46,7 @@ func main() {
 	)
 
 	jobRadarDone := startJobRadarWorker(workerCtx, database)
+	talentPoolDone := startTalentPoolEligibilityWorker(workerCtx, database)
 
 	application, err := app.New(
 		cfg,
@@ -179,6 +180,13 @@ func main() {
 
 	case <-time.After(10 * time.Second):
 		log.Println("job radar worker shutdown timed out")
+	}
+
+	select {
+	case <-talentPoolDone:
+		log.Println("talent pool eligibility worker shutdown complete")
+	case <-time.After(10 * time.Second):
+		log.Println("talent pool eligibility worker shutdown timed out")
 	}
 
 	select {

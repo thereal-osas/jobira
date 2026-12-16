@@ -86,7 +86,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 		return nil, ErrInvalidCredentials
 	}
 
-	if user.AccountStatus == "suspended" {
+	if !accountCanAuthenticate(user.AccountStatus) {
 		return nil, ErrAccountSuspended
 	}
 
@@ -128,4 +128,8 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 			PublicCode:    user.PublicCode,
 		},
 	}, nil
+}
+
+func accountCanAuthenticate(status string) bool {
+	return status == "active" || status == "closing"
 }

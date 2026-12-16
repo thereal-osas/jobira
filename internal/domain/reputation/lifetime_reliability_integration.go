@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-const lifetimeReliabilityRewardsReleased = false
+const lifetimeReliabilityRewardsReleased = true
 
 func (s *Service) awardLifetimeReliability(
 	ctx context.Context,

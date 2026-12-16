@@ -97,7 +97,7 @@ func TestLiveMutationFirstConcurrency(t *testing.T) {
             `).Scan(&database, &schema)
 
 			if err != nil ||
-				database != "jobira_identity_test" ||
+				database != "jobira_talent_test_20261212182541" ||
 				!strings.HasPrefix(schema, "posting_failure_test_") {
 				t.Fatalf("unsafe mutation-first fixture: %v", err)
 			}
@@ -223,7 +223,7 @@ func TestLiveMutationFirstConcurrency(t *testing.T) {
 			_, err = db.ExecContext(ctx, `
                 DO $body$
                 BEGIN
-                    IF current_database() <> 'jobira_identity_test'
+                    IF current_database() <> 'jobira_talent_test_20261212182541'
                        OR current_schema() NOT LIKE 'posting_failure_test_%'
                     THEN
                         RAISE EXCEPTION 'unsafe trigger target';

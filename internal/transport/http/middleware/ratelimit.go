@@ -65,6 +65,10 @@ func remoteIP(r *http.Request) string {
 
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isMonitoringProbe(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		ip := rl.key(r)
 
 		rl.mu.Lock()
@@ -140,4 +144,11 @@ func (rl *RateLimiter) cleanup() {
 
 		rl.mu.Unlock()
 	}
+}
+
+func isMonitoringProbe(r *http.Request) bool {
+	return r.Method == http.MethodGet &&
+		(r.URL.Path == "/health" ||
+			r.URL.Path == "/ready") &&
+		r.URL.EscapedPath() == r.URL.Path
 }

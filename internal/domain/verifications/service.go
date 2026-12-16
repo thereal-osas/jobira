@@ -263,6 +263,9 @@ func (s *Service) HasCurrentVerification(
 	now := time.Now()
 
 	for _, request := range requests {
+		if verificationType == "right_to_work" && request.CompanyID != nil {
+			continue
+		}
 		if request.VerificationType != verificationType {
 			continue
 		}

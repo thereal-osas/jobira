@@ -2261,3 +2261,10 @@ func TestServiceUpdateAvailabilityStatusGetProfileError(t *testing.T) {
 		)
 	}
 }
+
+func (m *MockRepository) GetDiscoverableByUserID(
+	ctx context.Context,
+	userID uint,
+) (*CleanerProfile, error) {
+	return m.GetByUserID(ctx, userID)
+}

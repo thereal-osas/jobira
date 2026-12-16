@@ -44,6 +44,7 @@ func TestLaunchGate_WaitlistModeOpenRoutes(t *testing.T) {
 
 	open := []struct{ method, path string }{
 		{http.MethodGet, "/health"},
+		{http.MethodGet, "/ready"},
 		{http.MethodGet, "/launch"},
 		{http.MethodPost, "/waitlist"},
 		{http.MethodGet, "/waitlist/ABCD2345"},

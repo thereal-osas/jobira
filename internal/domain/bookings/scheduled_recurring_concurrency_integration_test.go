@@ -81,13 +81,61 @@ func TestIntegration_SingleVersusRecurringConcurrentCreate(t *testing.T) {
 	db.SetMaxOpenConns(5)
 
 	_, err = db.ExecContext(ctx, `
-CREATE TABLE users (id BIGINT PRIMARY KEY);
+CREATE TABLE users (
+    id BIGINT PRIMARY KEY,
+    account_status TEXT NOT NULL DEFAULT 'active',
+    role TEXT NOT NULL DEFAULT 'client',
+    account_family TEXT NOT NULL DEFAULT 'household'
+);
+
+CREATE TABLE subscription_plans (
+    id BIGINT PRIMARY KEY,
+    role_type TEXT NOT NULL,
+    plan_type TEXT NOT NULL,
+    subscription_tier TEXT NOT NULL,
+    posting_included BOOLEAN NOT NULL,
+    job_post_limit INTEGER NOT NULL,
+    billing_interval TEXT NOT NULL DEFAULT 'monthly',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE user_subscriptions (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id),
+    plan_id BIGINT NOT NULL REFERENCES subscription_plans(id),
+    status TEXT NOT NULL,
+    current_period_end TIMESTAMP,
+    cancel_at TIMESTAMP
+);
+
+INSERT INTO subscription_plans (
+    id, role_type, plan_type, subscription_tier,
+    posting_included, job_post_limit
+) VALUES (
+    1, 'client', 'household', 'standard', TRUE, 999
+);
 CREATE TABLE jobs (id BIGINT PRIMARY KEY, client_id BIGINT NOT NULL REFERENCES users(id), company_id BIGINT NULL, property_id BIGINT NULL );
 CREATE TABLE applications (
     id BIGINT PRIMARY KEY,
     job_id BIGINT REFERENCES jobs(id),
-    cleaner_id BIGINT REFERENCES users(id)
+    cleaner_id BIGINT REFERENCES users(id),
+    talent_pool_entry_id BIGINT NULL
 );
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS cover_message text;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS proposed_rate integer;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS status text;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS created_at timestamp without time zone;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS updated_at timestamp without time zone;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS viewed_at timestamp with time zone;
+
+CREATE TABLE job_invitations (
+    id BIGINT PRIMARY KEY,
+    job_id BIGINT NOT NULL REFERENCES jobs(id),
+    client_id BIGINT NOT NULL REFERENCES users(id),
+    cleaner_id BIGINT NOT NULL REFERENCES users(id),
+    talent_pool_entry_id BIGINT NULL
+);
+
 
 CREATE TABLE dealflow_negotiations (
     id BIGSERIAL PRIMARY KEY,
@@ -130,8 +178,41 @@ CREATE TABLE bookings (
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS completed_at timestamp without time zone;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancelled_at timestamp without time zone;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancellation_reason text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS closed_at timestamp without time zone;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS closure_status text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS closure_comment text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS client_confirmed_completion boolean;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS client_would_hire_again boolean;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS client_rating integer;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancelled_by bigint;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_status character varying(20);
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_reported_by bigint;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_reported_at timestamp with time zone;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_reason text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_response text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_responded_at timestamp with time zone;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_reviewed_by bigint;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_reviewed_at timestamp with time zone;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS no_show_review_note text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS reminder_24h_sent_at timestamp with time zone;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS reminder_2h_sent_at timestamp with time zone;
+
 
 INSERT INTO users (id) VALUES (10), (11), (20);
+UPDATE users
+SET role = 'cleaner', account_family = 'solo'
+WHERE id = 20;
+
+INSERT INTO user_subscriptions (
+    user_id, plan_id, status, current_period_end
+)
+SELECT id, 1, 'active',
+       (NOW() AT TIME ZONE 'UTC') + INTERVAL '30 days'
+FROM users
+WHERE id IN (10, 11);
 INSERT INTO jobs (id, client_id) VALUES (30, 10), (31, 11);
 `)
 	if err != nil {
@@ -258,7 +339,7 @@ INSERT INTO jobs (id, client_id) VALUES (30, 10), (31, 11);
 	// Test recurring-series buffer boundaries against an existing booking.
 	if _, err := db.ExecContext(
 		ctx,
-		"INSERT INTO users (id) VALUES (22)",
+		"INSERT INTO users (id, role, account_family) VALUES (22, 'cleaner', 'solo')",
 	); err != nil {
 		t.Fatal(err)
 	}

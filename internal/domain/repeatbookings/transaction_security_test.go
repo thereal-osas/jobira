@@ -97,7 +97,7 @@ func TestRepeatBookingTransactionSecurity(t *testing.T) {
 
 				query := mock.ExpectQuery(
 					regexp.QuoteMeta(
-						"SELECT id FROM users WHERE id = $1 FOR KEY SHARE",
+						"SELECT id FROM users WHERE id = $1 AND account_status = 'active' FOR SHARE",
 					),
 				).WithArgs(participant.id)
 

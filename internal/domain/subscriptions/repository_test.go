@@ -33,6 +33,7 @@ func planColumns() []string {
 		"name",
 		"role_type",
 		"plan_type",
+		"subscription_tier",
 		"price_pence",
 		"billing_interval",
 		"application_limit",
@@ -70,6 +71,7 @@ func planRow(
 		name,
 		roleType,
 		planType,
+		"standard",
 		pricePence,
 		billingInterval,
 		999999, // application_limit
@@ -137,7 +139,7 @@ func TestSQLRepository_ListPlans_Success(
 		newSubscriptionRepositoryTest(t)
 
 	mock.ExpectQuery(
-		`(?s)SELECT.*role_type, plan_type, price_pence.*FROM subscription_plans.*WHERE is_active = true.*ORDER BY price_pence ASC`,
+		`(?s)SELECT.*role_type, plan_type, subscription_tier, price_pence.*FROM subscription_plans.*WHERE is_active = true.*ORDER BY price_pence ASC`,
 	).
 		WillReturnRows(
 			sqlmock.NewRows(
@@ -181,6 +183,10 @@ func TestSQLRepository_ListPlans_Success(
 			"expected 2 plans got %d",
 			len(plans),
 		)
+	}
+
+	if plans[0].SubscriptionTier != "standard" {
+		t.Fatalf("expected standard tier got %s", plans[0].SubscriptionTier)
 	}
 
 	if plans[0].PlanType != "solo" {
@@ -340,6 +346,10 @@ func TestSQLRepository_GetPlanByID_Success(
 			"expected ID 11 got %d",
 			plan.ID,
 		)
+	}
+
+	if plan.SubscriptionTier != "standard" {
+		t.Fatalf("expected standard tier got %s", plan.SubscriptionTier)
 	}
 
 	if plan.PlanType != "solo" {

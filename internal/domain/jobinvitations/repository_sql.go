@@ -17,6 +17,13 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 }
 
 func (r *SQLRepository) Create(ctx context.Context, invitation *JobInvitation) error {
+	if invitation == nil {
+		return ErrInvalidInput
+	}
+
+	if invitation.TalentPoolEntryID != nil {
+		return r.createTalentPoolInvitation(ctx, invitation)
+	}
 	query := `
 		INSERT INTO job_invitations (
 			job_id,
@@ -99,7 +106,8 @@ func (r *SQLRepository) ListSentByClientID(ctx context.Context, clientID uint) (
 			status,
 			message,
 			created_at,
-			updated_at
+			updated_at,
+			 talent_pool_entry_id
 		FROM job_invitations
 		WHERE client_id = $1
 		ORDER BY created_at DESC
@@ -126,6 +134,7 @@ func (r *SQLRepository) ListSentByClientID(ctx context.Context, clientID uint) (
 			&invitation.Message,
 			&invitation.CreatedAt,
 			&invitation.UpdatedAt,
+			&invitation.TalentPoolEntryID,
 		)
 
 		if err != nil {
@@ -152,7 +161,8 @@ func (r *SQLRepository) ListReceivedByCleanerID(ctx context.Context, cleanerID u
 			status,
 			message,
 			created_at,
-			updated_at
+			updated_at,
+			 talent_pool_entry_id
 		FROM job_invitations
 		WHERE cleaner_id = $1
 		ORDER BY created_at DESC
@@ -179,6 +189,7 @@ func (r *SQLRepository) ListReceivedByCleanerID(ctx context.Context, cleanerID u
 			&invitation.Message,
 			&invitation.CreatedAt,
 			&invitation.UpdatedAt,
+			&invitation.TalentPoolEntryID,
 		)
 
 		if err != nil {

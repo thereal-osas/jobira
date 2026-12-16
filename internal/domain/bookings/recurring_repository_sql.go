@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/rodrigueghenda/jobira/internal/domain/favorites"
+	"github.com/rodrigueghenda/jobira/internal/domain/subscriptionaccess"
 	"strings"
 	"time"
 
@@ -50,6 +52,14 @@ func (r *SQLRecurringBookingRepository) CreateSeriesWithBookings(
 		return nil, fmt.Errorf("lock cleaner schedule: %w", err)
 	}
 
+	if _, err := tx.ExecContext(ctx, `
+    SELECT pg_advisory_xact_lock(
+        hashtextextended('jobira:dealflow:job:' || $1::text, 0)
+    )
+`, params.JobID); err != nil {
+		return nil, fmt.Errorf("lock recurring DealFlow contract: %w", err)
+	}
+
 	if err := bookingsecurity.LockBookingUsers(
 		ctx,
 		tx,
@@ -75,6 +85,18 @@ func (r *SQLRecurringBookingRepository) CreateSeriesWithBookings(
 		return nil, err
 	}
 
+	allowed, entitlementErr := subscriptionaccess.CanUseRepeatBookingInTransaction(
+		ctx,
+		tx,
+		params.ClientID,
+	)
+	if entitlementErr != nil {
+		return nil, entitlementErr
+	}
+	if !allowed {
+		return nil, ErrForbidden
+	}
+
 	if err := bookingsecurity.LockJobAttribution(
 		ctx,
 		tx,
@@ -89,6 +111,56 @@ func (r *SQLRecurringBookingRepository) CreateSeriesWithBookings(
 		return nil, err
 	}
 
+	if params.ApplicationID != nil {
+		var applicationID uint
+
+		err := tx.QueryRowContext(ctx, `
+        SELECT id
+        FROM applications
+        WHERE id = $1
+          AND job_id = $2
+          AND cleaner_id = $3
+        FOR SHARE
+    `, *params.ApplicationID, params.JobID, params.CleanerID).
+			Scan(&applicationID)
+
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrForbidden
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"validate recurring application attribution: %w", err,
+			)
+		}
+	}
+
+	if err := favorites.AuthorizeTalentPoolBookingInTransaction(
+		ctx,
+		tx,
+		params.JobID,
+		params.ClientID,
+		params.CleanerID,
+		params.ApplicationID,
+	); err != nil {
+		switch {
+		case errors.Is(err, favorites.ErrInvalidInput):
+			return nil, ErrInvalidInput
+		case errors.Is(err, favorites.ErrTalentForbidden),
+			errors.Is(err, favorites.ErrTalentSubscription),
+			errors.Is(err, favorites.ErrCleanerTalentSubscription):
+			return nil, ErrForbidden
+		default:
+			return nil, err
+		}
+	}
+
+	agreement, err := loadRecurringDealFlowAgreement(
+		ctx, tx, params,
+	)
+	if err != nil {
+		return nil, err
+	}
 	for _, slot := range params.Slots {
 		if !slot.EndAt.After(slot.StartAt) ||
 			!slot.StartAt.After(time.Now()) {
@@ -236,6 +308,25 @@ RETURNING id`,
 				"create recurring occurrence: %w",
 				err,
 			)
+		}
+
+		attached := false
+
+		if agreement != nil && len(occurrences) == 0 {
+			attached, err = attachInitialRecurringDealFlow(
+				ctx, tx, params, bookingID,
+			)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		if !attached {
+			if err := persistRecurringDealFlowAgreement(
+				ctx, tx, bookingID, agreement,
+			); err != nil {
+				return nil, err
+			}
 		}
 
 		occurrences = append(

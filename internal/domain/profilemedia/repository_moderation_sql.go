@@ -29,9 +29,25 @@ type ModerationEvent struct {
 }
 
 func (r *SQLRepository) ApplyModerationDecision(
-	ctx context.Context, mediaID uint, expectedStatus ModerationStatus,
+	ctx context.Context,
+	mediaID uint,
+	expectedStatus ModerationStatus,
 	decision ModerationDecision,
 	reviewerID *uint,
+) error {
+	return r.ApplyModerationDecisionAuthorized(
+		ctx, mediaID, expectedStatus,
+		decision, reviewerID, nil,
+	)
+}
+
+func (r *SQLRepository) ApplyModerationDecisionAuthorized(
+	ctx context.Context,
+	mediaID uint,
+	expectedStatus ModerationStatus,
+	decision ModerationDecision,
+	reviewerID *uint,
+	authorize func(context.Context, *sql.Tx) error,
 ) error {
 	if mediaID == 0 {
 		return ErrInvalidInput
@@ -71,6 +87,12 @@ func (r *SQLRepository) ApplyModerationDecision(
 		return err
 	}
 	defer tx.Rollback()
+
+	if authorize != nil {
+		if err := authorize(ctx, tx); err != nil {
+			return err
+		}
+	}
 
 	var PreviousStatus ModerationStatus
 

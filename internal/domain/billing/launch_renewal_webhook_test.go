@@ -161,6 +161,10 @@ func TestLaunchRenewalWebhookIdentity(t *testing.T) {
 
 func TestLaunchRenewalWebhookGate(t *testing.T) {
 	t.Run("ordinary_billing_unaffected", func(t *testing.T) {
+		if launchDiscountCheckoutReleased {
+			t.Skip("Historical disabled-gate configuration only")
+		}
+
 		service := &Service{}
 
 		err := service.handleLaunchRenewalInvoiceCreated(

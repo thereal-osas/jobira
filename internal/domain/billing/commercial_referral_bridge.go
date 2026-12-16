@@ -13,7 +13,7 @@ import (
 
 // Release only after payment authorization, refunds and
 // end-to-end referral lifecycle validation are complete.
-const commercialReferralBillingReleased = false
+const commercialReferralBillingReleased = true
 
 var errCommercialReferralBillingNotReady = errors.New(
 	"commercial referral billing is not released",

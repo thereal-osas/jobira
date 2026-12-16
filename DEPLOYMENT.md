@@ -12,7 +12,7 @@ One switch on the API, `LAUNCH_MODE=waitlist`:
 | Who | What they can use |
 |---|---|
 | Visitors | `/coming-soon` (the waitlist), `/login` and `/register`. Every other page sends them to `/coming-soon`. |
-| Visitors, via the API | `GET /health`, `GET /launch`, `POST /waitlist`, `GET /waitlist/{code}`, `POST /auth/login`. Everything else returns `403 Jobira isn't open yet`. Sign-up is refused. |
+| Visitors, via the API | `GET /health`, `GET /ready`, `GET /launch`, `POST /waitlist`, `GET /waitlist/{code}`, `POST /auth/login`. Everything else returns `403 Jobira isn't open yet`. Sign-up is refused. |
 | Team (`TEAM_EMAILS`) | Can sign up with a listed email, then use everything. |
 | Admins | Everything, including **Admin → Waitlist** (sign-ups, referrals, top areas and services, CSV export). |
 
@@ -35,11 +35,16 @@ stay empty until launch):
 DATABASE_URL='postgres://...?sslmode=require' go run ./cmd/migrate -direction up
 ```
 
-Check it reports version 77 with no errors. See `migrations/README.md`.
+Check it reports version 84 with no errors. See `migrations/README.md`.
 
 ## 2. API
 
-Any host that builds Go works (Render, Railway, Fly.io, a VM). Build with
+The repository includes a `Dockerfile` and `railway.json`, so Railway builds
+and runs the API as is. It waits for `/ready`, which only passes once the
+database is on the latest migration, so **run the migrations before
+deploying**.
+
+Any other host that builds Go works too (Render, Railway, Fly.io, a VM). Build with
 `go build -o jobira-api ./cmd/api` and run `./jobira-api`; it listens on
 `PORT` (default 8080).
 
@@ -52,7 +57,7 @@ Settings for waitlist mode:
 | `TEAM_EMAILS` | `you@jobira.co.uk,dev@jobira.co.uk` (comma-separated) |
 | `DATABASE_URL` | from your database host |
 | `JWT_SECRET` | a long random value (e.g. `openssl rand -hex 32`); keep it the same at launch so sign-ins survive |
-| `CORS_ALLOWED_ORIGINS` | the frontend address, e.g. `https://jobira.co.uk` |
+| `CORS_ALLOWED_ORIGINS` | extra frontend addresses, comma-separated. `https://jobira.co.uk`, `https://www.jobira.co.uk` and the Vercel preview are always allowed. `JOBIRA_CORS_ORIGINS` works the same way |
 | `FRONTEND_URL` | the same address; used for referral links in emails |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | your email provider (Postmark, SendGrid, Amazon SES) on your own domain with SPF, DKIM and DMARC |
 | `TRUSTED_PROXIES` | your host's load balancer range, if it has one |

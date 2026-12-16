@@ -40,7 +40,7 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
 	if (uri.Hostname() != "localhost" &&
 		uri.Hostname() != "127.0.0.1") ||
 		uri.Port() != "5433" ||
-		uri.Path != "/jobira_identity_test" {
+		uri.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("unsafe test database")
 	}
 
@@ -59,8 +59,8 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
         FROM public.schema_migrations
     `).Scan(&database, &version, &dirty)
 
-	if err != nil || database != "jobira_identity_test" ||
-		version != 57 || dirty {
+	if err != nil || database != "jobira_talent_test_20261212182541" ||
+		version != 78 || dirty {
 		t.Fatalf("unsafe database: %s version=%d dirty=%v err=%v",
 			database, version, dirty, err)
 	}
@@ -106,6 +106,8 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
 		"billing_customers",
 		"platform_access_settings",
 		"job_posting_payments",
+		"recruitment_hiring_outcomes",
+		"applications",
 	}
 
 	for _, table := range tables {
@@ -159,11 +161,12 @@ func preparePostingFailure(t *testing.T, lifetime, daily int) *sql.DB {
         INSERT INTO user_usage (
             user_id, application_count, job_post_count,
             free_application_limit, free_job_post_limit,
+            free_job_posts_used,
             monetisation_enabled, trial_started_at,
             trial_days, daily_application_limit, daily_job_post_limit
         )
         VALUES (
-            7, 3, $1, 5, 5, true,
+            7, 3, $1, 5, 2, GREATEST(0, LEAST(2, $1 - 3)), true,
             (NOW() AT TIME ZONE 'UTC') - INTERVAL '30 days',
             14, 5, 5
         )

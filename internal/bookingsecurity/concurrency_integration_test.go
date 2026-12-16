@@ -135,8 +135,9 @@ func TestIntegration_BookingPermissionConcurrency(t *testing.T) {
 
 				_, err = db.ExecContext(ctx, `
                     CREATE TABLE users (
-                        id BIGINT PRIMARY KEY
-                    );
+                id BIGINT PRIMARY KEY,
+                account_status TEXT NOT NULL DEFAULT 'active'
+            );
 
                     CREATE TABLE companies (
                         id BIGINT PRIMARY KEY,

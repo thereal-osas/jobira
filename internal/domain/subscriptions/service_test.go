@@ -799,11 +799,12 @@ func TestGetEntitlements_TrialSolo(
 	service := NewService(
 		&MockRepository{
 			subscription: &UserSubscription{
-				ID:          2,
-				UserID:      20,
-				PlanID:      &planID,
-				Status:      "trial",
-				TrialEndsAt: entitlementTestTimePointer(time.Now().UTC().Add(24 * time.Hour)),
+				ID:             2,
+				UserID:         20,
+				PlanID:         &planID,
+				Status:         "trial",
+				TrialStartedAt: time.Now().UTC().Add(-24 * time.Hour),
+				TrialEndsAt:    entitlementTestTimePointer(time.Now().UTC().Add(24 * time.Hour)),
 			},
 			plan: &SubscriptionPlan{
 				IsActive:         true,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
@@ -72,6 +73,7 @@ func runFamilyIntegrationCases(
 							"trial_active",
 							"application_count",
 							"free_application_limit",
+							"free_applications_used",
 							"applications_today",
 							"daily_application_limit",
 							"visibility_delay",
@@ -82,7 +84,7 @@ func runFamilyIntegrationCases(
 							paidLimit,
 							false,
 							5,
-							5,
+							5, 5,
 							5,
 							5,
 							20,
@@ -99,6 +101,7 @@ func runFamilyIntegrationCases(
 							"paid_job_post_limit",
 							"job_post_count",
 							"free_job_post_limit",
+							"free_job_posts_used",
 							"jobs_posted_today",
 							"daily_job_post_limit",
 						}).AddRow(
@@ -107,7 +110,7 @@ func runFamilyIntegrationCases(
 							tc.eligible,
 							paidLimit,
 							5,
-							5,
+							5, 5,
 							5,
 							5,
 						),
@@ -116,9 +119,25 @@ func runFamilyIntegrationCases(
 
 			mock.ExpectQuery("FROM platform_access_settings").
 				WillReturnRows(
-					sqlmock.NewRows(
-						[]string{"launch_grace_active"},
-					).AddRow(false),
+					sqlmock.NewRows([]string{
+						"role",
+						"account_family",
+						"account_status",
+						"launch_enabled",
+						"launch_started",
+						"now",
+						"standard_available",
+						"paid",
+					}).AddRow(
+						"cleaner",
+						"solo",
+						"active",
+						false,
+						nil,
+						time.Now().UTC(),
+						false,
+						tc.eligible,
+					),
 				)
 
 			if cleaner {

@@ -10,6 +10,7 @@ const (
 )
 
 type Job struct {
+	RequiresRightToWork    bool   `json:"requires_right_to_work"`
 	VacancyCount           int    `json:"vacancy_count"`
 	FilledVacancies        int    `json:"filled_vacancies"`
 	RemainingVacancies     int    `json:"remaining_vacancies"`

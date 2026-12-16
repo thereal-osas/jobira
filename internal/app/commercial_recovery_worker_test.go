@@ -42,16 +42,17 @@ func TestCommercialRecoveryWorkerLifecycle(t *testing.T) {
 		)
 	})
 
-	t.Run("financial_gate_closed", func(t *testing.T) {
+	t.Run("financial_worker_context_shutdown", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
 		application := &App{
 			billingService: &billingdomain.Service{},
 		}
 
-		verifyStopped(t,
-			application.StartCommercialRecoveryWorker(
-				context.Background(),
-			),
-		)
+		done := application.StartCommercialRecoveryWorker(ctx)
+		cancel()
+		verifyStopped(t, done)
 	})
 
 	t.Run("cancelled_application_context", func(t *testing.T) {

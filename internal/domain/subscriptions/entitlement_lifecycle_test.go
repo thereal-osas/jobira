@@ -59,8 +59,9 @@ func TestEntitlementLifecycleTrialExpiry(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			subscription := &UserSubscription{
-				Status:      "trial",
-				TrialEndsAt: tc.expiry,
+				Status:         "trial",
+				TrialStartedAt: now.Add(-24 * time.Hour),
+				TrialEndsAt:    tc.expiry,
 			}
 
 			if got := effectiveEntitlementAccess(subscription, now); got != tc.expected {
@@ -139,6 +140,7 @@ func TestEntitlementLifecycleServiceIntegration(t *testing.T) {
 					PlanID:           &planID,
 					Status:           tc.status,
 					CurrentPeriodEnd: tc.periodEnd,
+					TrialStartedAt:   now.Add(-24 * time.Hour),
 					TrialEndsAt:      tc.trialEnd,
 				},
 				plan: &SubscriptionPlan{

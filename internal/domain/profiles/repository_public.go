@@ -39,7 +39,7 @@ func (r *SQLRepository) GetPublicByUserID(ctx context.Context, userID uint) (*Cl
 		INNER JOIN users u
 			ON u.id = cp.user_id
 		WHERE cp.user_id = $1
-		AND u.account_status <> 'suspended'
+		AND u.account_status = 'active'
 		LIMIT 1
 	`
 

@@ -409,3 +409,29 @@ func parseIDParam(r *http.Request, name string) (uint, error) {
 
 	return uint(ParsedID), nil
 }
+
+func (h *Handler) GetPublicByID(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid job id")
+		return
+	}
+
+	foundJob, err := h.service.GetPublicByID(r.Context(), id)
+	if errors.Is(err, ErrJobNotFound) {
+		response.Error(w, http.StatusNotFound, "job not found")
+		return
+	}
+
+	if errors.Is(err, ErrInvalidInput) {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	response.JSON(w, http.StatusOK, foundJob)
+}

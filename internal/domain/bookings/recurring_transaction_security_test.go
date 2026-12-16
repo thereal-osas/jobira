@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ func TestRecurringBookingTransactionSecurity(t *testing.T) {
 		stage string
 	}{
 		{"transaction_begin_failure", "begin_error"},
+		{"dealflow_lock_failure", "dealflow_lock_error"},
 		{"deleted_client", "client_missing"},
 		{"client_database_failure", "client_error"},
 		{"deleted_cleaner", "cleaner_missing"},
@@ -38,6 +40,20 @@ func TestRecurringBookingTransactionSecurity(t *testing.T) {
 		{"deleted_property", "property_missing"},
 		{"deactivated_property", "property_inactive"},
 		{"property_database_failure", "property_error"},
+		{"inactive_entitlement_customer", "entitlement_missing"},
+		{"entitlement_customer_database_failure", "entitlement_error"},
+		{"foreign_application_denied", "application_missing"},
+		{"application_database_failure", "application_error"},
+		{"valid_application_reaches_insert", "application_valid"},
+		{"talent_application_omission_denied", "talent_application"},
+		{"talent_invitation_bypass_denied", "talent_invitation"},
+		{"talent_provenance_database_failure", "talent_database_error"},
+		{"dealflow_active_denied", "dealflow_active"},
+		{"dealflow_rejected_denied", "dealflow_rejected"},
+		{"dealflow_cancelled_denied", "dealflow_cancelled"},
+		{"dealflow_accepted_requires_valid_terms", "dealflow_accepted"},
+		{"dealflow_application_omission_denied", "dealflow_omission"},
+		{"dealflow_database_failure", "dealflow_error"},
 		{"series_insert_failure", "insert_error"},
 	}
 
@@ -85,6 +101,13 @@ func TestRecurringBookingTransactionSecurity(t *testing.T) {
 				},
 			}
 
+			if tt.stage == "application_missing" ||
+				tt.stage == "application_error" ||
+				tt.stage == "application_valid" {
+				applicationID := uint(70)
+				params.ApplicationID = &applicationID
+			}
+
 			wantErr := error(ErrForbidden)
 			proceed := true
 
@@ -109,6 +132,20 @@ func TestRecurringBookingTransactionSecurity(t *testing.T) {
 				)
 			}
 
+			if proceed {
+				contractLock := mock.ExpectExec(
+					`SELECT pg_advisory_xact_lock\(\s*hashtextextended\('jobira:dealflow:job:' \|\| \$1::text, 0\)\s*\)`,
+				).WithArgs(params.JobID)
+
+				if tt.stage == "dealflow_lock_error" {
+					contractLock.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+				} else {
+					contractLock.WillReturnResult(sqlmock.NewResult(0, 1))
+				}
+			}
+
 			// Lock booking participants first.
 
 			if proceed {
@@ -122,7 +159,7 @@ func TestRecurringBookingTransactionSecurity(t *testing.T) {
 
 				for _, participant := range participants {
 					query := mock.ExpectQuery(
-						`SELECT id\s+FROM users\s+WHERE id = \$1\s+FOR KEY SHARE`,
+						`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
 					).WithArgs(participant.id)
 
 					switch tt.stage {
@@ -248,6 +285,36 @@ func TestRecurringBookingTransactionSecurity(t *testing.T) {
 				}
 			}
 
+			if proceed {
+				query := mock.ExpectQuery(
+					`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
+				).WithArgs(booking.ClientID)
+
+				switch tt.stage {
+				case "entitlement_missing":
+					query.WillReturnError(sql.ErrNoRows)
+					proceed = false
+
+				case "entitlement_error":
+					query.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+
+				default:
+					query.WillReturnRows(
+						sqlmock.NewRows([]string{"id"}).
+							AddRow(booking.ClientID),
+					)
+
+					mock.ExpectQuery(
+						`SELECT sp.id\s+FROM user_subscriptions`,
+					).WithArgs(booking.ClientID).
+						WillReturnRows(
+							sqlmock.NewRows([]string{"id"}).AddRow(1),
+						)
+				}
+			}
+
 			// Lock and revalidate job attribution last.
 
 			if proceed {
@@ -296,6 +363,162 @@ func TestRecurringBookingTransactionSecurity(t *testing.T) {
 				}
 			}
 
+			if proceed && params.ApplicationID != nil {
+				query := mock.ExpectQuery(
+					`SELECT id\s+FROM applications\s+WHERE id = \$1\s+AND job_id = \$2\s+AND cleaner_id = \$3\s+FOR SHARE`,
+				).WithArgs(
+					*params.ApplicationID,
+					params.JobID,
+					params.CleanerID,
+				)
+
+				switch tt.stage {
+				case "application_missing":
+					query.WillReturnError(sql.ErrNoRows)
+					proceed = false
+				case "application_error":
+					query.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+				default:
+					query.WillReturnRows(
+						sqlmock.NewRows([]string{"id"}).
+							AddRow(*params.ApplicationID),
+					)
+				}
+			}
+
+			if proceed {
+				mock.ExpectQuery(
+					`SELECT client_id FROM jobs WHERE id = \$1 FOR SHARE`,
+				).WithArgs(params.JobID).
+					WillReturnRows(
+						sqlmock.NewRows([]string{"client_id"}).
+							AddRow(params.ClientID),
+					)
+
+				if params.ApplicationID != nil {
+					mock.ExpectQuery(
+						`SELECT id FROM applications WHERE id = \$1 AND job_id = \$2 AND cleaner_id = \$3 FOR SHARE`,
+					).WithArgs(
+						*params.ApplicationID,
+						params.JobID,
+						params.CleanerID,
+					).WillReturnRows(
+						sqlmock.NewRows([]string{"id"}).
+							AddRow(*params.ApplicationID),
+					)
+
+					mock.ExpectQuery(
+						`SELECT a.talent_pool_entry_id, j.company_id, j.client_id, a.cleaner_id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id = \$1 FOR SHARE OF a,j`,
+					).WithArgs(*params.ApplicationID).
+						WillReturnRows(
+							sqlmock.NewRows([]string{
+								"talent_pool_entry_id",
+								"company_id",
+								"client_id",
+								"cleaner_id",
+							}).AddRow(
+								nil,
+								nil,
+								params.ClientID,
+								params.CleanerID,
+							),
+						)
+				}
+
+				provenance := mock.ExpectQuery(
+					`SELECT id FROM applications WHERE job_id = \$1 AND cleaner_id = \$2 AND talent_pool_entry_id IS NOT NULL ORDER BY id LIMIT 1 FOR SHARE`,
+				).WithArgs(params.JobID, params.CleanerID)
+
+				switch tt.stage {
+				case "talent_application":
+					provenance.WillReturnRows(
+						sqlmock.NewRows([]string{"id"}).AddRow(70),
+					)
+					proceed = false
+				case "talent_database_error":
+					provenance.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+				default:
+					provenance.WillReturnError(sql.ErrNoRows)
+				}
+
+				if proceed {
+					invitation := mock.ExpectQuery(
+						`SELECT id FROM job_invitations WHERE job_id = \$1 AND cleaner_id = \$2 AND talent_pool_entry_id IS NOT NULL ORDER BY id LIMIT 1 FOR SHARE`,
+					).WithArgs(params.JobID, params.CleanerID)
+
+					if tt.stage == "talent_invitation" {
+						invitation.WillReturnRows(
+							sqlmock.NewRows([]string{"id"}).AddRow(80),
+						)
+						proceed = false
+					} else {
+						invitation.WillReturnError(sql.ErrNoRows)
+					}
+				}
+			}
+
+			if proceed {
+				negotiation := mock.ExpectQuery(
+					`SELECT n.id, n.application_id, n.status, n.booking_id`,
+				).WithArgs(
+					params.JobID,
+					params.CleanerID,
+					params.ClientID,
+				)
+
+				switch tt.stage {
+				case "dealflow_active",
+					"dealflow_rejected",
+					"dealflow_cancelled":
+					status := strings.TrimPrefix(tt.stage, "dealflow_")
+
+					negotiation.WillReturnRows(
+						sqlmock.NewRows([]string{
+							"id", "application_id", "status", "booking_id",
+						}).AddRow(80, 70, status, nil),
+					)
+
+					wantErr = ErrBookingConflict
+					proceed = false
+
+				case "dealflow_accepted", "dealflow_omission":
+					negotiation.WillReturnRows(
+						sqlmock.NewRows([]string{
+							"id", "application_id", "status", "booking_id",
+						}).AddRow(80, 70, "accepted", nil),
+					)
+
+					if params.ApplicationID == nil ||
+						*params.ApplicationID != 70 {
+						wantErr = ErrInvalidInput
+					} else {
+						mock.ExpectQuery(
+							`SELECT o.amount_pence, o.currency, o.rate_type, o.payment_method`,
+						).WithArgs(uint(80)).WillReturnError(sql.ErrNoRows)
+
+						wantErr = ErrBookingConflict
+					}
+
+					proceed = false
+
+				case "dealflow_error":
+					negotiation.WillReturnError(databaseErr)
+					wantErr = databaseErr
+					proceed = false
+
+				default:
+					negotiation.WillReturnRows(
+						sqlmock.NewRows([]string{
+							"id", "application_id", "status", "booking_id",
+						}),
+					)
+				}
+			}
+
 			if proceed {
 				mock.ExpectQuery(
 					`SELECT EXISTS\s*\(.*FROM bookings.*\)`,
@@ -309,7 +532,7 @@ func TestRecurringBookingTransactionSecurity(t *testing.T) {
 					).AddRow(false),
 				)
 
-				if tt.stage != "insert_error" {
+				if tt.stage != "insert_error" && tt.stage != "application_valid" {
 					t.Fatal("unexpected INSERT permission")
 				}
 

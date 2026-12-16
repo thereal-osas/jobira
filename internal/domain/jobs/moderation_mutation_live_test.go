@@ -39,6 +39,15 @@ func TestLiveModerationMutationSecurity(t *testing.T) {
 			expected:    jobs.ErrForbidden,
 		},
 		{
+			name:   "right_to_work_smuggling_denied",
+			target: "paused",
+			change: func(j *jobs.Job) {
+				j.RequiresRightToWork = !j.RequiresRightToWork
+			},
+			expected: jobs.ErrForbidden,
+		},
+
+		{
 			name:   "title_smuggling_denied",
 			target: "paused",
 			change: func(j *jobs.Job) {

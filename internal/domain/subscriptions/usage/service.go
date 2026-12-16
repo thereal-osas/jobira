@@ -102,7 +102,7 @@ func (s *Service) CanPostJob(ctx context.Context, userID uint) error {
 		return nil
 	}
 
-	if foundUsage.JobPostCount >= foundUsage.FreeJobPostLimit {
+	if foundUsage.FreeJobPostsUsed < 0 || foundUsage.FreeJobPostsUsed >= foundUsage.FreeJobPostLimit {
 		return ErrJobPostLimitReached
 	}
 

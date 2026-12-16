@@ -25,7 +25,7 @@ func TestRecruitmentIntelligenceLive(t *testing.T) {
 	if err != nil ||
 		parsed.Hostname() != "localhost" ||
 		parsed.Port() != "5433" ||
-		parsed.Path != "/jobira_test" {
+		(parsed.Path != "/jobira_test" && parsed.Path != "/jobira_talent_test_20261212182541") {
 		t.Fatal("Unsafe acceptance database")
 	}
 
@@ -44,7 +44,7 @@ func TestRecruitmentIntelligenceLive(t *testing.T) {
         SELECT version,dirty FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || version != 74 || dirty {
+	if err != nil || (version != 74 && version != 78) || dirty {
 		t.Fatalf("Unexpected migration state: %d %v %v",
 			version, dirty, err)
 	}

@@ -26,7 +26,7 @@ func expectBookingSecurityLocks(
 	}
 
 	mock.ExpectQuery(
-		`SELECT id\s+FROM users\s+WHERE id = \$1\s+FOR KEY SHARE`,
+		`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
 	).WithArgs(first).
 		WillReturnRows(
 			sqlmock.NewRows([]string{"id"}).AddRow(first),
@@ -34,7 +34,7 @@ func expectBookingSecurityLocks(
 
 	if second != first {
 		mock.ExpectQuery(
-			`SELECT id\s+FROM users\s+WHERE id = \$1\s+FOR KEY SHARE`,
+			`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
 		).WithArgs(second).
 			WillReturnRows(
 				sqlmock.NewRows([]string{"id"}).AddRow(second),

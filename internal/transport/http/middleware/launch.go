@@ -84,7 +84,7 @@ func alwaysOpen(r *http.Request) bool {
 	switch {
 	case r.Method == http.MethodOptions:
 		return true
-	case path == "" || path == "/health" || path == "/launch":
+	case path == "" || path == "/health" || path == "/ready" || path == "/launch":
 		return r.Method == http.MethodGet
 	case path == "/waitlist" || strings.HasPrefix(path, "/waitlist/"):
 		return true

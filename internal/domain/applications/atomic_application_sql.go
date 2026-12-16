@@ -49,13 +49,13 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 
 	var clientID uint
 	var jobStatus string
-
+	var requiresRightToWork bool
 	err = tx.QueryRowContext(ctx, `
-        SELECT client_id, status
-        FROM jobs
+        SELECT client_id, status, requires_right_to_work
+FROM jobs
         WHERE id = $1
         FOR UPDATE
-    `, pending.JobID).Scan(&clientID, &jobStatus)
+    `, pending.JobID).Scan(&clientID, &jobStatus, &requiresRightToWork)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrInvalidInput
@@ -76,6 +76,30 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 		ctx, tx, pending.CleanerID,
 	); err != nil {
 		return err
+	}
+	if requiresRightToWork {
+		var verificationID uint
+
+		err := tx.QueryRowContext(ctx, `
+        SELECT id
+        FROM verification_requests
+        WHERE user_id = $1
+          AND company_id IS NULL
+          AND verification_type = 'right_to_work'
+          AND status = 'approved'
+          AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+        ORDER BY id DESC
+        LIMIT 1
+        FOR SHARE
+    `, pending.CleanerID).Scan(&verificationID)
+
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrRightToWorkRequired
+		}
+
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrVerificationUnavailable, err)
+		}
 	}
 
 	accessRepo := subscriptionaccess.NewTransactionalSQLRepository(tx)
@@ -167,6 +191,13 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 		consumeFreeApplication = 1
 	}
 
+	talentPoolEntryID, err := resolveTalentPoolApplicationProvenance(
+		ctx, tx, pending.JobID, clientID, pending.CleanerID,
+	)
+	if err != nil {
+		return err
+	}
+
 	err = tx.QueryRowContext(ctx, `
         INSERT INTO applications (
             job_id,
@@ -175,9 +206,10 @@ func (r *SQLRepository) CreateWithApplicationUsage(
             proposed_rate,
             status,
             created_at,
-            updated_at
+            updated_at,
+            talent_pool_entry_id
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING id
     `,
 		pending.JobID,
@@ -187,6 +219,7 @@ func (r *SQLRepository) CreateWithApplicationUsage(
 		pending.Status,
 		pending.CreatedAt,
 		pending.UpdatedAt,
+		talentPoolEntryID,
 	).Scan(&pending.ID)
 
 	if err != nil {

@@ -916,18 +916,91 @@ func TestSQLRepository_ListByCleanerID_RowsError(t *testing.T) {
 	}
 }
 
+func expectOrdinaryApplicationAcceptance(mock sqlmock.Sqlmock) {
+	mock.ExpectBegin()
+
+	mock.ExpectQuery(regexp.QuoteMeta(`
+        SELECT job_id
+        FROM applications
+        WHERE id = $1
+    `)).
+		WithArgs(uint(1)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"job_id"}).AddRow(10),
+		)
+
+	mock.ExpectExec(regexp.QuoteMeta(`
+        SELECT pg_advisory_xact_lock(
+            hashtextextended(
+                'jobira:dealflow:job:' || $1::text, 0
+            )
+        )
+    `)).
+		WithArgs(uint(10)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectQuery(regexp.QuoteMeta(`
+        SELECT id
+        FROM jobs
+        WHERE id = $1
+        FOR UPDATE
+    `)).
+		WithArgs(uint(10)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"id"}).AddRow(10),
+		)
+
+	mock.ExpectQuery(regexp.QuoteMeta(`
+        SELECT status
+        FROM applications
+        WHERE id = $1
+          AND job_id = $2
+        FOR UPDATE
+    `)).
+		WithArgs(uint(1), uint(10)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"status"}).AddRow("pending"),
+		)
+
+	mock.ExpectQuery(regexp.QuoteMeta(`
+        SELECT
+            a.talent_pool_entry_id,
+            j.company_id,
+            j.client_id,
+            a.cleaner_id
+        FROM applications a
+        JOIN jobs j ON j.id = a.job_id
+        WHERE a.id = $1
+        FOR SHARE OF a,j
+    `)).
+		WithArgs(uint(1)).
+		WillReturnRows(
+			sqlmock.NewRows([]string{
+				"talent_pool_entry_id",
+				"company_id",
+				"client_id",
+				"cleaner_id",
+			}).AddRow(nil, nil, 30, 20),
+		)
+}
+
 func TestSQLRepository_UpdateStatus_Success(t *testing.T) {
 	repository, mock := newRepositoryMock(t)
 
 	query := regexp.QuoteMeta(`
 		UPDATE applications
-		SET status = $1, updated_at = $2
+		SET status = $1,
+		updated_at = $2
 		WHERE id = $3
 	`)
+
+	expectOrdinaryApplicationAcceptance(mock)
 
 	mock.ExpectExec(query).
 		WithArgs("accepted", sqlmock.AnyArg(), uint(1)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectCommit()
 
 	err := repository.UpdateStatus(context.Background(), 1, "accepted")
 	if err != nil {
@@ -970,13 +1043,18 @@ func TestSQLRepository_UpdateStatus_ExecError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		UPDATE applications
-		SET status = $1, updated_at = $2
+		SET status = $1,
+		updated_at = $2
 		WHERE id = $3
 	`)
+
+	expectOrdinaryApplicationAcceptance(mock)
 
 	mock.ExpectExec(query).
 		WithArgs("accepted", sqlmock.AnyArg(), uint(1)).
 		WillReturnError(expectedErr)
+
+	mock.ExpectRollback()
 
 	err := repository.UpdateStatus(context.Background(), 1, "accepted")
 
@@ -996,13 +1074,18 @@ func TestSQLRepository_UpdateStatus_RowsAffectedError(t *testing.T) {
 
 	query := regexp.QuoteMeta(`
 		UPDATE applications
-		SET status = $1, updated_at = $2
+		SET status = $1,
+		updated_at = $2
 		WHERE id = $3
 	`)
+
+	expectOrdinaryApplicationAcceptance(mock)
 
 	mock.ExpectExec(query).
 		WithArgs("accepted", sqlmock.AnyArg(), uint(1)).
 		WillReturnResult(sqlmock.NewErrorResult(expectedErr))
+
+	mock.ExpectRollback()
 
 	err := repository.UpdateStatus(context.Background(), 1, "accepted")
 

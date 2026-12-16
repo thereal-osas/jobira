@@ -69,6 +69,7 @@ func TestCancellationSecurityLifecycle(t *testing.T) {
 			subscription := &UserSubscription{
 				Status:           tc.status,
 				CurrentPeriodEnd: tc.expiry,
+				TrialStartedAt:   now.Add(-24 * time.Hour),
 				TrialEndsAt:      tc.expiry,
 				CancelAt:         tc.cancelAt,
 			}

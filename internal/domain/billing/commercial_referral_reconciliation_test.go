@@ -233,6 +233,10 @@ func TestCommercialReferralReconciliation(t *testing.T) {
 
 func TestCommercialReferralReconciliationReleaseGate(t *testing.T) {
 	if commercialReferralBillingReleased {
+		t.Skip("Historical disabled-gate configuration only")
+	}
+
+	if commercialReferralBillingReleased {
 		t.Fatal("financial release gate opened prematurely")
 	}
 

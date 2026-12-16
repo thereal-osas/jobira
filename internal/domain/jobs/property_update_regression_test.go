@@ -328,6 +328,7 @@ func TestSQLRepository_Update_PropertyAssociation(t *testing.T) {
 				StatusOpen,
 				persisted.UpdatedAt,
 				candidate.JobPurpose,
+				false,
 			).WillReturnResult(sqlmock.NewResult(0, 1))
 
 			mock.ExpectCommit()

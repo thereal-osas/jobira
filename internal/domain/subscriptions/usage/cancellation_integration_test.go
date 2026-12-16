@@ -23,7 +23,7 @@ func TestIntegration_UsageCancellationLifecycle(t *testing.T) {
 		(parsed.Hostname() != "localhost" &&
 			parsed.Hostname() != "127.0.0.1") ||
 		parsed.Port() != "5433" ||
-		parsed.Path != "/jobira_test" {
+		parsed.Path != "/jobira_talent_test_20261212182541" {
 		t.Fatal("unsafe test database target")
 	}
 
@@ -45,7 +45,7 @@ func TestIntegration_UsageCancellationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if databaseName != "jobira_test" {
+	if databaseName != "jobira_talent_test_20261212182541" {
 		t.Fatal("unexpected database")
 	}
 
@@ -58,7 +58,7 @@ func TestIntegration_UsageCancellationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != 57 || dirty {
+	if (version != 77 && version != 78) || dirty {
 		t.Fatalf("unexpected migration state: %d/%v", version, dirty)
 	}
 
@@ -118,6 +118,7 @@ func TestIntegration_UsageCancellationLifecycle(t *testing.T) {
             plan_id BIGINT NOT NULL,
             status TEXT NOT NULL,
             current_period_end TIMESTAMP,
+            trial_started_at TIMESTAMP,
             trial_ends_at TIMESTAMP,
             cancel_at TIMESTAMP
         );

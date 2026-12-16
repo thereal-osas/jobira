@@ -6,10 +6,14 @@ import (
 
 	"context"
 	"log"
+	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/translate"
+	accountclosuredomain "github.com/rodrigueghenda/jobira/internal/domain/accountclosure"
 	"github.com/rodrigueghenda/jobira/internal/domain/admin"
+	adminaccessdomain "github.com/rodrigueghenda/jobira/internal/domain/adminaccess"
 	adminmoderationdomain "github.com/rodrigueghenda/jobira/internal/domain/adminmoderation"
 	adminsubscriptionsdomain "github.com/rodrigueghenda/jobira/internal/domain/adminsubscriptions"
 	analyticsdomain "github.com/rodrigueghenda/jobira/internal/domain/analytics"
@@ -77,13 +81,28 @@ func (a *App) registerRoutes() {
 	})
 
 	health.RegisterRoutes(a.R, health.NewHandler())
+	health.RegisterReadinessRoutes(a.R, health.NewReadinessHandler(a.DB))
 
 	jwtIssuer := jwtsecurity.NewIssuer(a.Cfg.JWTSecret)
 
 	userRepo := usersdomain.NewSQLRepository(a.DB)
 	userService := usersdomain.NewService(userRepo)
 
-	authMiddleware := middleware.Auth(
+	adminAccessRepo := adminaccessdomain.NewSQLRepository(a.DB)
+
+	resolvedAuth := func(
+		issuer *jwtsecurity.Issuer,
+		checker middleware.AccountStatusChecker,
+	) func(http.Handler) http.Handler {
+		authenticate := middleware.Auth(issuer, checker)
+		resolve := adminaccessdomain.ResolveIdentity(adminAccessRepo)
+
+		return func(next http.Handler) http.Handler {
+			return authenticate(resolve(adminaccessdomain.IsolateRestrictedSession(next)))
+		}
+	}
+
+	authMiddleware := resolvedAuth(
 		jwtIssuer,
 		userService,
 	)
@@ -92,7 +111,12 @@ func (a *App) registerRoutes() {
 	reputationRepo := reputationdomain.NewSQLRepository(a.DB)
 	reputationService := reputationdomain.NewService(reputationRepo).WithCredentialRepository(reputationdomain.NewSQLCredentialRepository(a.DB))
 
-	adminOnlyMiddleware := middleware.RequireRole("admin")
+	adminOnlyMiddleware := adminaccessdomain.RequireSuperAdministrator(adminAccessRepo)
+	adminaccessdomain.RegisterManagementRoutes(a.R, adminAccessRepo, authMiddleware)
+	adminaccessdomain.RegisterOperationsRoutes(a.R, adminAccessRepo, authMiddleware)
+	adminaccessdomain.RegisterOperationalModerationRoutes(a.R, adminAccessRepo, authMiddleware)
+	adminaccessdomain.RegisterOperationalMediaRoutes(a.R, adminAccessRepo, authMiddleware)
+	adminaccessdomain.RegisterOperationalCleanerReportRoutes(a.R, adminAccessRepo, authMiddleware)
 
 	var emailSender emaildomain.Sender
 
@@ -123,6 +147,71 @@ func (a *App) registerRoutes() {
 	userHandler := usersdomain.NewHandler(userService)
 	usersdomain.RegisterRoutes(a.R, userHandler, authMiddleware)
 
+	// Protected account closure.
+	// Activation requires financial concurrency and discovery acceptance.
+	const accountClosureReleased = true
+
+	if accountClosureReleased {
+		closureRepo :=
+			accountclosuredomain.NewSQLRepository(a.DB)
+
+		closureAuthMiddleware := resolvedAuth(
+			jwtIssuer,
+			accountclosuredomain.NewClosureAccountStatusChecker(a.DB),
+		)
+
+		closureHandler :=
+			accountclosuredomain.NewHandler(closureRepo)
+
+		accountclosuredomain.RegisterRoutes(
+			a.R,
+			closureHandler,
+			closureAuthMiddleware,
+		)
+
+		closureSupportHandler :=
+			accountclosuredomain.NewSupportHandler(closureRepo)
+
+		accountclosuredomain.RegisterSupportRoutes(
+			a.R,
+			closureSupportHandler,
+			authMiddleware,
+			adminOnlyMiddleware,
+		)
+
+		closureCancellationProvider :=
+			accountclosuredomain.NewStripeCancellationProvider()
+
+		closureCancellationService :=
+			accountclosuredomain.NewSubscriptionCancellationService(
+				closureCancellationProvider,
+			)
+
+		closureResolutionWorkflow :=
+			accountclosuredomain.NewClosureResolutionWorkflow(
+				closureRepo,
+				closureCancellationService,
+			)
+
+		closureResolutionCoordinator :=
+			accountclosuredomain.NewResolutionCoordinator(
+				a.DB,
+				closureResolutionWorkflow,
+			)
+
+		closureResolutionHandler :=
+			accountclosuredomain.NewSupportResolutionHandler(
+				closureResolutionCoordinator,
+			)
+
+		accountclosuredomain.RegisterSupportResolutionRoutes(
+			a.R,
+			closureResolutionHandler,
+			authMiddleware,
+			adminOnlyMiddleware,
+		)
+	}
+
 	usageRepo := usagedomain.NewSQLRepository(a.DB)
 	usageService := usagedomain.NewService(usageRepo)
 
@@ -136,7 +225,7 @@ func (a *App) registerRoutes() {
 
 	propertyProfilesRepo := propertyprofilesdomain.NewSQLRepository(a.DB)
 
-	const propertyReadinessReleased = false
+	const propertyReadinessReleased = true
 
 	if propertyReadinessReleased {
 		propertyReadinessHandler :=
@@ -149,7 +238,7 @@ func (a *App) registerRoutes() {
 		)
 	}
 
-	const householdCleaningMemoryReleased = false
+	const householdCleaningMemoryReleased = true
 
 	if householdCleaningMemoryReleased {
 		cleaningMemoryHandler :=
@@ -431,7 +520,7 @@ func (a *App) registerRoutes() {
 	favoritesHandler := favoritesdomain.NewHandler(favoritesService)
 	favoritesdomain.RegisterRoutes(a.R, favoritesHandler, authMiddleware)
 
-	const companyTalentPoolReleased = false
+	const companyTalentPoolReleased = true
 
 	if companyTalentPoolReleased {
 		talentPoolRepo := favoritesdomain.NewTalentPoolRepository(a.DB)
@@ -562,7 +651,7 @@ func (a *App) registerRoutes() {
 
 	bookingsService.SetAvailabilityChecker(availabilityService)
 
-	const recruitmentIntelligenceReleased = false
+	const recruitmentIntelligenceReleased = true
 
 	if recruitmentIntelligenceReleased {
 		intelligenceRepo :=
@@ -578,7 +667,7 @@ func (a *App) registerRoutes() {
 		)
 	}
 
-	const companyWorkforceReleased = false
+	const companyWorkforceReleased = true
 
 	if companyWorkforceReleased {
 		workforceHandler :=
@@ -595,7 +684,7 @@ func (a *App) registerRoutes() {
 		)
 	}
 
-	const smallTeamIntelligenceReleased = false
+	const smallTeamIntelligenceReleased = true
 
 	if smallTeamIntelligenceReleased {
 		smallTeamHandler :=
@@ -612,7 +701,7 @@ func (a *App) registerRoutes() {
 		)
 	}
 
-	const duoIntelligenceReleased = false
+	const duoIntelligenceReleased = true
 
 	if duoIntelligenceReleased {
 		duoIntelligenceHandler :=
@@ -650,13 +739,27 @@ func (a *App) registerRoutes() {
 
 	bookingsHandler := bookingsdomain.NewHandler(bookingsService)
 
-	bookingsdomain.RegisterRoutes(
-		a.R,
-		bookingsHandler,
-		authMiddleware,
-	)
+	if accountClosureReleased {
+		existingWorkAuthMiddleware := resolvedAuth(
+			jwtIssuer,
+			accountclosuredomain.NewExistingWorkAccountStatusChecker(a.DB),
+		)
 
-	const dealFlowReleased = false
+		bookingsdomain.RegisterRoutesWithExistingWork(
+			a.R,
+			bookingsHandler,
+			authMiddleware,
+			existingWorkAuthMiddleware,
+		)
+	} else {
+		bookingsdomain.RegisterRoutes(
+			a.R,
+			bookingsHandler,
+			authMiddleware,
+		)
+	}
+
+	const dealFlowReleased = true
 
 	if dealFlowReleased {
 		dealFlowRepo := dealflowdomain.NewSQLRepository(a.DB)
@@ -676,10 +779,34 @@ func (a *App) registerRoutes() {
 		bookingsService,
 	)
 
-	const automaticTranslationReleased = false
+	const automaticTranslationReleased = true
 
 	if automaticTranslationReleased {
-		translationService := chatdomain.NewTranslationService(a.DB, nil)
+		var translationProvider chatdomain.TranslationProvider
+
+		if a.Cfg.AWSRegion != "" {
+			ctx, cancel := context.WithTimeout(
+				context.Background(), 5*time.Second,
+			)
+
+			translationConfig, err := awsconfig.LoadDefaultConfig(
+				ctx,
+				awsconfig.WithRegion(a.Cfg.AWSRegion),
+			)
+			cancel()
+
+			if err != nil {
+				log.Print("Amazon Translate configuration unavailable")
+			} else {
+				translationProvider = chatdomain.NewAmazonTranslationProvider(
+					translate.NewFromConfig(translationConfig),
+				)
+			}
+		}
+
+		translationService := chatdomain.NewTranslationService(
+			a.DB, translationProvider,
+		)
 
 		chatService.SetTranslationService(translationService)
 
@@ -692,11 +819,25 @@ func (a *App) registerRoutes() {
 
 	chatHandler := chatdomain.NewHandler(chatService)
 
-	chatdomain.RegisterRoutes(
-		a.R,
-		chatHandler,
-		authMiddleware,
-	)
+	if accountClosureReleased {
+		existingWorkChatAuth := resolvedAuth(
+			jwtIssuer,
+			accountclosuredomain.NewExistingWorkAccountStatusChecker(a.DB),
+		)
+
+		chatdomain.RegisterRoutesWithExistingWork(
+			a.R,
+			chatHandler,
+			authMiddleware,
+			existingWorkChatAuth,
+		)
+	} else {
+		chatdomain.RegisterRoutes(
+			a.R,
+			chatHandler,
+			authMiddleware,
+		)
+	}
 
 	savedJobsRepo := savedjobsdomain.NewSQLRepository(a.DB)
 	savedJobsService := savedjobsdomain.NewService(savedJobsRepo)
@@ -721,17 +862,17 @@ func (a *App) registerRoutes() {
 	verificationsService.SetXPUserLookup(usersdomain.NewSQLRepository(a.DB))
 
 	// Connect verification checks to job applications.
-	// Keep enforcement disabled during initial API testing.
+	// Enforce verification for jobs requiring Right to Work.
 	applicationsService.ConfigureRightToWork(
 		verificationsService,
-		false,
+		true,
 	)
 
 	verificationsHandler := verificationsdomain.NewHandler(verificationsService)
 
 	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, adminOnlyMiddleware)
 
-	const dbsClientAccessReleased = false
+	const dbsClientAccessReleased = true
 	if dbsClientAccessReleased {
 		dbsAccessHandler := verificationsdomain.NewDBSAccessHandler(verificationsRepo)
 		verificationsdomain.RegisterDBSAccessRoutes(a.R, dbsAccessHandler, authMiddleware)
@@ -921,7 +1062,7 @@ func (a *App) registerRoutes() {
 	)
 	adminHandler := admin.NewHandler(adminService)
 
-	const adminCommandCentreReleased = false
+	const adminCommandCentreReleased = true
 
 	if adminCommandCentreReleased {
 		commandCentreRepo := admin.NewCommandCentreRepository(a.DB)
@@ -979,7 +1120,7 @@ func (a *App) registerRoutes() {
 		authMiddleware,
 	)
 
-	const professionalPassportReleased = false
+	const professionalPassportReleased = true
 	if professionalPassportReleased {
 		passportRepo := profilesdomain.NewPassportRepository(a.DB)
 		passportHandler := profilesdomain.NewPassportHandler(passportRepo)

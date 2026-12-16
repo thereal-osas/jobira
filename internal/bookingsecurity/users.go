@@ -51,7 +51,8 @@ func lockBookingUser(
 		`SELECT id
          FROM users
          WHERE id = $1
-         FOR KEY SHARE`,
+           AND account_status = 'active'
+         FOR SHARE`,
 		userID,
 	).Scan(&lockedID)
 

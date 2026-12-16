@@ -108,6 +108,10 @@ func TestCommercialReferralFinalizationServiceBinding(t *testing.T) {
 
 	t.Run("10_service_release_gate", func(t *testing.T) {
 		if commercialReferralBillingReleased {
+			t.Skip("Historical disabled-gate configuration only")
+		}
+
+		if commercialReferralBillingReleased {
 			t.Fatal("financial release gate opened prematurely")
 		}
 

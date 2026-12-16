@@ -2,6 +2,7 @@ package bookings
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -85,7 +86,16 @@ func TestFinalBookingTransactionFailures(t *testing.T) {
 					sqlmock.NewResult(0, 0),
 				)
 
-				expectBookingSecurityLocks(mock, booking)
+				if tt.recurring {
+					expectDealFlowJobLock(mock, booking)
+				}
+
+				if tt.recurring {
+					expectFinalRecurringSecurityLocks(mock, booking)
+					expectFinalRecurringProvenance(mock, booking)
+				} else {
+					expectBookingSecurityLocks(mock, booking)
+				}
 
 				mock.ExpectQuery(
 					`SELECT EXISTS\s*\(.*FROM bookings.*\)`,
@@ -185,4 +195,149 @@ func TestFinalBookingTransactionFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+func expectFinalRecurringSecurityLocks(
+	mock sqlmock.Sqlmock,
+	booking *Booking,
+) {
+
+	first := booking.ClientID
+	second := booking.CleanerID
+
+	if first > second {
+		first, second = second, first
+	}
+
+	mock.ExpectQuery(
+		`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
+	).WithArgs(first).
+		WillReturnRows(
+			sqlmock.NewRows([]string{"id"}).AddRow(first),
+		)
+
+	if second != first {
+		mock.ExpectQuery(
+			`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
+		).WithArgs(second).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"id"}).AddRow(second),
+			)
+	}
+
+	if booking.HiringCompanyID != nil {
+		mock.ExpectQuery(
+			`SELECT owner_id\s+FROM companies\s+WHERE id = \$1\s+FOR SHARE`,
+		).WithArgs(*booking.HiringCompanyID).
+			WillReturnRows(
+				sqlmock.NewRows(
+					[]string{"owner_id"},
+				).AddRow(booking.ClientID),
+			)
+
+		mock.ExpectQuery(
+			`SELECT role, status\s+FROM company_members\s+WHERE company_id = \$1\s+AND user_id = \$2\s+FOR SHARE`,
+		).WithArgs(
+			*booking.HiringCompanyID,
+			booking.ClientID,
+		).WillReturnRows(
+			sqlmock.NewRows(
+				[]string{"role", "status"},
+			).AddRow("owner", "active"),
+		)
+	}
+
+	if booking.PropertyID != nil {
+		mock.ExpectQuery(
+			`SELECT owner_user_id,\s+company_id,\s+is_active\s+FROM property_profiles\s+WHERE id = \$1\s+FOR SHARE`,
+		).WithArgs(*booking.PropertyID).
+			WillReturnRows(
+				sqlmock.NewRows(
+					[]string{
+						"owner_user_id",
+						"company_id",
+						"is_active",
+					},
+				).AddRow(
+					booking.ClientID,
+					booking.HiringCompanyID,
+					true,
+				),
+			)
+	}
+
+	mock.ExpectQuery(
+		`SELECT id\s+FROM users\s+WHERE id = \$1\s+AND account_status = 'active'\s+FOR SHARE`,
+	).WithArgs(booking.ClientID).WillReturnRows(
+		sqlmock.NewRows([]string{"id"}).AddRow(booking.ClientID),
+	)
+
+	mock.ExpectQuery(
+		`SELECT sp.id\s+FROM user_subscriptions`,
+	).WithArgs(booking.ClientID).WillReturnRows(
+		sqlmock.NewRows([]string{"id"}).AddRow(1),
+	)
+
+	mock.ExpectQuery(
+		`SELECT client_id, company_id, property_id\s+FROM jobs\s+WHERE id = \$1\s+FOR SHARE`,
+	).WithArgs(booking.JobID).
+		WillReturnRows(
+			sqlmock.NewRows(
+				[]string{
+					"client_id",
+					"company_id",
+					"property_id",
+				},
+			).AddRow(
+				booking.ClientID,
+				booking.HiringCompanyID,
+				booking.PropertyID,
+			),
+		)
+}
+
+func expectFinalRecurringProvenance(mock sqlmock.Sqlmock, booking *Booking) {
+	mock.ExpectQuery(
+		`SELECT client_id FROM jobs WHERE id = \$1 FOR SHARE`,
+	).WithArgs(booking.JobID).WillReturnRows(
+		sqlmock.NewRows([]string{"client_id"}).AddRow(booking.ClientID),
+	)
+
+	if booking.ApplicationID != nil {
+		mock.ExpectQuery(
+			`SELECT id FROM applications WHERE id = \$1 AND job_id = \$2 AND cleaner_id = \$3 FOR SHARE`,
+		).WithArgs(
+			*booking.ApplicationID,
+			booking.JobID,
+			booking.CleanerID,
+		).WillReturnRows(
+			sqlmock.NewRows([]string{"id"}).AddRow(*booking.ApplicationID),
+		)
+
+		mock.ExpectQuery(
+			`SELECT a.talent_pool_entry_id, j.company_id, j.client_id, a.cleaner_id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id = \$1 FOR SHARE OF a,j`,
+		).WithArgs(*booking.ApplicationID).WillReturnRows(
+			sqlmock.NewRows([]string{
+				"talent_pool_entry_id", "company_id", "client_id", "cleaner_id",
+			}).AddRow(nil, nil, booking.ClientID, booking.CleanerID),
+		)
+	} else {
+		mock.ExpectQuery(
+			`SELECT id FROM applications WHERE job_id = \$1 AND cleaner_id = \$2 AND talent_pool_entry_id IS NOT NULL ORDER BY id LIMIT 1 FOR SHARE`,
+		).WithArgs(booking.JobID, booking.CleanerID).
+			WillReturnError(sql.ErrNoRows)
+
+		mock.ExpectQuery(
+			`SELECT id FROM job_invitations WHERE job_id = \$1 AND cleaner_id = \$2 AND talent_pool_entry_id IS NOT NULL ORDER BY id LIMIT 1 FOR SHARE`,
+		).WithArgs(booking.JobID, booking.CleanerID).
+			WillReturnError(sql.ErrNoRows)
+	}
+
+	mock.ExpectQuery(
+		`SELECT n.id, n.application_id, n.status, n.booking_id`,
+	).WithArgs(
+		booking.JobID,
+		booking.CleanerID,
+		booking.ClientID,
+	).WillReturnError(sql.ErrNoRows)
 }

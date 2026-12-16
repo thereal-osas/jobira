@@ -46,7 +46,7 @@ func TestPassportLiveAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != 68 || dirty {
+	if (version != 68 && version != 74) || dirty {
 		t.Fatal("expected clean migration 68")
 	}
 

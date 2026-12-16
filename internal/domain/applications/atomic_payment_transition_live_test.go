@@ -17,6 +17,13 @@ func prepareAtomicPaymentTransition(
 
 	db, ctx := prepareAtomicCancellation(t, used)
 
+	if _, err := db.ExecContext(ctx,
+		"UPDATE user_usage SET free_applications_used = $1 WHERE user_id = 20",
+		used,
+	); err != nil {
+		t.Fatal(err)
+	}
+
 	atomicRollbackExec(t, ctx, db, `
         UPDATE subscription_plans
         SET stripe_price_id = 'price_atomic_transition'

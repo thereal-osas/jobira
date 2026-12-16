@@ -33,7 +33,10 @@ func openProfileMediaIntegrationDB(t *testing.T) *sql.DB {
 		t.Fatal("integration tests require PostgreSQL")
 	}
 
-	if strings.TrimPrefix(parsed.Path, "/") != "jobira_test" {
+	if (parsed.Hostname() != "localhost" &&
+		parsed.Hostname() != "127.0.0.1") ||
+		parsed.Port() != "5433" ||
+		strings.TrimPrefix(parsed.Path, "/") != "jobira_talent_test_20261212182541" {
 		t.Fatal("refusing to run outside jobira_test")
 	}
 
@@ -65,7 +68,7 @@ func openProfileMediaIntegrationDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 
-	if databaseName != "jobira_test" {
+	if databaseName != "jobira_talent_test_20261212182541" {
 		db.Close()
 		t.Fatalf("unexpected database: %s", databaseName)
 	}

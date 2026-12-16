@@ -36,14 +36,15 @@ func repeatBookingsAuthMiddleware(
 	}
 }
 
-func TestRegisterRoutes_Create(t *testing.T) {
+func TestRegisterRoutes_LegacyCreationDisabled(t *testing.T) {
 	repo := &mockRepository{
 		createJobFn: func(
 			context.Context,
 			uint,
 			CreateRepeatBookingRequest,
 		) (uint, error) {
-			return 12, nil
+			t.Fatal("disabled legacy route attempted job creation")
+			return 0, nil
 		},
 		createInvitationFn: func(
 			context.Context,
@@ -52,22 +53,23 @@ func TestRegisterRoutes_Create(t *testing.T) {
 			uint,
 			string,
 		) error {
+			t.Fatal("disabled legacy route attempted invitation creation")
 			return nil
 		},
 		createRepeatBookingFn: func(
 			context.Context,
 			*RepeatBooking,
 		) error {
+			t.Fatal("disabled legacy route attempted repeat booking creation")
 			return nil
 		},
 	}
 
-	handler := newHandlerForTest(repo)
 	router := chi.NewRouter()
 
 	RegisterRoutes(
 		router,
-		handler,
+		newHandlerForTest(repo),
 		repeatBookingsAuthMiddleware(5, "client"),
 	)
 
@@ -75,24 +77,23 @@ func TestRegisterRoutes_Create(t *testing.T) {
 		http.MethodPost,
 		"/repeat-bookings/cleaners/8",
 		strings.NewReader(`{
-			"title":"Weekly domestic clean",
-			"description":"Clean a two-bedroom flat",
-			"location":"East London",
-			"job_type":"domestic",
-			"listing_type":"shift",
-			"budget":70,
-			"message":"Please clean for me again"
-		}`),
+            "title":"Weekly domestic clean",
+            "description":"Clean a two-bedroom flat",
+            "location":"East London",
+            "job_type":"domestic",
+            "listing_type":"shift",
+            "budget":70,
+            "message":"Please clean for me again"
+        }`),
 	)
 
 	recorder := httptest.NewRecorder()
-
 	router.ServeHTTP(recorder, req)
 
-	if recorder.Code != http.StatusCreated {
+	if recorder.Code != http.StatusNotFound {
 		t.Fatalf(
-			"expected status %d, got %d: %s",
-			http.StatusCreated,
+			"expected disabled route status %d, got %d: %s",
+			http.StatusNotFound,
 			recorder.Code,
 			recorder.Body.String(),
 		)

@@ -71,7 +71,7 @@ func (h *Handler) Apply(w http.ResponseWriter, r *http.Request) {
 		response.Error(
 			w,
 			http.StatusForbidden,
-			"Right-to-work verification is required before applying for jokbs.",
+			"Right-to-work verification is required before applying for jobs.",
 		)
 		return
 	}

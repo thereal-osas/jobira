@@ -65,6 +65,31 @@ func (s *Service) handleLaunchRenewalInvoiceCreated(
 		return ErrLaunchDiscountNotReady
 	}
 
+	authorization, err := reader.GetLaunchRenewalAuthorization(
+		ctx,
+		customerID,
+		subscriptionID,
+		time.Unix(eventInvoice.Created, 0).UTC(),
+	)
+
+	if errors.Is(err, ErrSubscriptionNotFound) {
+		// No matching commercial subscription.
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if authorization.CustomerID != customerID ||
+		authorization.SubscriptionID != subscriptionID {
+		return ErrWebhookInvalid
+	}
+
+	if !authorization.Decision.DiscountRequired {
+		return nil
+	}
+
 	params := &stripe.InvoiceParams{}
 	params.Context = ctx
 	params.AddExpand("discounts")
@@ -90,31 +115,6 @@ func (s *Service) handleLaunchRenewalInvoiceCreated(
 		invoice.Created != eventInvoice.Created ||
 		!launchRenewalEventEligible(invoice) {
 		return ErrWebhookInvalid
-	}
-
-	authorization, err := reader.GetLaunchRenewalAuthorization(
-		ctx,
-		customerID,
-		subscriptionID,
-		time.Unix(invoice.Created, 0).UTC(),
-	)
-
-	if errors.Is(err, ErrSubscriptionNotFound) {
-		// No matching commercial subscription.
-		return nil
-	}
-
-	if err != nil {
-		return err
-	}
-
-	if authorization.CustomerID != customerID ||
-		authorization.SubscriptionID != subscriptionID {
-		return ErrWebhookInvalid
-	}
-
-	if !authorization.Decision.DiscountRequired {
-		return nil
 	}
 
 	if string(invoice.Status) != "draft" {

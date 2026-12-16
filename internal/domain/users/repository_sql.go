@@ -113,6 +113,9 @@ func (r *SQLRepository) Suspend(ctx context.Context, userID uint, adminID uint, 
 		return err
 	}
 
+	if previousStatus == "closing" || previousStatus == "closed" {
+		return ErrProtectedAccountClosure
+	}
 	if previousStatus == "suspended" {
 		return ErrUserAlreadySuspended
 	}
@@ -192,6 +195,9 @@ func (r *SQLRepository) Reactivate(ctx context.Context, userID uint, adminID uin
 		return err
 	}
 
+	if previousStatus == "closing" || previousStatus == "closed" {
+		return ErrProtectedAccountClosure
+	}
 	if previousStatus == "active" {
 		return ErrUserAlreadyActive
 	}

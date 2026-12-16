@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func TestInstantRepeatBookingLive(t *testing.T) {
 
 	target, err := url.Parse(dsn)
 	if err != nil || target.Hostname() != "localhost" ||
-		target.Port() != "5433" || target.Path != "/jobira_test" {
+		target.Port() != "5433" || target.Path != "/jobira_test" && !regexp.MustCompile(`^/jobira_talent_test_[0-9]{14}$`).MatchString(target.Path) {
 		t.Fatal("Unsafe database target")
 	}
 
@@ -50,7 +51,7 @@ func TestInstantRepeatBookingLive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_test" || version != 71 || dirty {
+	if database != target.Path[1:] || (version != 77 && version != 78) || dirty {
 		t.Fatal("Incorrect acceptance database state")
 	}
 
@@ -78,6 +79,7 @@ func TestInstantRepeatBookingLive(t *testing.T) {
 			{"DELETE FROM bookings WHERE job_id=$1", []interface{}{jobID}},
 			{"DELETE FROM applications WHERE job_id=$1", []interface{}{jobID}},
 			{"DELETE FROM jobs WHERE id=$1", []interface{}{jobID}},
+			{"DELETE FROM user_subscriptions WHERE user_id IN ($1,$2)", []interface{}{clientID, cleanerID}},
 			{"DELETE FROM users WHERE email IN ($1,$2)", []interface{}{clientEmail, cleanerEmail}},
 		}
 
@@ -177,6 +179,196 @@ func TestInstantRepeatBookingLive(t *testing.T) {
 		Status:            "created",
 		Message:           "Final acceptance",
 	}
+
+	var standardPlan, premiumPlan uint
+
+	type repeatPlanState struct {
+		id     uint
+		active bool
+	}
+
+	var originalPlanStates []repeatPlanState
+
+	planRows, err := db.QueryContext(ctx, `
+        SELECT id, is_active
+        FROM subscription_plans
+        WHERE role_type='client'
+          AND plan_type='household'
+          AND subscription_tier IN ('standard','premium')
+          AND billing_interval='annual'
+        ORDER BY id
+    `)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for planRows.Next() {
+		var state repeatPlanState
+
+		if err := planRows.Scan(
+			&state.id, &state.active,
+		); err != nil {
+			planRows.Close()
+			t.Fatal(err)
+		}
+
+		originalPlanStates = append(originalPlanStates, state)
+	}
+
+	if err := planRows.Err(); err != nil {
+		planRows.Close()
+		t.Fatal(err)
+	}
+
+	planRows.Close()
+
+	if len(originalPlanStates) != 2 {
+		t.Fatal("Expected two existing annual household plans")
+	}
+
+	t.Cleanup(func() {
+		restoreDB, err := sql.Open("postgres", dsn)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer restoreDB.Close()
+
+		for _, state := range originalPlanStates {
+			_, err := restoreDB.ExecContext(
+				context.Background(),
+				`UPDATE subscription_plans
+                 SET is_active=$1 WHERE id=$2`,
+				state.active, state.id,
+			)
+			if err != nil {
+				t.Errorf("Plan fixture restoration: %v", err)
+			}
+		}
+	})
+
+	for _, state := range originalPlanStates {
+		if !state.active {
+			_, err := db.ExecContext(ctx, `
+                UPDATE subscription_plans
+                SET is_active=TRUE
+                WHERE id=$1
+            `, state.id)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	findPlan := func(tier string) uint {
+		t.Helper()
+
+		var id uint
+
+		err := db.QueryRowContext(ctx, `
+            SELECT id
+            FROM subscription_plans
+            WHERE role_type = 'client'
+              AND plan_type = 'household'
+              AND subscription_tier = $1
+              AND billing_interval = 'annual'
+              AND is_active = TRUE
+            ORDER BY id
+            LIMIT 1
+        `, tier).Scan(&id)
+
+		if err != nil {
+			t.Fatalf("Missing active household %s plan: %v", tier, err)
+		}
+
+		return id
+	}
+
+	standardPlan = findPlan("standard")
+	premiumPlan = findPlan("premium")
+
+	setPlan := func(t *testing.T, planID uint, expired bool) {
+		t.Helper()
+
+		periodEnd := time.Now().UTC().Add(48 * time.Hour)
+
+		if expired {
+			periodEnd = time.Now().UTC().Add(-time.Hour)
+		}
+
+		_, err := db.ExecContext(ctx, `
+            INSERT INTO user_subscriptions (
+                user_id, plan_id, status,
+                current_period_start, current_period_end,
+                updated_at
+            )
+            VALUES ($1,$2,'active',$3,$4,NOW())
+            ON CONFLICT (user_id)
+            DO UPDATE SET
+                plan_id = EXCLUDED.plan_id,
+                status = 'active',
+                current_period_start = EXCLUDED.current_period_start,
+                current_period_end = EXCLUDED.current_period_end,
+                cancel_at = NULL,
+                updated_at = NOW()
+        `, clientID, planID,
+			time.Now().UTC().Add(-72*time.Hour),
+			periodEnd,
+		)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertBookingCount := func(t *testing.T, expected int) {
+		t.Helper()
+
+		var count int
+
+		err := db.QueryRowContext(ctx, `
+            SELECT COUNT(*)
+            FROM bookings
+            WHERE job_id = $1
+        `, jobID).Scan(&count)
+
+		if err != nil || count != expected {
+			t.Fatalf(
+				"Booking count: expected %d, got %d: %v",
+				expected, count, err,
+			)
+		}
+	}
+
+	if !t.Run("09_free_customer_denied", func(t *testing.T) {
+		_, err := repo.CreateBookAgainTransaction(ctx, input)
+
+		if !errors.Is(err, ErrForbidden) {
+			t.Fatalf("Expected free customer denial: %v", err)
+		}
+
+		assertBookingCount(t, 1)
+	}) {
+		return
+	}
+
+	if !t.Run("10_expired_customer_denied", func(t *testing.T) {
+		setPlan(t, standardPlan, true)
+
+		_, err := repo.CreateBookAgainTransaction(ctx, input)
+
+		if !errors.Is(err, ErrForbidden) {
+			t.Fatalf("Expected expired customer denial: %v", err)
+		}
+
+		assertBookingCount(t, 1)
+	}) {
+		return
+	}
+
+	setPlan(t, standardPlan, false)
 
 	var newID uint
 
@@ -303,6 +495,92 @@ func TestInstantRepeatBookingLive(t *testing.T) {
 		err := bookingRepo.ConfirmWithProvider(ctx, newID, nil)
 		if !errors.Is(err, bookings.ErrBookingConflict) {
 			t.Fatalf("Expected duplicate confirmation denial: %v", err)
+		}
+	})
+
+	t.Run("11_premium_customer_free_cleaner", func(t *testing.T) {
+		setPlan(t, premiumPlan, false)
+
+		premiumInput := input
+		premiumInput.ScheduledAt = input.ScheduledAt.Add(48 * time.Hour)
+		premiumInput.ScheduledEndAt = input.ScheduledEndAt.Add(48 * time.Hour)
+
+		var subscriptions int
+
+		err := db.QueryRowContext(ctx, `
+            SELECT COUNT(*)
+            FROM user_subscriptions
+            WHERE user_id = $1
+        `, cleanerID).Scan(&subscriptions)
+
+		if err != nil || subscriptions != 0 {
+			t.Fatalf(
+				"Cleaner must remain unsubscribed: %d %v",
+				subscriptions, err,
+			)
+		}
+
+		request, err := repo.CreateBookAgainTransaction(
+			ctx, premiumInput,
+		)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if request == nil || request.NewBookingID == nil {
+			t.Fatal("Premium repeat booking not created")
+		}
+
+		assertBookingCount(t, 3)
+	})
+
+	t.Run("12_expiry_preserves_confirmed_booking", func(t *testing.T) {
+		setPlan(t, premiumPlan, true)
+
+		expiredInput := input
+		expiredInput.ScheduledAt = input.ScheduledAt.Add(96 * time.Hour)
+		expiredInput.ScheduledEndAt = input.ScheduledEndAt.Add(96 * time.Hour)
+
+		_, err := repo.CreateBookAgainTransaction(
+			ctx, expiredInput,
+		)
+
+		if !errors.Is(err, ErrForbidden) {
+			t.Fatalf("Expected new booking denial after expiry: %v", err)
+		}
+
+		assertBookingCount(t, 3)
+
+		var status string
+		var agreements int
+
+		err = db.QueryRowContext(ctx, `
+            SELECT status
+            FROM bookings
+            WHERE id = $1
+        `, newID).Scan(&status)
+
+		if err != nil || status != "confirmed" {
+			t.Fatalf(
+				"Confirmed booking not preserved: %s %v",
+				status, err,
+			)
+		}
+
+		err = db.QueryRowContext(ctx, `
+            SELECT COUNT(*)
+            FROM booking_rate_agreements
+            WHERE booking_id = $1
+              AND client_approved_at IS NOT NULL
+              AND cleaner_approved_at IS NOT NULL
+        `, newID).Scan(&agreements)
+
+		if err != nil || agreements != 1 {
+			t.Fatalf(
+				"Existing agreement not preserved: %d %v",
+				agreements, err,
+			)
 		}
 	})
 }

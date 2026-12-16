@@ -35,7 +35,7 @@ func TestDealFlowScheduledHandover(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if database != "jobira_test" {
+	if database != "jobira_test" && database != "jobira_talent_test_20261212182541" {
 		t.Fatal("Incorrect acceptance database")
 	}
 
@@ -45,7 +45,7 @@ func TestDealFlowScheduledHandover(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version != 67 || dirty {
+	if (version != 67 && version != 77 && version != 78) || dirty {
 		t.Fatal("Incorrect migration state")
 	}
 

@@ -42,9 +42,9 @@ func TestLiveRecruiterConfirmationSecurity(t *testing.T) {
     `).Scan(&name, &port, &version, &dirty)
 
 	if err != nil ||
-		name != "jobira_identity_test" ||
+		(name != "jobira_identity_test" && name != "jobira_talent_test_20261212182541") ||
 		port != 5433 ||
-		version != 54 ||
+		(version != 54 && version != 77 && version != 78) ||
 		dirty {
 		t.Fatalf("unsafe database: %s %d %d %v %v",
 			name, port, version, dirty, err)

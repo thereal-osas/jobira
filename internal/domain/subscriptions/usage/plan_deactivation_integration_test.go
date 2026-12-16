@@ -34,7 +34,7 @@ func TestIntegration_UsageDisabledPlanLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if databaseName != "jobira_test" {
+	if databaseName != "jobira_talent_test_20261212182541" {
 		t.Fatalf("unsafe database: %s", databaseName)
 	}
 
@@ -92,6 +92,7 @@ func TestIntegration_UsageDisabledPlanLifecycle(t *testing.T) {
             plan_id BIGINT NOT NULL,
             status TEXT NOT NULL,
             current_period_end TIMESTAMP,
+            trial_started_at TIMESTAMP,
             trial_ends_at TIMESTAMP,
             cancel_at TIMESTAMP
         );

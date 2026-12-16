@@ -344,8 +344,7 @@ func TestSQLRepository_ListSentByClientID_Success(t *testing.T) {
 		"status",
 		"message",
 		"created_at",
-		"updated_at",
-	}).
+		"updated_at", "talent_pool_entry_id"}).
 		AddRow(
 			1,
 			7,
@@ -355,6 +354,7 @@ func TestSQLRepository_ListSentByClientID_Success(t *testing.T) {
 			"Please apply",
 			now,
 			now,
+			nil,
 		).
 		AddRow(
 			2,
@@ -365,6 +365,7 @@ func TestSQLRepository_ListSentByClientID_Success(t *testing.T) {
 			"Another invitation",
 			now,
 			now,
+			nil,
 		)
 
 	mock.ExpectQuery(regexp.QuoteMeta(`
@@ -376,7 +377,7 @@ func TestSQLRepository_ListSentByClientID_Success(t *testing.T) {
 			status,
 			message,
 			created_at,
-			updated_at
+			updated_at, talent_pool_entry_id
 		FROM job_invitations
 		WHERE client_id = $1
 		ORDER BY created_at DESC
@@ -429,8 +430,7 @@ func TestSQLRepository_ListSentByClientID_Empty(t *testing.T) {
 				"status",
 				"message",
 				"created_at",
-				"updated_at",
-			}),
+				"updated_at", "talent_pool_entry_id"}),
 		)
 
 	invitations, err := repo.ListSentByClientID(
@@ -500,8 +500,7 @@ func TestSQLRepository_ListSentByClientID_ScanError(t *testing.T) {
 		"status",
 		"message",
 		"created_at",
-		"updated_at",
-	}).AddRow(
+		"updated_at", "talent_pool_entry_id"}).AddRow(
 		"invalid-id",
 		7,
 		5,
@@ -510,6 +509,7 @@ func TestSQLRepository_ListSentByClientID_ScanError(t *testing.T) {
 		"Please apply",
 		now,
 		now,
+		nil,
 	)
 
 	mock.ExpectQuery(
@@ -554,8 +554,7 @@ func TestSQLRepository_ListSentByClientID_RowsError(t *testing.T) {
 		"status",
 		"message",
 		"created_at",
-		"updated_at",
-	}).
+		"updated_at", "talent_pool_entry_id"}).
 		AddRow(
 			1,
 			7,
@@ -565,6 +564,7 @@ func TestSQLRepository_ListSentByClientID_RowsError(t *testing.T) {
 			"Please apply",
 			now,
 			now,
+			nil,
 		).
 		RowError(0, expectedErr)
 
@@ -609,8 +609,7 @@ func TestSQLRepository_ListReceivedByCleanerID_Success(t *testing.T) {
 		"status",
 		"message",
 		"created_at",
-		"updated_at",
-	}).
+		"updated_at", "talent_pool_entry_id"}).
 		AddRow(
 			1,
 			7,
@@ -620,6 +619,7 @@ func TestSQLRepository_ListReceivedByCleanerID_Success(t *testing.T) {
 			"Please apply",
 			now,
 			now,
+			nil,
 		)
 
 	mock.ExpectQuery(regexp.QuoteMeta(`
@@ -631,7 +631,7 @@ func TestSQLRepository_ListReceivedByCleanerID_Success(t *testing.T) {
 			status,
 			message,
 			created_at,
-			updated_at
+			updated_at, talent_pool_entry_id
 		FROM job_invitations
 		WHERE cleaner_id = $1
 		ORDER BY created_at DESC
@@ -684,8 +684,7 @@ func TestSQLRepository_ListReceivedByCleanerID_Empty(t *testing.T) {
 				"status",
 				"message",
 				"created_at",
-				"updated_at",
-			}),
+				"updated_at", "talent_pool_entry_id"}),
 		)
 
 	invitations, err := repo.ListReceivedByCleanerID(
@@ -755,8 +754,7 @@ func TestSQLRepository_ListReceivedByCleanerID_ScanError(t *testing.T) {
 		"status",
 		"message",
 		"created_at",
-		"updated_at",
-	}).AddRow(
+		"updated_at", "talent_pool_entry_id"}).AddRow(
 		"invalid-id",
 		7,
 		5,
@@ -765,6 +763,7 @@ func TestSQLRepository_ListReceivedByCleanerID_ScanError(t *testing.T) {
 		"Please apply",
 		now,
 		now,
+		nil,
 	)
 
 	mock.ExpectQuery(
@@ -809,8 +808,7 @@ func TestSQLRepository_ListReceivedByCleanerID_RowsError(t *testing.T) {
 		"status",
 		"message",
 		"created_at",
-		"updated_at",
-	}).
+		"updated_at", "talent_pool_entry_id"}).
 		AddRow(
 			1,
 			7,
@@ -820,6 +818,7 @@ func TestSQLRepository_ListReceivedByCleanerID_RowsError(t *testing.T) {
 			"Please apply",
 			now,
 			now,
+			nil,
 		).
 		RowError(0, expectedErr)
 
