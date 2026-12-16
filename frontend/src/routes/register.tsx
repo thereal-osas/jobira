@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
-import { ApiError } from "@/lib/api";
+import { ApiError, type AccountFamily } from "@/lib/api";
 import { portalPathForRole } from "@/lib/route-guards";
 
 export const Route = createFileRoute("/register")({
@@ -26,6 +26,7 @@ function RegisterPage() {
   const { register, isAuthenticated, user, isLoading: authLoading } = useAuth();
 
   const [accountType, setAccountType] = useState<"client" | "cleaner">("client");
+  const [hiringFor, setHiringFor] = useState<AccountFamily>("household");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -65,7 +66,7 @@ function RegisterPage() {
         full_name: fullName.trim(),
         email: email.trim(),
         password,
-        role: accountType,
+        account_family: accountType === "cleaner" ? "solo" : hiringFor,
       });
 
       void navigate({ to: portalPathForRole(response.user.role) });
@@ -155,6 +156,28 @@ function RegisterPage() {
                 </div>
               </button>
             </div>
+
+            {accountType === "client" && (
+              <fieldset className="mt-4">
+                <legend className="text-xs font-semibold">Who are you hiring for?</legend>
+                <div className="mt-1.5 grid grid-cols-2 gap-3">
+                  {([
+                    ["household", "My home"],
+                    ["business_client", "A business or rental property"],
+                  ] as const).map(([value, label]) => (
+                    <label
+                      key={value}
+                      className={`flex cursor-pointer items-center justify-center rounded-lg border p-2.5 text-center text-xs font-semibold focus-within:ring-2 focus-within:ring-ring ${
+                        hiringFor === value ? "border-primary bg-primary/5" : "border-border text-muted-foreground hover:border-primary/50"
+                      }`}
+                    >
+                      <input type="radio" name="hiring-for" className="sr-only" checked={hiringFor === value} onChange={() => setHiringFor(value)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
 
             {error && (
               <div

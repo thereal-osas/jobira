@@ -48,7 +48,7 @@ func TestCompanyWorkforceLive(t *testing.T) {
         FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || version != 74 || dirty {
+	if err != nil || version < 74 || dirty {
 		t.Fatalf("Unsafe migration state: %d %v %v",
 			version, dirty, err)
 	}

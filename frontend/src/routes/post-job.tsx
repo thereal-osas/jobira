@@ -8,8 +8,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { jobsApi, type Job } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { jobCategory } from "@/lib/job-pulse";
+import { jobClassification, postableJobTypes, type PostableJobType } from "@/lib/job-posting";
 import { PaygCheckoutPanel, PostingLimitNotice } from "@/components/jobira/billing";
-import { JobCategoryOptions } from "@/components/jobira/job-category-options";
 
 const steps = ["Role", "Details", "Requirements", "Preview"];
 
@@ -29,7 +30,7 @@ export const Route = createFileRoute("/post-job")({
 
 function PostJobPage() {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
 
   const [step, setStep] = useState(0);
   const [published, setPublished] = useState<Job | null>(null);
@@ -38,13 +39,12 @@ function PostJobPage() {
   const [submitError, setSubmitError] = useState<unknown>(null);
 
   const [form, setForm] = useState({
-    title: "Office Cleaning Professional",
+    title: "Weekly home clean",
     location: "",
-    type: "Commercial cleaning",
-    listing_type: "job",
+    type: "domestic" as PostableJobType,
     pay: "18",
-    description: "We’re looking for a reliable professional to care for two premium office spaces during weekday evenings.",
-    requirements: "Commercial cleaning experience\nStrong attention to detail\nEligible to work in the UK",
+    description: "We’re looking for a reliable professional to clean a two-bedroom home once a week.",
+    requirements: "Home cleaning experience\nStrong attention to detail\nEligible to work in the UK",
   });
 
   const update = (key: keyof typeof form, value: string) =>
@@ -74,8 +74,7 @@ function PostJobPage() {
         title: form.title.trim(),
         description: fullDescription,
         location: form.location.trim(),
-        job_type: form.type,
-        listing_type: form.listing_type || "job",
+        ...jobClassification(form.type),
         budget: Number(form.pay) || 15,
       });
 
@@ -219,7 +218,11 @@ function PostJobPage() {
                       value={form.type}
                       onChange={(event) => update("type", event.target.value)}
                     >
-                      <JobCategoryOptions current={form.type} />
+                      {postableJobTypes(user).map((type) => (
+                        <option key={type.value} value={type.value}>
+                          {type.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -284,7 +287,7 @@ function PostJobPage() {
                   <div>
                     <h3 className="font-display text-xl font-semibold">{form.title || "Untitled role"}</h3>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      {form.location} · {form.type}
+                      {form.location} · {jobCategory(form.type)}
                     </p>
                   </div>
                   <strong className="text-lg">£{form.pay || "0"} total budget</strong>

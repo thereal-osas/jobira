@@ -34,7 +34,8 @@ func TestIntegration_UsageDisabledPlanLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if databaseName != "jobira_talent_test_20261212182541" {
+	if databaseName != "jobira_test" &&
+		databaseName != "jobira_talent_test_20261212182541" {
 		t.Fatalf("unsafe database: %s", databaseName)
 	}
 

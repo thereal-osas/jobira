@@ -50,7 +50,7 @@ func TestSoloEarningsIntelligenceLive(t *testing.T) {
 
 	if err != nil ||
 		database != "jobira_test" ||
-		version != 74 ||
+		version < 74 ||
 		dirty {
 		t.Fatal("Unexpected database state", err)
 	}

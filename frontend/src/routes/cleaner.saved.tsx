@@ -9,6 +9,7 @@ import { jobsApi, savedJobsApi, type SavedJobItem } from "@/lib/api";
 import { errorMessage, isApiErrorStatus } from "@/lib/api-errors";
 import { formatDateTime } from "@/lib/bookings";
 import { useSavedJobs } from "@/lib/engagement";
+import { jobCategory } from "@/lib/job-pulse";
 
 export const Route = createFileRoute("/cleaner/saved")({
   head: () => ({ meta: [{ title: "Saved jobs | Jobira" }, { name: "description", content: "Jobs you've saved to come back to." }] }),
@@ -87,7 +88,7 @@ function SavedJobsList({ items }: { items: SavedJobItem[] }) {
                     <p className="font-display font-semibold">{job.title}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       <MapPin className="mr-1 inline h-3 w-3" aria-hidden="true" />
-                      {job.location} · {job.job_type} · Budget £{job.budget}
+                      {job.location} · {jobCategory(job.job_type)} · Budget £{job.budget}
                       {job.status !== "open" && <span className="ml-1 font-semibold text-warning">· No longer open</span>}
                     </p>
                     {job.status === "open" && (

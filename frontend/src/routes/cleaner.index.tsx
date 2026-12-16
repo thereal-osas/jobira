@@ -19,7 +19,7 @@ import { MyJobiraId } from "@/components/jobira/cleaner-name";
 import { DateTile, InsightCard, PortalHero, StatGrid, StatTile, ViewAll } from "@/components/jobira/insights";
 import { firstName, greeting } from "@/lib/insights";
 import { ProgressRing } from "@/components/jobira/charts";
-import { fetchOpenJobs, summariseMarket } from "@/lib/job-pulse";
+import { fetchOpenJobs, jobCategory, summariseMarket } from "@/lib/job-pulse";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cleaner/")({
@@ -143,7 +143,7 @@ function CleanerDashboardPage() {
                         {match.location}
                         {typeof match.distance_miles === "number" && ` · ${match.distance_miles.toFixed(1)} mi`}
                       </span>
-                      <span className="rounded-full bg-secondary px-2 py-0.5 font-semibold text-secondary-foreground">{match.job_type}</span>
+                      <span className="rounded-full bg-secondary px-2 py-0.5 font-semibold text-secondary-foreground">{jobCategory(match.job_type)}</span>
                     </span>
                   </span>
                   <span className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1">

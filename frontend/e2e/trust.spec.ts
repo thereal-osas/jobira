@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCall, loginAs, testUsers } from "./helpers";
+import { apiCall, loginAs, seedVerifiedUpload, testUsers } from "./helpers";
 
 // Report texts include the run ID because the database outlives a test run.
 const cleanerReport = () => `E2E cleaner report ${testUsers().run}`;
@@ -10,12 +10,34 @@ test.describe.configure({ mode: "serial" });
 
 test.describe("verification, reports, profiles and moderation", () => {
   test("cleaner submits a document for verification", async ({ page }) => {
+    const { cleaner } = testUsers();
+
+    // Only the storage steps are faked: the tests have no S3 bucket. Sending the
+    // request for review goes to the real API.
+    const uploadId = seedVerifiedUpload(cleaner.id);
+    const headers = { "access-control-allow-origin": "*" };
+    await page.route("**/verifications/uploads/ticket", (route) =>
+      route.fulfill({
+        headers,
+        json: { upload_id: uploadId, upload_url: "https://storage.example.invalid/id.pdf", content_type: "application/pdf", expires_at: new Date(Date.now() + 300_000).toISOString() },
+      }),
+    );
+    let uploaded = false;
+    await page.route("https://storage.example.invalid/**", (route) => {
+      uploaded = route.request().method() === "PUT";
+      return route.fulfill({ headers, status: 200 });
+    });
+    await page.route("**/verifications/uploads/confirm", (route) => route.fulfill({ headers, json: { status: "verified" } }));
+
     await loginAs(page, "cleaner");
     await page.goto("/cleaner/verification");
     await page.getByLabel("Type").selectOption("id_check");
-    await page.getByLabel("Link to your document").fill("https://example.com/e2e-id.pdf");
+    await page.getByLabel("Your document").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("no") });
+    await expect(page.getByText("Choose a PDF, JPG or PNG file.")).toBeVisible();
+    await page.getByLabel("Your document").setInputFiles({ name: "id.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 e2e") });
     await page.getByRole("button", { name: "Send for review" }).click();
     await expect(page.getByText("ID check sent.")).toBeVisible();
+    expect(uploaded).toBe(true);
     await expect(page.locator("li", { hasText: "ID check" }).getByText("pending")).toBeVisible();
   });
 

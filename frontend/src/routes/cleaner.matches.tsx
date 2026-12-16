@@ -7,6 +7,7 @@ import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 import { Button } from "@/components/ui/button";
 import { applicationsApi, matchScoreApi, type MatchedJob } from "@/lib/api";
 import { ApplyForm } from "@/components/jobira/apply-form";
+import { jobCategory } from "@/lib/job-pulse";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cleaner/matches")({
@@ -91,7 +92,7 @@ function MatchedJobCard({ job, applied }: { job: MatchedJob; applied: boolean })
           <p className="mt-1 text-xs text-muted-foreground">
             <MapPin className="mr-1 inline h-3 w-3" aria-hidden="true" />
             {job.location} ·{" "}
-            {job.distance_miles != null ? `${job.distance_miles.toFixed(1)} mi away` : "Distance unknown"} · {job.job_type} · Budget £
+            {job.distance_miles != null ? `${job.distance_miles.toFixed(1)} mi away` : "Distance unknown"} · {jobCategory(job.job_type)} · Budget £
             {job.budget}
           </p>
           <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted-foreground">{job.description}</p>

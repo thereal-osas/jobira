@@ -19,6 +19,7 @@ import {
   type JobInvitation,
 } from "@/lib/api";
 import { errorMessage } from "@/lib/api-errors";
+import { jobCategory } from "@/lib/job-pulse";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cleaner/applications")({
@@ -346,7 +347,7 @@ function InvitationCard({ invite, applied }: { invite: JobInvitation; applied: b
           <h2 className="mt-2 font-display text-base font-bold">{job?.title ?? `Job #${invite.job_id}`}</h2>
           {job && (
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {job.location} · {job.job_type}
+              {job.location} · {jobCategory(job.job_type)}
               {!isOpen && <> · No longer accepting applications</>}
             </p>
           )}

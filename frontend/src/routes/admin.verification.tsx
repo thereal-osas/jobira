@@ -81,6 +81,8 @@ function VerificationQueue() {
                   >
                     Open document <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                   </a>
+                ) : !request.document_url ? (
+                  <p className="text-xs text-warning">Uploaded to private storage. It can't be opened from here yet, so view it in the storage bucket before deciding.</p>
                 ) : (
                   <p className="break-all text-xs text-warning">Not an https link, so it isn't opened from here: {request.document_url}</p>
                 )}

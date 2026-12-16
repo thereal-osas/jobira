@@ -49,7 +49,7 @@ func TestIntegration_TalentPoolProvenanceProtection(t *testing.T) {
 
 	if err != nil ||
 		database != "jobira_talent_test_20261212182541" ||
-		version != 78 || dirty {
+		version < 78 || dirty {
 		t.Fatalf("unsafe migration state: %v", err)
 	}
 

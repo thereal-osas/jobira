@@ -47,7 +47,7 @@ func TestDuoIntelligenceLive(t *testing.T) {
 		"SELECT version, dirty FROM public.schema_migrations",
 	).Scan(&version, &dirty)
 
-	if err != nil || dirty || (version != 74 && version != 78) {
+	if err != nil || dirty || version < 74 {
 		t.Fatalf("Migration guard failed: %d %v %v",
 			version, dirty, err)
 	}

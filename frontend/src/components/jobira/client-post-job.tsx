@@ -10,26 +10,25 @@ import {
   Check,
   CheckCircle2,
   FileText,
-  Flower2,
   Home,
   Info,
   KeyRound,
   Lightbulb,
   Loader2,
   MapPin,
-  MoreHorizontal,
   PoundSterling,
   Sparkles,
-  Wrench,
 } from "lucide-react";
 import { PortalTitle } from "./portal-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PaygCheckoutPanel, PostingLimitNotice } from "./billing";
-import { JobCategoryOptions } from "./job-category-options";
 import { selectClassName } from "./dialog";
 import { clientDashboardApi, companiesApi, jobsApi, type Job } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { jobCategory } from "@/lib/job-pulse";
+import { jobClassification, postableJobTypes, type PostableJobType } from "@/lib/job-posting";
 import { cn } from "@/lib/utils";
 
 const steps = [
@@ -38,17 +37,13 @@ const steps = [
   { title: "Review & post", hint: "Check and publish" },
 ];
 
-// The common services as tiles; "Other" opens the full list.
-const serviceTiles: { label: string; value: string; icon: LucideIcon }[] = [
-  { label: "Regular home clean", value: "Domestic cleaning", icon: Home },
-  { label: "Deep clean", value: "Deep clean", icon: Sparkles },
-  { label: "End of tenancy", value: "End of tenancy", icon: KeyRound },
-  { label: "Airbnb / short-let", value: "Airbnb turnover", icon: Bed },
-  { label: "Office & commercial", value: "Commercial cleaning", icon: Building2 },
-  { label: "Housekeeping", value: "Housekeeping", icon: Home },
-  { label: "Gardening", value: "Gardening", icon: Flower2 },
-  { label: "Handyman & repairs", value: "Handyman & repairs", icon: Wrench },
-];
+const serviceTiles: Record<PostableJobType, { label: string; icon: LucideIcon }> = {
+  domestic: { label: "Regular home clean", icon: Home },
+  deep_clean: { label: "Deep clean", icon: Sparkles },
+  end_of_tenancy: { label: "End of tenancy", icon: KeyRound },
+  airbnb: { label: "Airbnb / short-let", icon: Bed },
+  commercial: { label: "Office & commercial", icon: Building2 },
+};
 
 const timeSlots = ["Morning", "Afternoon", "Evening", "Flexible"] as const;
 const MAX_DESCRIPTION = 1000;
@@ -61,14 +56,14 @@ function inDays(days: number) {
 
 export function ClientPostJobPage() {
   const queryClient = useQueryClient();
-  const ids = { title: useId(), description: useId(), location: useId(), date: useId(), budget: useId(), postAs: useId(), other: useId() };
+  const { user } = useAuth();
+  const ids = { title: useId(), description: useId(), location: useId(), date: useId(), budget: useId(), postAs: useId() };
   const [step, setStep] = useState(0);
   const [published, setPublished] = useState<Job | null>(null);
-  const [showOther, setShowOther] = useState(false);
   const [form, setForm] = useState({
     title: "",
     description: "",
-    service: "Domestic cleaning",
+    service: "domestic" as PostableJobType,
     location: "",
     date: inDays(3),
     time: "Flexible" as (typeof timeSlots)[number],
@@ -81,6 +76,10 @@ export function ClientPostJobPage() {
   const companiesQuery = useQuery({ queryKey: ["companies", "mine"], queryFn: companiesApi.listMine });
   const postableCompanies = (companiesQuery.data ?? []).filter((m) => m.status === "active" && (m.role === "owner" || m.role === "admin"));
 
+  // Posting for a company is chosen in step two, so anyone who can do that sees
+  // the business types as well.
+  const jobTypes = postableJobTypes(user, postableCompanies.length > 0);
+
   const publish = useMutation({
     mutationFn: () =>
       jobsApi.create({
@@ -89,8 +88,7 @@ export function ClientPostJobPage() {
         // There are no date or time fields on a job yet, so they go in the description.
         description: [form.description.trim(), `Preferred date: ${form.date}`, `Preferred time: ${form.time}`].filter(Boolean).join("\n"),
         location: form.location.trim(),
-        job_type: form.service,
-        listing_type: "job",
+        ...jobClassification(form.service),
         budget: Number(form.budget),
       }),
     onSuccess: (job) => {
@@ -100,9 +98,12 @@ export function ClientPostJobPage() {
     },
   });
 
+  // The business types need a company unless the account itself is a business.
+  const canPostType = postableJobTypes(user, form.postAs !== "").some((type) => type.value === form.service);
+
   const stepErrors = [
     !form.title.trim() ? "Add a job title." : !form.description.trim() ? "Describe the job." : null,
-    !form.location.trim() ? "Add the location, including the postcode." : !(Number(form.budget) > 0) ? "Add a budget." : null,
+    !form.location.trim() ? "Add the location, including the postcode." : !(Number(form.budget) > 0) ? "Add a budget." : !canPostType ? "Choose your company under “Post as” for this type of work." : null,
     null,
   ];
   const [showErrors, setShowErrors] = useState(false);
@@ -215,11 +216,12 @@ export function ClientPostJobPage() {
               <fieldset>
                 <legend className="text-sm font-semibold">Type of work</legend>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-                  {serviceTiles.map((tile) => {
-                    const selected = !showOther && form.service === tile.value;
+                  {jobTypes.map((type) => {
+                    const tile = serviceTiles[type.value];
+                    const selected = form.service === type.value;
                     return (
                       <label
-                        key={tile.value}
+                        key={type.value}
                         className={cn(
                           "relative flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring",
                           selected ? "border-primary bg-primary/5 font-semibold" : "border-border hover:border-primary/40",
@@ -230,10 +232,7 @@ export function ClientPostJobPage() {
                           name="service"
                           className="sr-only"
                           checked={selected}
-                          onChange={() => {
-                            setShowOther(false);
-                            update("service", tile.value);
-                          }}
+                          onChange={() => update("service", type.value)}
                         />
                         <tile.icon className={cn("h-4 w-4 shrink-0", selected ? "text-brand-leaf" : "text-muted-foreground")} aria-hidden="true" />
                         {tile.label}
@@ -241,22 +240,7 @@ export function ClientPostJobPage() {
                       </label>
                     );
                   })}
-                  <label className={cn("flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm focus-within:ring-2 focus-within:ring-ring", showOther ? "border-primary bg-primary/5 font-semibold" : "border-border hover:border-primary/40")}>
-                    <input type="radio" name="service" className="sr-only" checked={showOther} onChange={() => setShowOther(true)} />
-                    <MoreHorizontal className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    Other
-                  </label>
                 </div>
-                {showOther && (
-                  <div className="mt-3 max-w-sm">
-                    <label htmlFor={ids.other} className="sr-only">
-                      Type of work
-                    </label>
-                    <select id={ids.other} className={selectClassName} value={form.service} onChange={(e) => update("service", e.target.value)}>
-                      <JobCategoryOptions current={form.service} />
-                    </select>
-                  </div>
-                )}
               </fieldset>
             </div>
           )}
@@ -401,7 +385,7 @@ export function ClientPostJobPage() {
 function Summary({ form, className, compact = false }: { form: { title: string; service: string; location: string; date: string; time: string; budget: string }; className?: string; compact?: boolean }) {
   const rows: [string, string][] = [
     ["Job", form.title || "—"],
-    ["Type of work", form.service],
+    ["Type of work", jobCategory(form.service)],
     ["Location", form.location || "—"],
     ["When", `${form.date ? new Date(form.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—"} · ${form.time}`],
     ["Budget", Number(form.budget) > 0 ? `£${form.budget}` : "—"],

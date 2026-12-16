@@ -48,7 +48,7 @@ func TestSmallTeamIntelligenceLive(t *testing.T) {
         FROM public.schema_migrations
     `).Scan(&version, &dirty)
 
-	if err != nil || (version != 74 && version != 78) || dirty {
+	if err != nil || version < 74 || dirty {
 		t.Fatalf("Unsafe migration state: %d %v %v",
 			version, dirty, err)
 	}

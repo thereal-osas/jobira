@@ -82,6 +82,8 @@ func TestIntegration_ConcurrentBookingClose(t *testing.T) {
 	_, err = db.ExecContext(ctx, `
 CREATE TABLE bookings (
 id BIGINT PRIMARY KEY,
+cleaner_id BIGINT NOT NULL,
+provider_company_id BIGINT,
 status TEXT NOT NULL,
 closure_status TEXT,
 client_confirmed_completion BOOLEAN,
@@ -125,8 +127,17 @@ created_at TIMESTAMPTZ,
 updated_at TIMESTAMPTZ
 );
 
-INSERT INTO bookings (id, status)
-VALUES (1, 'completed');
+-- Closing a booking also awards lifetime XP in the same transaction.
+CREATE TABLE repeat_booking_requests (
+id BIGSERIAL PRIMARY KEY,
+new_booking_id BIGINT
+);
+
+CREATE TABLE xp_ledger (LIKE public.xp_ledger INCLUDING ALL);
+CREATE TABLE xp_balances (LIKE public.xp_balances INCLUDING ALL);
+
+INSERT INTO bookings (id, cleaner_id, status)
+VALUES (1, 8, 'completed');
 `)
 	if err != nil {
 		t.Fatal(err)

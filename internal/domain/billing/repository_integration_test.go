@@ -265,8 +265,8 @@ func TestIntegration_SubscriptionPaymentRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if (migrationVersion != 65 && migrationVersion != 74 && migrationVersion != 78) || migrationDirty {
-		t.Fatal("expected clean migration 65, 74 or 78")
+	if migrationVersion < 65 || migrationDirty {
+		t.Fatal("expected clean migration 65 or later")
 	}
 
 	schema := fmt.Sprintf(

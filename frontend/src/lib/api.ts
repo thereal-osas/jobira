@@ -1,10 +1,16 @@
 export type UserRole = "client" | "cleaner" | "admin";
 
+// commercialpolicy.Family. It decides the account's role and what it can do,
+// and can't be changed after sign-up.
+export type AccountFamily = "household" | "business_client" | "solo" | "duo" | "small_team" | "company" | "recruiter";
+
 export interface UserPayload {
   id: number;
   full_name: string;
   email: string;
   role: UserRole;
+  /** Empty for older accounts that never chose one, and for admins. */
+  account_family?: AccountFamily | "";
   /** Short, memorable account ID, e.g. JB-7KQ4M. */
   public_code?: string;
   account_status?: string;
@@ -16,7 +22,7 @@ export interface RegisterRequest {
   full_name: string;
   email: string;
   password: string;
-  role: "client" | "cleaner";
+  account_family: AccountFamily;
 }
 
 export interface LoginRequest {
@@ -59,7 +65,8 @@ export interface CreateJobRequest {
   description: string;
   location: string;
   job_type: string;
-  listing_type?: string;
+  job_purpose: string;
+  listing_type: string;
   budget: number;
 }
 
@@ -1238,6 +1245,7 @@ export interface VerificationRequest {
   id: number;
   user_id: number;
   verification_type: string;
+  /** Empty for uploaded documents, which are stored privately. */
   document_url: string;
   status: "pending" | "approved" | "rejected";
   admin_notes: string;
@@ -1444,7 +1452,8 @@ export const jobsApi = {
         description: jobData.description,
         location: jobData.location,
         job_type: jobData.job_type,
-        listing_type: jobData.listing_type || "job",
+        job_purpose: jobData.job_purpose,
+        listing_type: jobData.listing_type,
         budget: Number(jobData.budget),
       }),
     });
@@ -2194,6 +2203,18 @@ export const notificationsApi = {
 // Allowed values from verifications.isAllowedVerficationType. What each type
 // requires (documents, expiry, audit) is pending decision #9, so the UI
 // treats them all the same way.
+// verifications.KYCUploadTicketResult
+export interface KycUploadTicket {
+  upload_id: number;
+  upload_url: string;
+  content_type: string;
+  expires_at: string;
+}
+
+// kycstorage: allowed document types and size.
+export const VERIFICATION_FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+export const VERIFICATION_MAX_BYTES = 10 * 1024 * 1024;
+
 export const VERIFICATION_TYPES = ["id_check", "dbs_check", "insurance"] as const;
 export type VerificationType = (typeof VERIFICATION_TYPES)[number];
 export type VerificationStatus = VerificationRequest["status"];
@@ -2551,8 +2572,18 @@ export function parseApiDate(value: string | null | undefined): Date | null {
 }
 
 export const verificationsApi = {
-  create: (data: { verification_type: VerificationType; document_url: string }) =>
-    request<VerificationRequest>("/verifications", jsonBody("POST", data)),
+  // Uploads the document to private storage, has the API check it, then sends
+  // it for review. The API only accepts documents uploaded this way.
+  submit: async (type: VerificationType, file: File): Promise<VerificationRequest> => {
+    const ticket = await request<KycUploadTicket>("/verifications/uploads/ticket", jsonBody("POST", { content_type: file.type, size_bytes: file.size }));
+
+    // Straight to storage with the signed URL: no Jobira token on this one.
+    const upload = await fetch(ticket.upload_url, { method: "PUT", headers: { "Content-Type": ticket.content_type }, body: file });
+    if (!upload.ok) throw new Error("The upload didn't finish. Please try again.");
+
+    await request<{ status: string }>("/verifications/uploads/confirm", jsonBody("POST", { upload_id: ticket.upload_id }));
+    return request<VerificationRequest>("/verifications", jsonBody("POST", { verification_type: type, upload_id: ticket.upload_id }));
+  },
   listMine: () => requestList<VerificationRequest>("/verifications/me"),
   get: (id: number) => request<VerificationRequest>(`/verifications/${id}`, { method: "GET" }),
 };

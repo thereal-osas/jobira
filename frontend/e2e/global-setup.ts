@@ -1,10 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { apiUrl, PASSWORD, USERS_FILE, type TestUsers } from "./helpers";
-
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { apiUrl, PASSWORD, repoRoot, USERS_FILE, type TestUsers } from "./helpers";
 
 async function api<T>(endpoint: string, init: RequestInit & { token?: string } = {}): Promise<T> {
   const response = await fetch(`${apiUrl}${endpoint}`, {

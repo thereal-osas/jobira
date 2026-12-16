@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { jobsApi, applicationsApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { jobCategory } from "@/lib/job-pulse";
 import { JobPulseCard, SaveJobButton } from "@/components/jobira/engagement";
 import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 
@@ -117,11 +118,11 @@ function JobsPage() {
     applyMutation.mutate();
   };
 
-  const formatPay = (budget: number, type: string) => {
+  const formatPay = (budget: number) => {
     if (budget <= 30) {
       return `£${budget} / hour`;
     }
-    return `£${budget} / ${type === "shift" ? "shift" : "job"}`;
+    return `£${budget} / job`;
   };
 
   return (
@@ -220,7 +221,7 @@ function JobsPage() {
                     title={item.title}
                     company={"Jobira client"}
                     location={item.location}
-                    pay={formatPay(item.budget, item.listing_type)}
+                    pay={formatPay(item.budget)}
                     selected={selectedIdx === index}
                     onClick={() => setSelectedIdx(index)}
                   />
@@ -257,10 +258,10 @@ function JobsPage() {
                     </span>
                     <span className="flex items-center gap-2">
                       <Clock className="h-4 w-4 text-brand-leaf" />
-                      {activeJob.job_type}
+                      {jobCategory(activeJob.job_type)}
                     </span>
                     <strong className="text-foreground">
-                      {formatPay(activeJob.budget, activeJob.listing_type)}
+                      {formatPay(activeJob.budget)}
                     </strong>
                   </div>
 

@@ -26,6 +26,7 @@ import {
   type SubscriptionState,
 } from "@/lib/billing";
 import { formatDateTime } from "@/lib/bookings";
+import { jobCategory } from "@/lib/job-pulse";
 import { cn } from "@/lib/utils";
 import { Dialog, FormError, FormField, selectClassName } from "./dialog";
 import { PortalTitle } from "./portal-shell";
@@ -368,7 +369,7 @@ function PendingPaymentJobs() {
             <div>
               <p className="font-semibold">{job.title}</p>
               <p className="text-xs text-muted-foreground">
-                {job.location} · {job.job_type}
+                {job.location} · {jobCategory(job.job_type)}
               </p>
             </div>
             <Button size="sm" onClick={() => setPaying(job)}>

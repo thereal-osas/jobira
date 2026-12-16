@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const apiUrl = (process.env.E2E_API_URL ?? "http://localhost:8080").replace(/\/+$/, "");
 export const PASSWORD = "E2e-Password-123!";
 export const USERS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), ".auth", "users.json");
@@ -23,6 +25,11 @@ export async function apiLogin(email: string): Promise<{ token: string; user: un
   });
   if (!response.ok) throw new Error(`login ${email} failed: ${response.status}`);
   return response.json();
+}
+
+/** Adds a checked document upload straight to the database (tests/e2eseed). */
+export function seedVerifiedUpload(userId: number): number {
+  return Number(execFileSync("go", ["run", "./tests/e2eseed", "-user", String(userId)], { cwd: repoRoot, encoding: "utf8" }).trim());
 }
 
 /** Signs in through the API and stores the session the way the app does. */

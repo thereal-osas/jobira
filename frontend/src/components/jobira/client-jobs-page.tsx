@@ -26,7 +26,7 @@ import { NextAvailableSummary } from "./availability";
 import { CreateBookingDialog } from "./bookings";
 import { PaygCheckoutDialog } from "./billing";
 import { JobMessagesDialog, JobPulseBadge } from "./engagement";
-import { Dialog, FormField, Notice } from "./dialog";
+import { Dialog, FormField, Notice, selectClassName } from "./dialog";
 import { ErrorState, StatePanel } from "./state-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +44,8 @@ import {
   type RankedOffer,
 } from "@/lib/api";
 import { errorMessage } from "@/lib/api-errors";
+import { jobCategory } from "@/lib/job-pulse";
+import { jobTypesWithSamePurpose } from "@/lib/job-posting";
 import { cn } from "@/lib/utils";
 import { CleanerCode } from "@/components/jobira/cleaner-name";
 
@@ -263,7 +265,7 @@ function JobRow({
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           <MapPin className="mr-1 inline h-3 w-3" aria-hidden="true" />
-          {job.location} · {job.job_type} · Budget £{job.budget}
+          {job.location} · {jobCategory(job.job_type)} · Budget £{job.budget}
         </p>
         {job.status === "pending_payment" && (
           <p className="mt-1 text-xs text-warning">Not published yet. It goes live once the posting fee is paid.</p>
@@ -331,6 +333,7 @@ function EditJobDialog({ job, onClose, onSaved }: { job: Job; onClose: () => voi
   const [description, setDescription] = useState(job.description);
   const [location, setLocation] = useState(job.location);
   const [jobType, setJobType] = useState(job.job_type);
+  const jobTypes = jobTypesWithSamePurpose(job.job_type);
   const [budget, setBudget] = useState(job.budget);
   const [error, setError] = useState<string | null>(null);
 
@@ -395,7 +398,15 @@ function EditJobDialog({ job, onClose, onSaved }: { job: Job; onClose: () => voi
         </FormField>
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField id="edit-type" label="Job type">
-            <Input id="edit-type" value={jobType} onChange={(e) => setJobType(e.target.value)} />
+            <select id="edit-type" className={selectClassName} value={jobType} onChange={(e) => setJobType(e.target.value)}>
+              {/* An older job can have a type the API no longer offers. */}
+              {!jobTypes.some((type) => type.value === jobType) && <option value={jobType}>{jobCategory(jobType)}</option>}
+              {jobTypes.map((type) => (
+                <option key={type.value} value={type.value}>
+                  {type.label}
+                </option>
+              ))}
+            </select>
           </FormField>
           <FormField id="edit-budget" label="Budget (£, whole pounds)">
             <NumberInput id="edit-budget" min={0} step={1} value={budget} onValueChange={setBudget} />

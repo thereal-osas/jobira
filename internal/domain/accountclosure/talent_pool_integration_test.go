@@ -53,7 +53,7 @@ func TestIntegration_ProtectedTalentPoolClosure(t *testing.T) {
 
 	if err != nil ||
 		database != "jobira_test" ||
-		version != 74 || dirty {
+		version < 74 || dirty {
 		t.Fatalf(
 			"Unsafe database state: %s %d %v %v",
 			database, version, dirty, err,

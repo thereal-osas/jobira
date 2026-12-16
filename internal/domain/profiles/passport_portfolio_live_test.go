@@ -65,7 +65,7 @@ func TestPassportPortfolioLive(t *testing.T) {
 
 	if err != nil ||
 		database != "jobira_test" ||
-		(version != 74 && version != 78) || dirty {
+		version < 74 || dirty {
 		t.Fatal("Unexpected acceptance database state", err)
 	}
 
@@ -96,10 +96,12 @@ func TestPassportPortfolioLive(t *testing.T) {
 			}
 		}
 
+		// Administrator accounts cannot be deleted (migration 81), so the
+		// admin fixture stays in the throwaway database.
 		for _, id := range users {
 			if _, err := db.ExecContext(
 				cleanupCtx,
-				`DELETE FROM users WHERE id = $1`, id,
+				`DELETE FROM users WHERE id = $1 AND role <> 'admin'`, id,
 			); err != nil {
 				t.Errorf("User cleanup: %v", err)
 			}

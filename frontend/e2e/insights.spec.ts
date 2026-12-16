@@ -29,9 +29,9 @@ test.describe("dashboards and insights", () => {
     await page.getByRole("button", { name: /Next step/ }).click();
     await expect(page.getByRole("alert")).toContainText("job title");
 
-    await page.getByLabel("Job title").fill(`E2E housekeeping ${Date.now()}`);
-    await page.getByLabel("Job description").fill("Weekly housekeeping for a two-bedroom flat.");
-    await page.getByText("Housekeeping", { exact: true }).click();
+    await page.getByLabel("Job title").fill(`E2E deep clean ${Date.now()}`);
+    await page.getByLabel("Job description").fill("Deep clean of a two-bedroom flat.");
+    await page.getByText("Deep clean", { exact: true }).click();
     await page.getByRole("button", { name: /Next step/ }).click();
 
     await page.getByLabel("Location").fill("12 Deansgate, M3 2BW");
@@ -39,10 +39,10 @@ test.describe("dashboards and insights", () => {
     await page.getByLabel("Budget").fill("45");
     await page.getByRole("button", { name: /Next step/ }).click();
 
-    await expect(page.getByText("Housekeeping").first()).toBeVisible();
+    await expect(page.getByText("Deep clean", { exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: "Publish job" }).click();
     // Live straight away, or waiting for a one-off posting fee if the free posts are used up.
-    await expect(page.getByText(/Your job is live|One step left to publish|free job post|limit/i).first()).toBeVisible();
+    await expect(page.getByText(/Your job is live|One step left to publish/)).toBeVisible();
   });
 
   test("client insights page", async ({ page }) => {
