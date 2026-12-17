@@ -84,6 +84,14 @@ func awardLifetimeCredentialTx(
 		return nil
 	}
 
+	// An approved ID check is what makes a professional verified. Other
+	// documents (DBS, right to work, insurance) only add points.
+	if credential == VerificationTypeID {
+		if err := markIdentityVerifiedTx(ctx, tx, userID); err != nil {
+			return err
+		}
+	}
+
 	_, err = reputationdomain.AwardLifetimeEventTx(
 		ctx,
 		tx,
@@ -92,6 +100,24 @@ func awardLifetimeCredentialTx(
 		reputationdomain.XPVerifiedCredential,
 		sourceID,
 	)
+
+	return err
+}
+
+// markIdentityVerifiedTx turns on the Verified badge. Someone without a
+// profile yet gets it when they create one (profiles.SQLRepository.Create).
+func markIdentityVerifiedTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	userID uint,
+) error {
+	_, err := tx.ExecContext(ctx, `
+        UPDATE cleaner_profiles
+        SET is_verified = TRUE,
+            verification_status = 'verified',
+            updated_at = NOW()
+        WHERE user_id = $1
+    `, userID)
 
 	return err
 }

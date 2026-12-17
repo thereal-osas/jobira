@@ -1,7 +1,9 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { Activity, Award, BarChart3, BellRing, Bookmark, BriefcaseBusiness, CalendarDays, Camera, ClipboardList, Clock, CreditCard, Flag, LayoutDashboard, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
+import { Activity, Award, BarChart3, BellRing, Bookmark, BriefcaseBusiness, CalendarDays, Camera, ClipboardList, Clock, CreditCard, Flag, LayoutDashboard, ShieldCheck, Sparkles, UserCheck, Users } from "lucide-react";
 import { JobPulseWidget } from "@/components/jobira/job-pulse-widget";
 import { PortalShell, type PortalNavItem } from "@/components/jobira/portal-shell";
+import { userWorkspaceType, WORKSPACE_WORDS } from "@/lib/account-families";
+import { useAuth } from "@/lib/auth-context";
 import { requireRole } from "@/lib/route-guards";
 
 const cleanerNavigation: PortalNavItem[] = [
@@ -35,9 +37,16 @@ export const Route = createFileRoute("/cleaner")({
 });
 
 function CleanerLayout() {
+  const { user } = useAuth();
+  const type = userWorkspaceType(user);
+  // Pairs and small teams get a page for the people they work with.
+  const navigation = type
+    ? [cleanerNavigation[0], { label: WORKSPACE_WORDS[type].nav, to: "/cleaner/team", icon: Users }, ...cleanerNavigation.slice(1)]
+    : cleanerNavigation;
+
   return (
     <PortalShell
-      navigation={cleanerNavigation}
+      navigation={navigation}
       context="Professional Workspace"
     >
       <Outlet />

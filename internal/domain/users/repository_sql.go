@@ -34,6 +34,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*User, error) {
 			suspended_by,
 			COALESCE(suspended_at::text, ''),
 			public_code,
+			COALESCE(account_family, ''),
 			created_at,
 			updated_at
 		FROM users
@@ -54,6 +55,7 @@ func (r *SQLRepository) GetByID(ctx context.Context, id uint) (*User, error) {
 		&suspendedBy,
 		&user.SuspendedAt,
 		&user.PublicCode,
+		&user.AccountFamily,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)

@@ -13,7 +13,7 @@ import (
 )
 
 func TestClientIPResolver(t *testing.T) {
-	resolve, err := ClientIPResolver([]string{"10.0.0.0/8", "192.0.2.1"})
+	resolve, err := ClientIPResolver([]string{"10.0.0.0/8", "192.0.2.1"}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -47,8 +47,43 @@ func TestClientIPResolver(t *testing.T) {
 	}
 }
 
+// Railway's X-Forwarded-For ends with its own edge address, so the visitor is
+// read from X-Real-IP there.
+func TestClientIPResolver_Header(t *testing.T) {
+	resolve, err := ClientIPResolver([]string{"100.64.0.0/10"}, "X-Real-IP")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	tests := []struct {
+		name   string
+		remote string
+		real   string
+		want   string
+	}{
+		{name: "trusted proxy", remote: "100.64.0.9:4000", real: "198.51.100.7", want: "198.51.100.7"},
+		{name: "untrusted remote ignores header", remote: "203.0.113.5:4000", real: "198.51.100.7", want: "203.0.113.5"},
+		{name: "missing header falls back to remote", remote: "100.64.0.9:4000", want: "100.64.0.9"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tt.remote
+			req.Header.Set("X-Forwarded-For", "198.51.100.7, 192.0.2.80")
+			if tt.real != "" {
+				req.Header.Set("X-Real-IP", tt.real)
+			}
+
+			if got := resolve(req); got != tt.want {
+				t.Fatalf("expected %s, got %s", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestClientIPResolver_InvalidEntry(t *testing.T) {
-	if _, err := ClientIPResolver([]string{"nope"}); err == nil {
+	if _, err := ClientIPResolver([]string{"nope"}, ""); err == nil {
 		t.Fatal("expected an error for an invalid proxy")
 	}
 }

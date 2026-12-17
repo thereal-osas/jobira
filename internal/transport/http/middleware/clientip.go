@@ -12,7 +12,11 @@ import (
 // client can't pick its own rate-limit key by sending the header directly.
 // trusted holds IPs or CIDRs, e.g. "10.0.0.0/8". With none, the remote
 // address is always used.
-func ClientIPResolver(trusted []string) (func(*http.Request) string, error) {
+//
+// header names a single-address header the trusted proxy always overwrites,
+// e.g. "X-Real-IP" on Railway, whose X-Forwarded-For also lists its own edge.
+// Empty means X-Forwarded-For.
+func ClientIPResolver(trusted []string, header string) (func(*http.Request) string, error) {
 	networks := make([]*net.IPNet, 0, len(trusted))
 
 	for _, entry := range trusted {
@@ -58,6 +62,14 @@ func ClientIPResolver(trusted []string) (func(*http.Request) string, error) {
 
 		remoteParsed := net.ParseIP(remote)
 		if remoteParsed == nil || !isTrusted(remoteParsed) {
+			return remote
+		}
+
+		if header != "" {
+			if ip := net.ParseIP(strings.TrimSpace(r.Header.Get(header))); ip != nil {
+				return ip.String()
+			}
+
 			return remote
 		}
 

@@ -41,7 +41,7 @@ function PostJobPage() {
   const [form, setForm] = useState({
     title: "Weekly home clean",
     location: "",
-    type: "domestic" as PostableJobType,
+    type: postableJobTypes(user)[0].value as PostableJobType,
     pay: "18",
     description: "We’re looking for a reliable professional to clean a two-bedroom home once a week.",
     requirements: "Home cleaning experience\nStrong attention to detail\nEligible to work in the UK",

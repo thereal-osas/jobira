@@ -1,6 +1,8 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { BarChart3, BriefcaseBusiness, Building2, CalendarDays, CreditCard, Heart, Flag, Home, PlusCircle, RotateCcw, Settings, Star, Users } from "lucide-react";
 import { PortalShell, type PortalNavItem } from "@/components/jobira/portal-shell";
+import { userWorkspaceType, WORKSPACE_WORDS } from "@/lib/account-families";
+import { useAuth } from "@/lib/auth-context";
 import { requireRole } from "@/lib/route-guards";
 
 const clientNavigation: PortalNavItem[] = [
@@ -22,5 +24,9 @@ const clientNavigation: PortalNavItem[] = [
 export const Route = createFileRoute("/client")({ beforeLoad: requireRole("client"), component: ClientLayout });
 
 function ClientLayout() {
-  return <PortalShell navigation={clientNavigation} context="Client workspace"><Outlet /></PortalShell>;
+  const { user } = useAuth();
+  const type = userWorkspaceType(user);
+  const navigation = clientNavigation.map((item) => (item.to === "/client/company" && type ? { ...item, label: WORKSPACE_WORDS[type].nav } : item));
+
+  return <PortalShell navigation={navigation} context={type ? "Business workspace" : "Client workspace"}><Outlet /></PortalShell>;
 }

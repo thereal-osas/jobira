@@ -20,6 +20,7 @@ func TestRestrictedAdminPermissionAcceptance(t *testing.T) {
 		{"media_moderate", MediaModerate, true},
 		{"subscription_status", SubscriptionStatusRead, true},
 		{"operations_analytics", OperationalAnalyticsRead, true},
+		{"verifications_review", VerificationsReview, true},
 		{"revenue_denied", "analytics.revenue.read", false},
 		{"financial_denied", "analytics.financial.read", false},
 		{"stripe_denied", "stripe.read", false},

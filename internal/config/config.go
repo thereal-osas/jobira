@@ -39,6 +39,10 @@ type Config struct {
 	// X-Forwarded-For header is believed when rate limiting.
 	TrustedProxies []string
 
+	// ClientIPHeader is read instead of X-Forwarded-For when the trusted proxy
+	// puts the visitor's address in its own header (Railway: X-Real-IP).
+	ClientIPHeader string
+
 	// Requests per minute per client, and separately for the Stripe webhook.
 	RateLimitPerMinute        int
 	WebhookRateLimitPerMinute int
@@ -154,6 +158,8 @@ func Load() Config {
 		os.Getenv("TRUSTED_PROXIES"),
 	)
 
+	clientIPHeader := strings.TrimSpace(os.Getenv("CLIENT_IP_HEADER"))
+
 	rateLimitPerMinute := parsePositiveInt("RATE_LIMIT_PER_MINUTE", 100)
 	webhookRateLimitPerMinute := parsePositiveInt("WEBHOOK_RATE_LIMIT_PER_MINUTE", 300)
 
@@ -248,6 +254,7 @@ func Load() Config {
 		CORSAllowedOrigins:    corsAllowedOrigins,
 		FrontendURL:           frontendURL,
 		TrustedProxies:        trustedProxies,
+		ClientIPHeader:        clientIPHeader,
 
 		RateLimitPerMinute:        rateLimitPerMinute,
 		WebhookRateLimitPerMinute: webhookRateLimitPerMinute,

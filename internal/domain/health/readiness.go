@@ -11,7 +11,7 @@ import (
 
 // expectedMigrationVersion must match the newest file in migrations/;
 // TestExpectedMigrationVersionIsLatest fails when it falls behind.
-const expectedMigrationVersion = 84
+const expectedMigrationVersion = 86
 
 type ReadinessHandler struct {
 	db      *sql.DB

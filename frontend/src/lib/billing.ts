@@ -11,11 +11,12 @@ export const planTypeLabels: Record<string, string> = {
   small_team: "Small Team",
   company: "Cleaning Company",
   recruiter: "Recruiter / Agency",
+  business_client: "Property Business",
 };
 
 // Who each plan's role_type is aimed at, in display order.
 export const planAudiences = [
-  { roleType: "client", label: "Households" },
+  { roleType: "client", label: "Households & businesses" },
   { roleType: "cleaner", label: "Professionals & teams" },
   { roleType: "company", label: "Companies" },
   { roleType: "recruiter", label: "Recruiters" },
@@ -73,11 +74,12 @@ export function subscriptionState(subscription: UserSubscription | null | undefi
 }
 
 export const paygJobTypes: { value: PaygJobType; label: string }[] = [
-  { value: "domestic", label: "Domestic cleaning" },
+  { value: "domestic", label: "Housekeeping & domestic cleaning" },
   { value: "deep_clean", label: "Deep clean" },
   { value: "end_of_tenancy", label: "End of tenancy" },
   { value: "airbnb", label: "Airbnb turnover" },
   { value: "commercial", label: "Commercial cleaning" },
+  { value: "recruitment", label: "Recruitment" },
 ];
 
 // Jobs store a free-text job_type. Return the matching posting-fee
@@ -91,7 +93,8 @@ export function paygJobTypeFor(jobType: string): PaygJobType | null {
   if (/airbnb|turnover/.test(value)) return "airbnb";
   if (/commercial|office/.test(value)) return "commercial";
   if (/deep/.test(value)) return "deep_clean";
-  if (/domestic|home|regular/.test(value)) return "domestic";
+  if (/recruit/.test(value)) return "recruitment";
+  if (/domestic|home|housekeep|regular/.test(value)) return "domestic";
   return null;
 }
 

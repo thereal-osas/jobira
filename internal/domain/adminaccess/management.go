@@ -32,7 +32,7 @@ type UpdateRequest struct {
 }
 
 func validatePermissions(permissions []Permission) error {
-	if len(permissions) > 12 {
+	if len(permissions) > 13 {
 		return ErrInvalidManagementInput
 	}
 

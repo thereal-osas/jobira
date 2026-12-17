@@ -274,6 +274,12 @@ function JobsPage() {
                     <JobPulseCard jobId={activeJob.id} />
                   </div>
 
+                  {activeJob.job_type === "recruitment" && (activeJob.vacancy_count ?? 0) > 0 && (
+                    <p className="mt-4 text-sm font-semibold">
+                      {activeJob.vacancy_count === 1 ? "1 vacancy" : `${activeJob.vacancy_count} vacancies`}
+                    </p>
+                  )}
+
                   <h3 className="mt-6 font-display font-semibold">About the role</h3>
                   <p className="mt-3 text-sm leading-7 text-muted-foreground">
                     {activeJob.description}
@@ -283,7 +289,7 @@ function JobsPage() {
                   <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
                     <li>• Reliable, professional, and friendly attitude</li>
                     <li>• Relevant experience for the work described</li>
-                    <li>• Eligibility to work in the UK</li>
+                    <li>• {activeJob.requires_right_to_work ? "An approved right to work check on Jobira" : "Eligibility to work in the UK"}</li>
                   </ul>
 
                   {/* Apply action */}

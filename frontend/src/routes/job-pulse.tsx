@@ -9,6 +9,7 @@ import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 import { Button } from "@/components/ui/button";
 import { matchScoreApi, type Job } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { portalPathForRole } from "@/lib/route-guards";
 import { dailyTrend, fetchOpenJobs, jobArea, jobCategory, summariseMarket, timeAgo, type MarketPulse } from "@/lib/job-pulse";
 import { DonutChart } from "@/components/jobira/charts";
 import { cn } from "@/lib/utils";
@@ -359,17 +360,18 @@ function RecentJobs({ jobs }: { jobs: Job[] }) {
 
 function AlertsCard() {
   const { user } = useAuth();
+  const hiring = user != null && portalPathForRole(user.role) === "/client";
 
   const content =
     user?.role === "cleaner"
       ? { copy: "Get notified when new jobs match the work you do and where you want it.", action: "Turn on alerts", to: "/cleaner/alerts" as const }
-      : user?.role === "client"
+      : hiring
         ? { copy: "Demand is moving fast. Post your job and let local professionals come to you.", action: "Post a job", to: "/client/post-job" as const }
         : { copy: "Create a free account to get notified when new opportunities match what you do.", action: "Get started", to: "/register" as const };
 
   return (
     <section className="dashboard-card flex flex-col p-5">
-      <SectionTitle icon={Bell}>{user?.role === "client" ? "Hiring?" : "Set alerts"}</SectionTitle>
+      <SectionTitle icon={Bell}>{hiring ? "Hiring?" : "Set alerts"}</SectionTitle>
       <p className="mb-4 mt-3 text-sm text-muted-foreground">{content.copy}</p>
       <Button asChild variant="outline" className="mt-auto self-start">
         <Link to={content.to}>

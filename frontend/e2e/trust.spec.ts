@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCall, loginAs, seedVerifiedUpload, testUsers } from "./helpers";
+import { apiCall, loginAs, PASSWORD, seedVerifiedUpload, testUsers } from "./helpers";
 
 // Report texts include the run ID because the database outlives a test run.
 const cleanerReport = () => `E2E cleaner report ${testUsers().run}`;
@@ -38,19 +38,18 @@ test.describe("verification, reports, profiles and moderation", () => {
     await page.getByRole("button", { name: "Send for review" }).click();
     await expect(page.getByText("ID check sent.")).toBeVisible();
     expect(uploaded).toBe(true);
-    await expect(page.locator("li", { hasText: "ID check" }).getByText("pending")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Your requests" }).getByText("pending")).toBeVisible();
   });
 
-  test("admin approves it and turns on the profile badge", async ({ page }) => {
+  test("admin approves the ID, which verifies the cleaner", async ({ page }) => {
     const { cleaner } = testUsers();
     await loginAs(page, "admin");
     await page.goto("/admin/verification");
     const card = page.locator("li", { hasText: `user #${cleaner.id}` }).first();
     await card.getByRole("button", { name: "Approve" }).click();
     await page.getByLabel(/Note/).fill("Checked in e2e");
-    await expect(page.getByLabel(/Also show the Verified badge/)).toBeChecked();
     await page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-    await expect(page.getByText(/approved\. Their profile now shows as verified\./)).toBeVisible();
+    await expect(page.getByText(/approved\. They're now verified\./)).toBeVisible();
   });
 
   test("cleaner sees the decision and the verified status", async ({ page }) => {
@@ -132,6 +131,38 @@ test.describe("verification, reports, profiles and moderation", () => {
 });
 
 test.describe("admin tools", () => {
+  test("a restricted admin can only check documents", async ({ page, browser }) => {
+    const { cleaner } = testUsers();
+    const stamp = Date.now();
+    const email = `e2e-reviewer-${stamp}@test.jobira`;
+    await loginAs(page, "admin");
+    await page.goto("/admin/team");
+    await page.getByRole("button", { name: "Add an admin" }).click();
+    await page.getByLabel("Full name").fill(`Robin Reviewer ${stamp}`);
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Add admin", exact: true }).click();
+    await expect(page.getByText(/can now sign in and check documents/)).toBeVisible();
+    await expect(page.locator("li", { hasText: email })).toContainText("Can check verification documents");
+
+    const context = await browser.newContext();
+    const reviewer = await context.newPage();
+    await reviewer.goto("/login");
+    await reviewer.getByLabel("Email").fill(email);
+    await reviewer.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await reviewer.getByRole("button", { name: /Sign In/ }).click();
+    await expect(reviewer).toHaveURL(/\/admin\/verification$/);
+    await reviewer.getByRole("tab", { name: "All requests" }).click();
+    const card = reviewer.locator("li", { hasText: `user #${cleaner.id}` }).first();
+    // The tests have no S3 bucket, so the real API says storage isn't set up.
+    await card.getByRole("button", { name: "Open document" }).click();
+    await expect(card.getByText("Document storage isn't set up on this server yet.")).toBeVisible();
+    await reviewer.goto("/admin/users");
+    await expect(reviewer).toHaveURL(/\/admin\/verification$/);
+    await expect(reviewer.getByRole("link", { name: "Users" })).toHaveCount(0);
+    await context.close();
+  });
+
   test("dashboard shows live numbers", async ({ page }) => {
     await loginAs(page, "admin");
     await page.goto("/admin");
@@ -172,7 +203,7 @@ test.describe("admin tools", () => {
   test("plans and reputation pages load", async ({ page }) => {
     await loginAs(page, "admin");
     await page.goto("/admin/settings");
-    await expect(page.getByRole("table", { name: "Subscription plans" })).toContainText("Household Monthly");
+    await expect(page.getByRole("table", { name: "Subscription plans" })).toContainText("Household Standard Monthly");
     await page.goto("/admin/reputation");
     await expect(page.getByRole("heading", { name: "Reputation" })).toBeVisible();
   });

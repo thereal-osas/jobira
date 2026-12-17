@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, Loader2, ShieldCheck } from "lucide-react";
+import { BadgeCheck, CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
 import { PortalTitle } from "@/components/jobira/portal-shell";
 import { FormError, FormField, Notice, selectClassName, type NoticeValue } from "@/components/jobira/dialog";
 import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
@@ -10,6 +10,7 @@ import { formatDate, verificationTypeLabels } from "@/lib/trust";
 import { Button } from "@/components/ui/button";
 import { profilesApi, verificationsApi, VERIFICATION_FILE_TYPES, VERIFICATION_MAX_BYTES, VERIFICATION_TYPES, type VerificationRequest, type VerificationType } from "@/lib/api";
 import { errorMessage, isApiErrorStatus } from "@/lib/api-errors";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/cleaner/verification")({
   head: () => ({ meta: [{ title: "Verification | Jobira" }, { name: "description", content: "Get verified on Jobira so clients can book you with confidence." }] }),
@@ -17,9 +18,16 @@ export const Route = createFileRoute("/cleaner/verification")({
 });
 
 const profileBadge: Record<string, string> = {
-  verified: "Verified. Clients see a Verified badge on your profile.",
-  rejected: "Not verified. Check the notes on your requests below, then submit again.",
-  pending: "Not verified yet.",
+  verified: "You're verified. Clients see a Verified badge on your profile.",
+  rejected: "Not verified. Check the notes on your requests below, then send your ID again.",
+  pending: "Not verified yet. Send your ID to get the Verified badge.",
+};
+
+const documentHelp: Record<VerificationType, string> = {
+  id_check: "Passport, driving licence or residence permit.",
+  right_to_work: "Some clients and recruiters only accept people who have this.",
+  dbs_check: "Reassures clients who need help in homes with children or vulnerable adults.",
+  insurance: "Your public liability insurance certificate.",
 };
 
 function VerificationPage() {
@@ -31,7 +39,7 @@ function VerificationPage() {
 
   return (
     <>
-      <PortalTitle title="Verification" description="Send a document for the Jobira team to check. Verified cleaners rank higher and win more work." />
+      <PortalTitle title="Verification" description="Your ID is all you need to get verified. Anything else you add is optional, but it earns you points and builds trust with clients." />
 
       <section className="dashboard-card flex items-start gap-3 p-5">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-soft-green text-brand-leaf">
@@ -48,6 +56,8 @@ function VerificationPage() {
       </section>
 
       {notice && <Notice notice={notice} onDismiss={() => setNotice(null)} />}
+
+      {requests.isSuccess && <DocumentChecklist requests={requests.data} />}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,360px)_1fr]">
         <SubmitVerification
@@ -81,6 +91,44 @@ function VerificationPage() {
         </section>
       </div>
     </>
+  );
+}
+
+// The best standing of each document: approved beats waiting beats rejected.
+function DocumentChecklist({ requests }: { requests: VerificationRequest[] }) {
+  const statusOf = (type: VerificationType) => {
+    const statuses = requests.filter((r) => r.verification_type === type).map((r) => r.status);
+    return (["approved", "pending", "rejected"] as const).find((status) => statuses.includes(status)) ?? null;
+  };
+
+  return (
+    <section className="dashboard-card mt-4 p-5" aria-labelledby="document-checklist">
+      <h2 id="document-checklist" className="font-display font-semibold">
+        What you can send
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">Each approved document adds points to your Jobira level.</p>
+      <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+        {VERIFICATION_TYPES.map((type) => {
+          const status = statusOf(type);
+          const required = type === "id_check";
+          return (
+            <li key={type} className="flex items-start gap-3 rounded-lg border border-border p-3 text-sm">
+              <CheckCircle2 className={cn("mt-0.5 h-4 w-4 shrink-0", status === "approved" ? "text-brand-leaf" : "text-muted-foreground/40")} aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2 font-semibold">
+                  {verificationTypeLabels[type]}
+                  <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", required ? "bg-accent/10 text-accent" : "bg-secondary text-muted-foreground")}>
+                    {required ? "Required" : "Optional"}
+                  </span>
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{documentHelp[type]}</p>
+              </div>
+              {status ? <StatusPill status={status} /> : <span className="text-xs text-muted-foreground">Not sent</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -148,7 +196,7 @@ function SubmitVerification({ pendingTypes, onSubmitted }: { pendingTypes: strin
         <select id={typeId} className={selectClassName} value={type} onChange={(e) => setType(e.target.value as VerificationType)}>
           {VERIFICATION_TYPES.map((value) => (
             <option key={value} value={value}>
-              {verificationTypeLabels[value]}
+              {verificationTypeLabels[value]} ({value === "id_check" ? "required" : "optional"})
             </option>
           ))}
         </select>
@@ -184,7 +232,7 @@ function SubmitVerification({ pendingTypes, onSubmitted }: { pendingTypes: strin
         {submit.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
         Send for review
       </Button>
-      <p className="text-[11px] leading-4 text-muted-foreground">Your document is stored privately. Only the Jobira team can see it.</p>
+      <p className="text-[11px] leading-4 text-muted-foreground">Your document is stored privately. Only the few Jobira admins who check documents can open it.</p>
     </form>
   );
 }

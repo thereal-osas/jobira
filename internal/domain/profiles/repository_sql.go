@@ -21,6 +21,18 @@ func NewSQLRepository(db *sql.DB) *SQLRepository {
 	}
 }
 
+// hasApprovedIDCheck is true when user $1 has an ID check approved by an
+// admin. That alone makes a professional verified.
+const hasApprovedIDCheck = `EXISTS (
+			SELECT 1
+			FROM verification_requests
+			WHERE user_id = $1
+			  AND company_id IS NULL
+			  AND verification_type = 'id_check'
+			  AND status = 'approved'
+			  AND (expires_at IS NULL OR expires_at > NOW())
+		)`
+
 func (r *SQLRepository) Create(ctx context.Context, profile *CleanerProfile) error {
 	query := `
 		INSERT INTO cleaner_profiles (
@@ -43,7 +55,11 @@ func (r *SQLRepository) Create(ctx context.Context, profile *CleanerProfile) err
 			created_at,
 			updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+			$15 OR approved_id.present,
+			CASE WHEN approved_id.present THEN 'verified' ELSE $16 END,
+			$17, $18
+		FROM (SELECT ` + hasApprovedIDCheck + ` AS present) approved_id
 		RETURNING id
 	`
 
@@ -249,6 +265,20 @@ func (r *SQLRepository) UpdateVerificationStatus(ctx context.Context, userID uin
 	}
 	if err != nil {
 		return err
+	}
+
+	if verified {
+		var identityChecked bool
+
+		if err := tx.QueryRowContext(
+			ctx, "SELECT "+hasApprovedIDCheck, userID,
+		).Scan(&identityChecked); err != nil {
+			return err
+		}
+
+		if !identityChecked {
+			return ErrIdentityCheckRequired
+		}
 	}
 
 	result, err := tx.ExecContext(ctx, `

@@ -15,9 +15,15 @@ func IsOperationsPath(path string) bool {
 }
 
 func allowedOperationsRequest(method, path string) bool {
+	if allowedVerificationRequest(method, path) {
+		return true
+	}
+
 	if method == http.MethodGet {
 		switch path {
-		case "/admin/operations/me",
+		// The app reads the signed-in account on every load.
+		case "/user/me",
+			"/admin/operations/me",
 			"/admin/operations/users",
 			"/admin/operations/jobs",
 			"/admin/operations/applications",
@@ -66,6 +72,43 @@ func allowedOperationsRequest(method, path string) bool {
 		return parts[5] == "flag"
 	case "reports":
 		return parts[5] == "review" || parts[5] == "resolve" || parts[5] == "dismiss"
+	}
+
+	return false
+}
+
+// allowedVerificationRequest lets restricted admins reach the document review
+// queue. The routes themselves still require the verifications.review
+// permission.
+func allowedVerificationRequest(method, path string) bool {
+	const prefix = "/admin/verifications"
+
+	if !strings.HasPrefix(path, prefix) {
+		return false
+	}
+
+	rest := strings.TrimPrefix(path, prefix)
+
+	if method == http.MethodGet &&
+		(rest == "" || rest == "/" || rest == "/pending") {
+		return true
+	}
+
+	parts := strings.Split(rest, "/")
+
+	if len(parts) < 2 || parts[0] != "" {
+		return false
+	}
+
+	if id, err := strconv.ParseUint(parts[1], 10, 64); err != nil || id == 0 {
+		return false
+	}
+
+	switch method {
+	case http.MethodPatch:
+		return len(parts) == 2
+	case http.MethodGet:
+		return len(parts) == 3 && parts[2] == "document"
 	}
 
 	return false

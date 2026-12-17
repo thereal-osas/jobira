@@ -20,6 +20,8 @@ const roleLabels: Record<string, string> = {
   admin: "Administrator",
   cleaner: "Professional",
   client: "Client",
+  company: "Cleaning company",
+  recruiter: "Recruiter",
 };
 
 function initialsFor(fullName: string | undefined): string {
@@ -33,7 +35,9 @@ function initialsFor(fullName: string | undefined): string {
     .toUpperCase();
 }
 
-export function PortalShell({ children, navigation, context }: { children: ReactNode; navigation: PortalNavItem[]; context: string }) {
+// `inbox={false}` hides messages and notifications, which restricted admins
+// can't use.
+export function PortalShell({ children, navigation, context, inbox = true }: { children: ReactNode; navigation: PortalNavItem[]; context: string; inbox?: boolean }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useRouterState({ select: (state) => state.location });
   const path = location.pathname;
@@ -60,7 +64,7 @@ export function PortalShell({ children, navigation, context }: { children: React
         return [];
       }
     },
-    enabled: Boolean(user),
+    enabled: Boolean(user) && inbox,
     refetchInterval: 60000,
   });
 
@@ -72,7 +76,7 @@ export function PortalShell({ children, navigation, context }: { children: React
   const { data: unreadCount = 0 } = useQuery({
     queryKey: ["notifications", "count"],
     queryFn: notificationsApi.countUnread,
-    enabled: Boolean(user),
+    enabled: Boolean(user) && inbox,
     refetchInterval: 60000,
   });
 
@@ -106,14 +110,14 @@ export function PortalShell({ children, navigation, context }: { children: React
     <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[232px] flex-col border-r border-sidebar-border bg-sidebar p-4 transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0", mobileOpen ? "translate-x-0" : "-translate-x-full")}>
       <div className="flex items-center justify-between"><Logo compact /><Button className="lg:hidden" variant="ghost" size="icon" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X /></Button></div>
       <p className="mt-7 px-3 text-[0.62rem] font-extrabold uppercase tracking-[0.16em] text-muted-foreground">{context}</p>
-      <nav className="mt-3 space-y-1" aria-label={`${context} navigation`}>{navigation.map((item, index) => {
+      <nav className="-mx-1 mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto px-1" aria-label={`${context} navigation`}>{navigation.map((item, index) => {
         const firstExactMatch = navigation.findIndex((candidate) => candidate.to === path) === index;
         // A portal home link (/admin, /client, /cleaner) only lights up on its own page.
         const isPortalHome = item.to === "/admin" || item.to === "/client" || item.to === "/cleaner";
         const active = firstExactMatch || (!isPortalHome && path.startsWith(item.to));
         return <Link key={`${item.label}-${item.to}`} to={item.to} onClick={() => setMobileOpen(false)} className={cn("flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground", active && "bg-sidebar-accent text-sidebar-accent-foreground")}><item.icon className="h-4 w-4" />{item.label}</Link>;
       })}</nav>
-      <div className="mt-auto rounded-md border border-sidebar-border bg-sidebar-accent/55 p-4"><p className="font-display text-sm font-semibold">A fairer future, together.</p><p className="mt-2 text-xs leading-5 text-muted-foreground">Connecting people, creating opportunities, building brighter communities.</p></div>
+      <div className="mt-3 shrink-0 rounded-md border border-sidebar-border bg-sidebar-accent/55 p-4 [@media(max-height:800px)]:hidden"><p className="font-display text-sm font-semibold">A fairer future, together.</p><p className="mt-2 text-xs leading-5 text-muted-foreground">Connecting people, creating opportunities, building brighter communities.</p></div>
     </aside>
     {mobileOpen && <button className="fixed inset-0 z-40 bg-foreground/20 lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation overlay" />}
     <div className="min-w-0">
@@ -123,6 +127,8 @@ export function PortalShell({ children, navigation, context }: { children: React
         <div className="ml-auto flex items-center gap-1 sm:gap-2">
           <ThemeButton />
           
+          {inbox && (
+          <>
           {/* Messages Button */}
           <Button
             variant="ghost"
@@ -211,6 +217,8 @@ export function PortalShell({ children, navigation, context }: { children: React
               </>
             )}
           </div>
+          </>
+          )}
           <div className="ml-1 flex items-center gap-2 border-l border-border pl-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-secondary text-xs font-bold">{displayInitials}</div>
             <div className="hidden sm:block">

@@ -870,7 +870,9 @@ func (a *App) registerRoutes() {
 
 	verificationsHandler := verificationsdomain.NewHandler(verificationsService)
 
-	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, adminOnlyMiddleware)
+	// Super admins, plus restricted admins given verifications.review.
+	verificationReviewers := adminaccessdomain.RequirePermission(adminAccessRepo, adminaccessdomain.VerificationsReview)
+	verificationsdomain.RegisterRoutes(a.R, verificationsHandler, authMiddleware, verificationReviewers)
 
 	const dbsClientAccessReleased = true
 	if dbsClientAccessReleased {
@@ -889,6 +891,17 @@ func (a *App) registerRoutes() {
 			log.Printf("KYC S3 configuration unavailable: %v", err)
 		} else {
 			kycS3Client := s3.NewFromConfig(kycAWSCfg)
+
+			// Short-lived links for admins reviewing documents.
+			kycDownloadSigner, err := kycstorage.NewS3DownloadSigner(
+				s3.NewPresignClient(kycS3Client),
+				a.Cfg.KYCS3Bucket,
+			)
+			if err != nil {
+				log.Printf("KYC S3 download signer unavailable: %v", err)
+			} else {
+				verificationsService.SetDocumentLinker(kycDownloadSigner)
+			}
 
 			kycSigner, err := kycstorage.NewS3Signer(
 				s3.NewPresignClient(kycS3Client),

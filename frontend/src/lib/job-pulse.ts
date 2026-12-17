@@ -97,7 +97,8 @@ const categoryPatterns: [RegExp, string][] = [
   [/airbnb|turnover|short[- ]?let/, "Airbnb turnover"],
   [/deep/, "Deep clean"],
   [/commercial|office/, "Commercial cleaning"],
-  [/housekeep/, "Housekeeping"],
+  [/recruit/, "Recruitment"],
+  [/housekeep/, "Housekeeping & domestic cleaning"],
   [/letting|estate|agent/, "Estate & letting agent"],
   [/property/, "Property management"],
   [/handy|repair/, "Handyman & repairs"],
@@ -105,7 +106,7 @@ const categoryPatterns: [RegExp, string][] = [
   [/laundry|ironing/, "Laundry & ironing"],
   [/care|companion/, "Home help & care"],
   [/child|nanny|babysit/, "Childcare & nanny"],
-  [/domestic|home|regular|clean/, "Domestic cleaning"],
+  [/domestic|home|regular|clean/, "Housekeeping & domestic cleaning"],
 ];
 
 // Jobs store job_type as free text; group the common spellings together.

@@ -18,6 +18,7 @@ func TestRestrictedSessionIsolation(t *testing.T) {
 		{"operations_users", RestrictedRole, "/admin/operations/users", 204},
 		{"operations_jobs", RestrictedRole, "/admin/operations/jobs", 204},
 		{"operations_applications", RestrictedRole, "/admin/operations/applications", 204},
+		{"own_account", RestrictedRole, "/user/me", 204},
 		{"financial_dashboard", RestrictedRole, "/admin/command-centre", 403},
 		{"financial_analytics", RestrictedRole, "/admin/analytics/revenue", 403},
 		{"billing", RestrictedRole, "/billing/portal", 403},

@@ -2,6 +2,7 @@ import { parseApiDate, type ReportType, type VerificationType } from "./api";
 
 export const verificationTypeLabels: Record<VerificationType, string> = {
   id_check: "ID check",
+  right_to_work: "Right to work",
   dbs_check: "DBS check",
   insurance: "Insurance",
 };

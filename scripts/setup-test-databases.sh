@@ -23,11 +23,4 @@ INSERT INTO users (full_name, email, password_hash, role, account_family, accoun
 VALUES ('Solo Test Fixture', 'solo-fixture@example.invalid', 'not-a-password', 'cleaner', 'solo', 'active');
 SQL
 
-# Standard and premium plans ship inactive until their Stripe prices are set.
-# The Talent Pool tests need them switched on.
-psql -v ON_ERROR_STOP=1 -q -d "$talent_db" <<'SQL'
-UPDATE subscription_plans SET is_active = TRUE
-WHERE subscription_tier IN ('standard', 'premium');
-SQL
-
 echo "Test databases ready."

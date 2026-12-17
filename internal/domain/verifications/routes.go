@@ -10,7 +10,7 @@ func RegisterRoutes(
 	r chi.Router,
 	handler *Handler,
 	authMiddleware func(http.Handler) http.Handler,
-	adminOnlyMiddleware func(http.Handler) http.Handler,
+	reviewerMiddleware func(http.Handler) http.Handler,
 ) {
 	r.Route("/verifications", func(r chi.Router) {
 		r.Use(authMiddleware)
@@ -29,10 +29,11 @@ func RegisterRoutes(
 
 	r.Route("/admin/verifications", func(r chi.Router) {
 		r.Use(authMiddleware)
-		r.Use(adminOnlyMiddleware)
+		r.Use(reviewerMiddleware)
 
 		r.Get("/", handler.ListAll)
 		r.Get("/pending", handler.ListPending)
+		r.Get("/{requestID}/document", handler.OpenDocument)
 		r.Patch("/{requestID}", handler.Review)
 	})
 }

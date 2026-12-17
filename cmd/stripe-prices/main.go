@@ -14,10 +14,10 @@ import (
 )
 
 // Writes Stripe price IDs to the active subscription plans of one
-// environment. Plans are matched by plan_type and billing_interval
+// environment. Plans are matched by plan_type, tier and billing_interval
 // because plan IDs differ between databases.
 //
-//	STRIPE_PRICE_IDS="household:monthly=price_...,household:annual=price_..." \
+//	STRIPE_PRICE_IDS="household:standard:monthly=price_...,household:premium:annual=price_..." \
 //	DATABASE_URL=postgres://... go run ./cmd/stripe-prices
 func main() {
 	// Settings come from the environment; a .env file fills in anything unset.

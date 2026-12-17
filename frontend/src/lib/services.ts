@@ -30,9 +30,9 @@ export function serviceLabel(value: string): string {
 // pay-as-you-go posting fees are priced per cleaning category
 // (see paygJobTypeFor in lib/billing.ts).
 export const JOB_CATEGORIES = [
-  { group: "Cleaning", options: ["Domestic cleaning", "Deep clean", "End of tenancy", "Commercial cleaning", "Airbnb turnover"] },
+  { group: "Cleaning", options: ["Housekeeping & domestic cleaning", "Deep clean", "End of tenancy", "Commercial cleaning", "Airbnb turnover"] },
   {
     group: "Other services",
-    options: ["Housekeeping", "Estate & letting agent", "Property management", "Handyman & repairs", "Gardening", "Laundry & ironing", "Home help & care", "Childcare & nanny"],
+    options: ["Recruitment", "Estate & letting agent", "Property management", "Handyman & repairs", "Gardening", "Laundry & ironing", "Home help & care", "Childcare & nanny"],
   },
 ] as const;

@@ -18,6 +18,7 @@ import {
   MapPin,
   PoundSterling,
   Sparkles,
+  UserPlus,
 } from "lucide-react";
 import { PortalTitle } from "./portal-shell";
 import { Button } from "@/components/ui/button";
@@ -38,11 +39,12 @@ const steps = [
 ];
 
 const serviceTiles: Record<PostableJobType, { label: string; icon: LucideIcon }> = {
-  domestic: { label: "Regular home clean", icon: Home },
+  domestic: { label: "Housekeeping & home clean", icon: Home },
   deep_clean: { label: "Deep clean", icon: Sparkles },
   end_of_tenancy: { label: "End of tenancy", icon: KeyRound },
   airbnb: { label: "Airbnb / short-let", icon: Bed },
   commercial: { label: "Office & commercial", icon: Building2 },
+  recruitment: { label: "Hire staff", icon: UserPlus },
 };
 
 const timeSlots = ["Morning", "Afternoon", "Evening", "Flexible"] as const;
@@ -57,19 +59,22 @@ function inDays(days: number) {
 export function ClientPostJobPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const ids = { title: useId(), description: useId(), location: useId(), date: useId(), budget: useId(), postAs: useId() };
+  const ids = { title: useId(), description: useId(), location: useId(), date: useId(), budget: useId(), postAs: useId(), vacancies: useId(), rightToWork: useId() };
   const [step, setStep] = useState(0);
   const [published, setPublished] = useState<Job | null>(null);
   const [form, setForm] = useState({
     title: "",
     description: "",
-    service: "domestic" as PostableJobType,
+    service: postableJobTypes(user)[0].value as PostableJobType,
     location: "",
     date: inDays(3),
     time: "Flexible" as (typeof timeSlots)[number],
     budget: "",
     postAs: "",
+    vacancies: "1",
+    rightToWork: false,
   });
+  const recruiting = form.service === "recruitment";
   const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((current) => ({ ...current, [key]: value }));
 
   // Owners and admins of a company can post on the company's behalf.
@@ -86,10 +91,17 @@ export function ClientPostJobPage() {
         company_id: form.postAs ? Number(form.postAs) : null,
         title: form.title.trim(),
         // There are no date or time fields on a job yet, so they go in the description.
-        description: [form.description.trim(), `Preferred date: ${form.date}`, `Preferred time: ${form.time}`].filter(Boolean).join("\n"),
+        description: [
+          form.description.trim(),
+          ...(recruiting ? [`Start date: ${form.date}`] : [`Preferred date: ${form.date}`, `Preferred time: ${form.time}`]),
+        ]
+          .filter(Boolean)
+          .join("\n"),
         location: form.location.trim(),
         ...jobClassification(form.service),
         budget: Number(form.budget),
+        ...(recruiting ? { vacancy_count: Number(form.vacancies) } : {}),
+        requires_right_to_work: form.rightToWork,
       }),
     onSuccess: (job) => {
       setPublished(job);
@@ -102,8 +114,8 @@ export function ClientPostJobPage() {
   const canPostType = postableJobTypes(user, form.postAs !== "").some((type) => type.value === form.service);
 
   const stepErrors = [
-    !form.title.trim() ? "Add a job title." : !form.description.trim() ? "Describe the job." : null,
-    !form.location.trim() ? "Add the location, including the postcode." : !(Number(form.budget) > 0) ? "Add a budget." : !canPostType ? "Choose your company under “Post as” for this type of work." : null,
+    !form.title.trim() ? "Add a job title." : !form.description.trim() ? "Describe the job." : recruiting && !(Number.isInteger(Number(form.vacancies)) && Number(form.vacancies) > 0) ? "Say how many people you need." : null,
+    !form.location.trim() ? "Add the location, including the postcode." : !(Number(form.budget) > 0) ? (recruiting ? "Add the pay." : "Add a budget.") : !canPostType ? "Choose your company under “Post as” for this type of work." : null,
     null,
   ];
   const [showErrors, setShowErrors] = useState(false);
@@ -196,7 +208,7 @@ export function ClientPostJobPage() {
                 <label htmlFor={ids.title} className="text-sm font-semibold">
                   Job title
                 </label>
-                <Input id={ids.title} className="mt-1.5" value={form.title} onChange={(e) => update("title", e.target.value)} placeholder="e.g. Weekly clean for a two-bedroom flat" maxLength={120} />
+                <Input id={ids.title} className="mt-1.5" value={form.title} onChange={(e) => update("title", e.target.value)} placeholder={recruiting ? "e.g. Full-time housekeeper" : "e.g. Weekly clean for a two-bedroom flat"} maxLength={120} />
               </div>
               <div>
                 <label htmlFor={ids.description} className="text-sm font-semibold">
@@ -207,7 +219,7 @@ export function ClientPostJobPage() {
                   className="mt-1.5 min-h-32"
                   value={form.description}
                   onChange={(e) => update("description", e.target.value.slice(0, MAX_DESCRIPTION))}
-                  placeholder="What needs doing, how big the space is, anything to bring or know before arriving."
+                  placeholder={recruiting ? "The role, the hours, how pay works and the experience you're looking for." : "What needs doing, how big the space is, anything to bring or know before arriving."}
                 />
                 <p className="mt-1 text-right text-xs text-muted-foreground">
                   {form.description.length}/{MAX_DESCRIPTION}
@@ -241,7 +253,25 @@ export function ClientPostJobPage() {
                     );
                   })}
                 </div>
+                {user?.account_family === "household" && jobTypes.length === 3 && (
+                  <p className="mt-2 text-xs text-muted-foreground">Airbnb and commercial cleaning can be posted from business and company accounts.</p>
+                )}
               </fieldset>
+              {recruiting && (
+                <div className="max-w-xs">
+                  <label htmlFor={ids.vacancies} className="text-sm font-semibold">
+                    Number of vacancies
+                  </label>
+                  <Input id={ids.vacancies} type="number" min={1} step={1} inputMode="numeric" className="mt-1.5" value={form.vacancies} onChange={(e) => update("vacancies", e.target.value)} />
+                </div>
+              )}
+              <label htmlFor={ids.rightToWork} className="flex items-start gap-2 text-sm">
+                <input id={ids.rightToWork} type="checkbox" className="mt-1" checked={form.rightToWork} onChange={(e) => update("rightToWork", e.target.checked)} />
+                <span>
+                  <span className="font-semibold">Only people with a right to work check can apply</span>
+                  <span className="block text-xs text-muted-foreground">They need an approved right to work document on Jobira. Leave this off to reach more people.</span>
+                </span>
+              </label>
             </div>
           )}
 
@@ -266,11 +296,11 @@ export function ClientPostJobPage() {
               <div className="grid gap-5 sm:grid-cols-2">
                 <div>
                   <label htmlFor={ids.date} className="text-sm font-semibold">
-                    Preferred date
+                    {recruiting ? "Start date" : "Preferred date"}
                   </label>
                   <Input id={ids.date} type="date" className="mt-1.5" min={inDays(0)} value={form.date} onChange={(e) => update("date", e.target.value)} />
                 </div>
-                <fieldset>
+                {!recruiting && <fieldset>
                   <legend className="text-sm font-semibold">Preferred time</legend>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {timeSlots.map((slot) => (
@@ -286,12 +316,12 @@ export function ClientPostJobPage() {
                       </label>
                     ))}
                   </div>
-                </fieldset>
+                </fieldset>}
               </div>
               <div className="grid gap-5 sm:grid-cols-2">
                 <div>
                   <label htmlFor={ids.budget} className="text-sm font-semibold">
-                    Budget
+                    {recruiting ? "Pay" : "Budget"}
                   </label>
                   <div className="relative mt-1.5">
                     <PoundSterling className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -299,7 +329,8 @@ export function ClientPostJobPage() {
                   </div>
                 </div>
                 <p className="flex items-start gap-2 self-end rounded-lg bg-accent/5 p-3 text-xs text-muted-foreground">
-                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />A fair budget attracts more applications. Professionals can propose their own rate.
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+                  {recruiting ? "Say in the description whether this is per hour, week, month or year." : "A fair budget attracts more applications. Professionals can propose their own rate."}
                 </p>
               </div>
               {postableCompanies.length > 0 && (
@@ -382,13 +413,15 @@ export function ClientPostJobPage() {
   );
 }
 
-function Summary({ form, className, compact = false }: { form: { title: string; service: string; location: string; date: string; time: string; budget: string }; className?: string; compact?: boolean }) {
+function Summary({ form, className, compact = false }: { form: { title: string; service: string; location: string; date: string; time: string; budget: string; vacancies: string }; className?: string; compact?: boolean }) {
+  const recruiting = form.service === "recruitment";
   const rows: [string, string][] = [
     ["Job", form.title || "—"],
     ["Type of work", jobCategory(form.service)],
+    ...(recruiting ? ([["Vacancies", form.vacancies || "—"]] as [string, string][]) : []),
     ["Location", form.location || "—"],
-    ["When", `${form.date ? new Date(form.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—"} · ${form.time}`],
-    ["Budget", Number(form.budget) > 0 ? `£${form.budget}` : "—"],
+    [recruiting ? "Starts" : "When", `${form.date ? new Date(form.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—"}${recruiting ? "" : ` · ${form.time}`}`],
+    [recruiting ? "Pay" : "Budget", Number(form.budget) > 0 ? `£${form.budget}` : "—"],
   ];
   return (
     <dl className={cn("divide-y divide-border text-sm", !compact && "rounded-lg border border-border px-4", className)}>

@@ -74,7 +74,7 @@ Plans are created by migrations without Stripe price IDs, because those
 differ per Stripe account. After migrating a new environment, run:
 
 ```bash
-export STRIPE_PRICE_IDS="household:monthly=price_123,household:annual=price_456,..."
+export STRIPE_PRICE_IDS="household:standard:monthly=price_123,household:premium:monthly=price_456,..."
 go run ./cmd/stripe-prices
 ```
 
@@ -169,9 +169,11 @@ key does not match an active plan.
 | 000082 | `waitlist_signups`, for pre-launch sign-ups and referrals |
 | 000083 | `waitlist_signups.service`: what a sign-up offers or needs (cleaning, housekeeping, property agent, or their own words) |
 | 000084 | `users.public_code`: a short ID such as JB-7KQ4M for every account, backfilled for existing users |
+| 000085 | `verifications.review` admin permission; an approved ID check makes a profile verified |
+| 000086 | Standard and premium plans go on sale; the legacy price list is retired |
 
-000015–000081 came from the backend `feature/commercial-launch` work; see
-`docs/handover/BACKEND_HANDOVER.md`. The waitlist and public-code migrations
+000015–000081 came from the backend `feature/commercial-launch` work
+(the backend handover notes are kept outside the repository). The waitlist and public-code migrations
 were renumbered to 000082–000084 when the branches were merged, and the
 frontend branch's earlier role, webhook and company-plan migrations were
 dropped in favour of account families (000045–000050), webhook security

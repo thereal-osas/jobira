@@ -211,7 +211,7 @@ function ClientRebookPage() {
   );
 }
 
-const jobTypeSuggestions = ["Domestic cleaning", "Deep cleaning", "End of tenancy", "Commercial cleaning", "Airbnb turnover"];
+const jobTypeSuggestions = ["Housekeeping & domestic cleaning", "Deep cleaning", "End of tenancy", "Commercial cleaning", "Airbnb turnover"];
 
 function RequestCleanerDialog({ cleaner, onClose, onDone }: { cleaner: PreferredCleanerSummary; onClose: () => void; onDone: () => void }) {
   const idPrefix = useId();

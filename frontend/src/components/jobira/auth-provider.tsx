@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { authApi, getStoredToken, getStoredUser, setOnUnauthorized, type LoginRequest, type RegisterRequest, type UserPayload } from "@/lib/api";
+import { ApiError, authApi, getStoredToken, getStoredUser, setOnUnauthorized, type LoginRequest, type RegisterRequest, type UserPayload } from "@/lib/api";
 import { AuthContext, type AuthContextType } from "@/lib/auth-context";
+
+// Only the API saying no ends a session. A dropped connection, or leaving the
+// page while the check is running, must not sign anyone out.
+function sessionRejected(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429;
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserPayload | null>(() => getStoredUser());
@@ -25,9 +31,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       setUser(await authApi.getCurrentUser());
       setToken(currentToken);
-    } catch {
+    } catch (error) {
       // The token expired or the account was suspended.
-      logout();
+      if (sessionRejected(error)) logout();
     } finally {
       setIsLoading(false);
     }
@@ -44,8 +50,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((currentUser) => {
         if (!cancelled) setUser(currentUser);
       })
-      .catch(() => {
-        if (!cancelled) logout();
+      .catch((error: unknown) => {
+        if (!cancelled && sessionRejected(error)) logout();
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);

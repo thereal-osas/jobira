@@ -43,6 +43,13 @@ func expectProfileVerificationUpdate(
 	status string,
 	verified bool,
 ) *sqlmock.ExpectedExec {
+	// Turning the badge on first checks for an approved ID.
+	if verified {
+		mock.ExpectQuery(`(?s)SELECT EXISTS.*verification_type = 'id_check'`).
+			WithArgs(userID).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	}
+
 	return mock.ExpectExec(
 		`(?s)UPDATE cleaner_profiles.*verification_status = \$1.*WHERE user_id = \$4`,
 	).

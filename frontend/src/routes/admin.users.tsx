@@ -82,6 +82,8 @@ function UsersPage() {
           <option value="">All roles</option>
           <option value="client">Clients</option>
           <option value="cleaner">Cleaners</option>
+          <option value="company">Companies</option>
+          <option value="recruiter">Recruiters</option>
           <option value="admin">Admins</option>
         </select>
         <label htmlFor={statusId} className="sr-only">
@@ -272,7 +274,7 @@ function UserPanel({ user, onClose }: { user: AdminUser | null; onClose: () => v
       <dl className="mt-4 divide-y divide-border text-sm">
         {[
           ["Account", `#${user.id}`],
-          ["Role", user.role === "cleaner" ? "Professional" : user.role],
+          ["Role", user.role === "cleaner" ? "Professional" : user.role === "company" ? "Cleaning company" : user.role],
           ["Joined", formatDate(user.created_at)],
           ...(user.suspended_at ? [["Suspended", `${formatDate(user.suspended_at)}${user.suspension_reason ? ` · ${user.suspension_reason}` : ""}`]] : []),
         ].map(([label, value]) => (

@@ -93,7 +93,7 @@ function SubscriptionReturn() {
     },
   });
 
-  const billingPath = user?.role === "cleaner" ? "/cleaner/billing" : user?.role === "client" ? "/client/payments" : portalPathForRole(user?.role);
+  const billingPath = user?.role === "cleaner" ? "/cleaner/billing" : portalPathForRole(user?.role) === "/client" ? "/client/payments" : portalPathForRole(user?.role);
 
   if (subscription.isLoading) {
     return <ReturnCard icon={<Loader2 className="h-6 w-6 animate-spin text-primary" />} title="Checking your subscription…">{null}</ReturnCard>;

@@ -1,5 +1,8 @@
 # Deploying Jobira
 
+For step-by-step Railway and Vercel instructions, start with
+[README.md](README.md). This page explains how it works and covers launch day.
+
 Jobira runs as three parts: a PostgreSQL database, the Go API and the React
 frontend. Before launch, the same deployment runs in **waitlist mode**:
 visitors can only join the waitlist, while admins and the team can use the
@@ -28,14 +31,15 @@ waitlist, admin accounts and team accounts carry straight into launch.
 Use a managed **PostgreSQL 17 or later** in a UK region (Neon, Supabase,
 Render, Railway or Amazon RDS all work). Turn on daily backups.
 
-Run every migration against it from your machine (the unused tables simply
-stay empty until launch):
+On Railway, the pre-deploy command in the README runs the migrations for you.
+Elsewhere, run every migration from your machine (the unused tables simply stay
+empty until launch):
 
 ```bash
 DATABASE_URL='postgres://...?sslmode=require' go run ./cmd/migrate -direction up
 ```
 
-Check it reports version 84 with no errors. See `migrations/README.md`.
+Check it reports version 86 with no errors. See `migrations/README.md`.
 
 ## 2. API
 
@@ -60,7 +64,8 @@ Settings for waitlist mode:
 | `CORS_ALLOWED_ORIGINS` | extra frontend addresses, comma-separated. `https://jobira.co.uk`, `https://www.jobira.co.uk` and the Vercel preview are always allowed. `JOBIRA_CORS_ORIGINS` works the same way |
 | `FRONTEND_URL` | the same address; used for referral links in emails |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | your email provider (Postmark, SendGrid, Amazon SES) on your own domain with SPF, DKIM and DMARC |
-| `TRUSTED_PROXIES` | your host's load balancer range, if it has one |
+| `TRUSTED_PROXIES` | your host's load balancer range, if it has one. On Railway: `100.64.0.0/10` |
+| `CLIENT_IP_HEADER` | only if the load balancer doesn't use `X-Forwarded-For`. On Railway: `X-Real-IP` |
 
 Stripe settings aren't needed while `LAUNCH_MODE=waitlist`.
 
@@ -89,7 +94,9 @@ DATABASE_URL='postgres://...' ADMIN_PASSWORD='a strong password' \
   go run ./cmd/promote-admin -create -email you@jobira.co.uk -name "Your Name"
 ```
 
-Then sign in at `/login`. Admins see everything, including Admin → Waitlist.
+Then sign in at `/login`. This is a super admin, who sees everything, including
+Admin → Waitlist. To let a few others check verification documents and nothing
+else, use **Admin → Admin team**.
 
 ## 5. Team members
 

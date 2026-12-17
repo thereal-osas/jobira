@@ -30,7 +30,7 @@ func New(cfg config.Config, db *sql.DB) (*App, error) {
 
 	r := chi.NewRouter()
 
-	clientIP, err := middleware.ClientIPResolver(cfg.TrustedProxies)
+	clientIP, err := middleware.ClientIPResolver(cfg.TrustedProxies, cfg.ClientIPHeader)
 	if err != nil {
 		return nil, fmt.Errorf("TRUSTED_PROXIES: %w", err)
 	}

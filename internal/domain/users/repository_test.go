@@ -43,6 +43,7 @@ func TestSQLRepository_GetByID_SuccessActive(t *testing.T) {
 			"suspended_by",
 			"suspended_at",
 			"public_code",
+			"account_family",
 			"created_at",
 			"updated_at",
 		},
@@ -56,6 +57,7 @@ func TestSQLRepository_GetByID_SuccessActive(t *testing.T) {
 		nil,
 		"",
 		"JB-7KQ4M",
+		"small_team",
 		"2026-01-01",
 		"2026-01-02",
 	)
@@ -76,6 +78,10 @@ func TestSQLRepository_GetByID_SuccessActive(t *testing.T) {
 
 	if user.ID != 1 {
 		t.Fatalf("expected id 1 got %d", user.ID)
+	}
+
+	if user.AccountFamily != "small_team" {
+		t.Fatalf("expected small_team got %q", user.AccountFamily)
 	}
 
 	if user.AccountStatus != "active" {
@@ -114,6 +120,7 @@ func TestSQLRepository_GetByID_SuccessSuspended(t *testing.T) {
 			"suspended_by",
 			"suspended_at",
 			"public_code",
+			"account_family",
 			"created_at",
 			"updated_at",
 		},
@@ -127,6 +134,7 @@ func TestSQLRepository_GetByID_SuccessSuspended(t *testing.T) {
 		14,
 		"2026-09-18 19:30:00",
 		"JB-7KQ4M",
+		"small_team",
 		"2026-01-01",
 		"2026-09-18",
 	)

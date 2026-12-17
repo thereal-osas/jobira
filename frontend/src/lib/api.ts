@@ -1,4 +1,4 @@
-export type UserRole = "client" | "cleaner" | "admin";
+export type UserRole = "client" | "cleaner" | "company" | "recruiter" | "admin";
 
 // commercialpolicy.Family. It decides the account's role and what it can do,
 // and can't be changed after sign-up.
@@ -55,6 +55,8 @@ export interface Job {
   listing_type: string;
   budget: number;
   status: string;
+  vacancy_count?: number;
+  requires_right_to_work?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -68,6 +70,10 @@ export interface CreateJobRequest {
   job_purpose: string;
   listing_type: string;
   budget: number;
+  /** Recruitment posts only. */
+  vacancy_count?: number;
+  /** Only people with an approved right to work check can apply. */
+  requires_right_to_work?: boolean;
 }
 
 export interface SearchJobParams {
@@ -957,7 +963,7 @@ export interface JobMessage {
 }
 
 // subscriptions.SubscriptionPlan
-export type PlanType = "household" | "solo" | "duo" | "small_team" | "company" | "recruiter" | "";
+export type PlanType = "household" | "solo" | "duo" | "small_team" | "company" | "recruiter" | "business_client" | "";
 export type BillingInterval = "monthly" | "annual";
 
 export interface SubscriptionPlan {
@@ -965,6 +971,7 @@ export interface SubscriptionPlan {
   name: string;
   role_type: string;
   plan_type: PlanType;
+  subscription_tier: "legacy" | "standard" | "premium";
   price_pence: number;
   billing_interval: BillingInterval | string;
   application_limit: number;
@@ -1044,7 +1051,7 @@ export interface ClientAccessStatus {
 }
 
 // payg.Postingfee. The amount tag really is "amount_price".
-export type PaygJobType = "domestic" | "deep_clean" | "end_of_tenancy" | "airbnb" | "commercial";
+export type PaygJobType = "domestic" | "deep_clean" | "end_of_tenancy" | "airbnb" | "commercial" | "recruitment";
 
 export interface PostingFee {
   job_type: PaygJobType;
@@ -1071,9 +1078,15 @@ export interface PostingPayment {
 export type CompanyRole = "owner" | "admin" | "cleaner";
 export type CompanyMemberStatus = "active" | "inactive";
 
+// The sign-up families that work through a shared workspace (POST /companies).
+// The API only accepts the type that matches the owner's own family.
+export type WorkspaceType = "duo" | "small_team" | "company" | "recruiter";
+
 export interface Company {
   id: number;
   owner_id: number;
+  /** Empty in GET /companies/me. */
+  account_type?: WorkspaceType | "";
   name: string;
   description: string;
   created_at: string;
@@ -1455,6 +1468,8 @@ export const jobsApi = {
         job_purpose: jobData.job_purpose,
         listing_type: jobData.listing_type,
         budget: Number(jobData.budget),
+        ...(jobData.vacancy_count ? { vacancy_count: jobData.vacancy_count } : {}),
+        ...(jobData.requires_right_to_work ? { requires_right_to_work: true } : {}),
       }),
     });
   },
@@ -2135,7 +2150,7 @@ export const paygApi = {
 export const companiesApi = {
   listMine: () => requestList<CompanyMembership>("/companies/me"),
 
-  create: async (data: { name: string; description: string }): Promise<Company> => {
+  create: async (data: { name: string; description: string; account_type: WorkspaceType }): Promise<Company> => {
     return request<Company>("/companies", { method: "POST", body: JSON.stringify(data) });
   },
 
@@ -2200,9 +2215,6 @@ export const notificationsApi = {
 // Sprint 4: trust & safety, admin, reputation, waitlist.
 // ---------------------------------------------------------------------------
 
-// Allowed values from verifications.isAllowedVerficationType. What each type
-// requires (documents, expiry, audit) is pending decision #9, so the UI
-// treats them all the same way.
 // verifications.KYCUploadTicketResult
 export interface KycUploadTicket {
   upload_id: number;
@@ -2215,7 +2227,9 @@ export interface KycUploadTicket {
 export const VERIFICATION_FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 export const VERIFICATION_MAX_BYTES = 10 * 1024 * 1024;
 
-export const VERIFICATION_TYPES = ["id_check", "dbs_check", "insurance"] as const;
+// Only the ID check is needed for the Verified badge. The others are optional
+// and earn points towards a professional's level.
+export const VERIFICATION_TYPES = ["id_check", "right_to_work", "dbs_check", "insurance"] as const;
 export type VerificationType = (typeof VERIFICATION_TYPES)[number];
 export type VerificationStatus = VerificationRequest["status"];
 
@@ -2638,6 +2652,38 @@ export const waitlistApi = {
   status: (code: string) => request<WaitlistStatus>(`/waitlist/${encodeURIComponent(code)}`, { method: "GET" }),
 };
 
+// verifications.DocumentLink
+export interface VerificationDocumentLink {
+  url: string;
+  content_type: string;
+  expires_at: string;
+}
+
+// adminaccess. Permission names come from adminaccess/policy.go.
+export const REVIEW_VERIFICATIONS = "verifications.review";
+
+export interface AdminAccess {
+  user_id: number;
+  role: string;
+  restricted: boolean;
+  permissions: Record<string, boolean> | null;
+}
+
+export interface RestrictedAdmin {
+  user_id: number;
+  full_name: string;
+  email: string;
+  account_status: string;
+  enabled: boolean;
+  created_by: number;
+}
+
+export interface RestrictedAdminAccess {
+  user_id: number;
+  enabled: boolean;
+  permissions: Record<string, boolean> | null;
+}
+
 export const adminApi = {
   getDashboardAnalytics: () => request<AdminDashboardStatus>("/admin/analytics/dashboard", { method: "GET" }),
 
@@ -2653,10 +2699,22 @@ export const adminApi = {
     requestList<VerificationRequest>(status === "pending" ? "/admin/verifications/pending" : "/admin/verifications"),
   reviewVerification: (id: number, status: VerificationStatus, adminNotes: string) =>
     request<VerificationRequest>(`/admin/verifications/${id}`, jsonBody("PATCH", { status, admin_notes: adminNotes })),
-  // Sets the badge clients see on the cleaner's profile. Approving a
-  // verification request does not do this by itself (decision #9).
-  setProfileVerification: (userId: number, verificationStatus: "pending" | "verified" | "rejected") =>
-    request<CleanerProfile>(`/profiles/${userId}/verification`, jsonBody("PATCH", { verification_status: verificationStatus })),
+  // A link to the uploaded document that works for two minutes. Every request
+  // is recorded in the audit log. 503 when document storage isn't set up.
+  openVerificationDocument: (id: number) => request<VerificationDocumentLink>(`/admin/verifications/${id}/document`, { method: "GET" }),
+
+  // What the signed-in admin may do. Restricted admins only get the
+  // permissions a super admin gave them.
+  getMyAccess: () => request<AdminAccess>("/admin/operations/me", { method: "GET" }),
+
+  // Super admins only.
+  listTeam: () => requestList<RestrictedAdmin>("/admin/access/accounts"),
+  getTeamMember: (userId: number) => request<RestrictedAdminAccess>(`/admin/access/accounts/${userId}`, { method: "GET" }),
+  createTeamMember: (data: { full_name: string; email: string; password: string; permissions: string[] }) =>
+    request<{ user_id: number; enabled: boolean }>("/admin/access/accounts", jsonBody("POST", data)),
+  // Replaces every permission, so send the ones to keep as well.
+  updateTeamMember: (userId: number, data: { enabled: boolean; permissions: string[]; reason: string }) =>
+    request<{ user_id: number; enabled: boolean }>(`/admin/access/accounts/${userId}`, jsonBody("PUT", data)),
 
   listReports: (status?: "open") => requestList<ReportItem>(status === "open" ? "/admin/reports/open" : "/admin/reports"),
   reviewReport: (id: number, status: ReportStatus, adminNotes: string) =>

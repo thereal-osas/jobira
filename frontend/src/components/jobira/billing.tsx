@@ -257,7 +257,9 @@ export function PaygReceipts() {
 // so the return page refetches it rather than trusting the redirect.
 export function PaygCheckoutPanel({ job }: { job: Job }) {
   const selectId = useId();
-  const [jobType, setJobType] = useState<PaygJobType | "">(paygJobTypeFor(job.job_type) ?? "");
+  // Only older jobs with a free-text type need the client to choose.
+  const known = paygJobTypeFor(job.job_type);
+  const [jobType, setJobType] = useState<PaygJobType | "">(known ?? "");
 
   const fee = useQuery({
     queryKey: ["payg", "fee", jobType],
@@ -284,7 +286,7 @@ export function PaygCheckoutPanel({ job }: { job: Job }) {
         "{job.title}" is saved but not published. Pay the one-off posting fee to publish it, or choose a plan that includes posting.
       </p>
       <FormField id={selectId} label="Posting category" hint="The fee depends on the kind of job.">
-        <select id={selectId} className={selectClassName} value={jobType} onChange={(e) => setJobType(e.target.value as PaygJobType | "")}>
+        <select disabled={known !== null} id={selectId} className={selectClassName} value={jobType} onChange={(e) => setJobType(e.target.value as PaygJobType | "")}>
           <option value="">Choose a category</option>
           {paygJobTypes.map((type) => (
             <option key={type.value} value={type.value}>
@@ -394,7 +396,7 @@ export function PlanAndBillingPage({ role }: { role: UserRole }) {
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-4">
           <SubscriptionSummary />
-          {role === "client" && <PendingPaymentJobs />}
+          {role !== "cleaner" && <PendingPaymentJobs />}
           <PaygReceipts />
         </div>
         <AccessSummary role={role} />

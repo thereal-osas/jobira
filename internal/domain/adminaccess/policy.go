@@ -15,6 +15,7 @@ const (
 	MediaModerate            Permission = "media.moderate"
 	SubscriptionStatusRead   Permission = "subscriptions.status.read"
 	OperationalAnalyticsRead Permission = "analytics.operations.read"
+	VerificationsReview      Permission = "verifications.review"
 )
 
 func IsAssignable(permission Permission) bool {
@@ -30,7 +31,8 @@ func IsAssignable(permission Permission) bool {
 		ReportsModerate,
 		MediaModerate,
 		SubscriptionStatusRead,
-		OperationalAnalyticsRead:
+		OperationalAnalyticsRead,
+		VerificationsReview:
 		return true
 	default:
 		return false

@@ -17,6 +17,7 @@ type Service struct {
 	xpUserLookup         VerificationXPUserLookup
 	companyAuthorizer    CompnayVerificationAuthorizer
 	verifiedUploadLookup VerifiedUploadLookup
+	documentLinker       DocumentLinker
 }
 
 type enhancedReviewRepository interface {

@@ -30,6 +30,7 @@ import { Route as AdminNotificationsRouteImport } from './routes/admin.notificat
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
 import { Route as AdminReputationRouteImport } from './routes/admin.reputation'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
+import { Route as AdminTeamRouteImport } from './routes/admin.team'
 import { Route as AdminUsersRouteImport } from './routes/admin.users'
 import { Route as AdminVerificationRouteImport } from './routes/admin.verification'
 import { Route as AdminWaitlistRouteImport } from './routes/admin.waitlist'
@@ -49,6 +50,7 @@ import { Route as CleanerProfileRouteImport } from './routes/cleaner.profile'
 import { Route as CleanerReportsRouteImport } from './routes/cleaner.reports'
 import { Route as CleanerReputationRouteImport } from './routes/cleaner.reputation'
 import { Route as CleanerSavedRouteImport } from './routes/cleaner.saved'
+import { Route as CleanerTeamRouteImport } from './routes/cleaner.team'
 import { Route as CleanerVerificationRouteImport } from './routes/cleaner.verification'
 import { Route as ClientIndexRouteImport } from './routes/client.index'
 import { Route as ClientAnalyticsRouteImport } from './routes/client.analytics'
@@ -171,6 +173,11 @@ const AdminSettingsRoute = AdminSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminTeamRoute = AdminTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminUsersRoute = AdminUsersRouteImport.update({
   id: '/users',
   path: '/users',
@@ -264,6 +271,11 @@ const CleanerReputationRoute = CleanerReputationRouteImport.update({
 const CleanerSavedRoute = CleanerSavedRouteImport.update({
   id: '/saved',
   path: '/saved',
+  getParentRoute: () => CleanerRoute,
+} as any)
+const CleanerTeamRoute = CleanerTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
   getParentRoute: () => CleanerRoute,
 } as any)
 const CleanerVerificationRoute = CleanerVerificationRouteImport.update({
@@ -368,6 +380,7 @@ export interface FileRoutesByFullPath {
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reputation': typeof AdminReputationRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/team': typeof AdminTeamRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
   '/admin/waitlist': typeof AdminWaitlistRoute
@@ -386,6 +399,7 @@ export interface FileRoutesByFullPath {
   '/cleaner/reports': typeof CleanerReportsRoute
   '/cleaner/reputation': typeof CleanerReputationRoute
   '/cleaner/saved': typeof CleanerSavedRoute
+  '/cleaner/team': typeof CleanerTeamRoute
   '/cleaner/verification': typeof CleanerVerificationRoute
   '/client/analytics': typeof ClientAnalyticsRoute
   '/client/bookings': typeof ClientBookingsRoute
@@ -423,6 +437,7 @@ export interface FileRoutesByTo {
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reputation': typeof AdminReputationRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/team': typeof AdminTeamRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
   '/admin/waitlist': typeof AdminWaitlistRoute
@@ -441,6 +456,7 @@ export interface FileRoutesByTo {
   '/cleaner/reports': typeof CleanerReportsRoute
   '/cleaner/reputation': typeof CleanerReputationRoute
   '/cleaner/saved': typeof CleanerSavedRoute
+  '/cleaner/team': typeof CleanerTeamRoute
   '/cleaner/verification': typeof CleanerVerificationRoute
   '/client/analytics': typeof ClientAnalyticsRoute
   '/client/bookings': typeof ClientBookingsRoute
@@ -482,6 +498,7 @@ export interface FileRoutesById {
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reputation': typeof AdminReputationRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/team': typeof AdminTeamRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
   '/admin/waitlist': typeof AdminWaitlistRoute
@@ -500,6 +517,7 @@ export interface FileRoutesById {
   '/cleaner/reports': typeof CleanerReportsRoute
   '/cleaner/reputation': typeof CleanerReputationRoute
   '/cleaner/saved': typeof CleanerSavedRoute
+  '/cleaner/team': typeof CleanerTeamRoute
   '/cleaner/verification': typeof CleanerVerificationRoute
   '/client/analytics': typeof ClientAnalyticsRoute
   '/client/bookings': typeof ClientBookingsRoute
@@ -542,6 +560,7 @@ export interface FileRouteTypes {
     | '/admin/reports'
     | '/admin/reputation'
     | '/admin/settings'
+    | '/admin/team'
     | '/admin/users'
     | '/admin/verification'
     | '/admin/waitlist'
@@ -560,6 +579,7 @@ export interface FileRouteTypes {
     | '/cleaner/reports'
     | '/cleaner/reputation'
     | '/cleaner/saved'
+    | '/cleaner/team'
     | '/cleaner/verification'
     | '/client/analytics'
     | '/client/bookings'
@@ -597,6 +617,7 @@ export interface FileRouteTypes {
     | '/admin/reports'
     | '/admin/reputation'
     | '/admin/settings'
+    | '/admin/team'
     | '/admin/users'
     | '/admin/verification'
     | '/admin/waitlist'
@@ -615,6 +636,7 @@ export interface FileRouteTypes {
     | '/cleaner/reports'
     | '/cleaner/reputation'
     | '/cleaner/saved'
+    | '/cleaner/team'
     | '/cleaner/verification'
     | '/client/analytics'
     | '/client/bookings'
@@ -655,6 +677,7 @@ export interface FileRouteTypes {
     | '/admin/reports'
     | '/admin/reputation'
     | '/admin/settings'
+    | '/admin/team'
     | '/admin/users'
     | '/admin/verification'
     | '/admin/waitlist'
@@ -673,6 +696,7 @@ export interface FileRouteTypes {
     | '/cleaner/reports'
     | '/cleaner/reputation'
     | '/cleaner/saved'
+    | '/cleaner/team'
     | '/cleaner/verification'
     | '/client/analytics'
     | '/client/bookings'
@@ -862,6 +886,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSettingsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/team': {
+      id: '/admin/team'
+      path: '/team'
+      fullPath: '/admin/team'
+      preLoaderRoute: typeof AdminTeamRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/users': {
       id: '/admin/users'
       path: '/users'
@@ -995,6 +1026,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CleanerSavedRouteImport
       parentRoute: typeof CleanerRoute
     }
+    '/cleaner/team': {
+      id: '/cleaner/team'
+      path: '/team'
+      fullPath: '/cleaner/team'
+      preLoaderRoute: typeof CleanerTeamRouteImport
+      parentRoute: typeof CleanerRoute
+    }
     '/cleaner/verification': {
       id: '/cleaner/verification'
       path: '/verification'
@@ -1117,6 +1155,7 @@ interface AdminRouteChildren {
   AdminReportsRoute: typeof AdminReportsRoute
   AdminReputationRoute: typeof AdminReputationRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
+  AdminTeamRoute: typeof AdminTeamRoute
   AdminUsersRoute: typeof AdminUsersRoute
   AdminVerificationRoute: typeof AdminVerificationRoute
   AdminWaitlistRoute: typeof AdminWaitlistRoute
@@ -1130,6 +1169,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminReportsRoute: AdminReportsRoute,
   AdminReputationRoute: AdminReputationRoute,
   AdminSettingsRoute: AdminSettingsRoute,
+  AdminTeamRoute: AdminTeamRoute,
   AdminUsersRoute: AdminUsersRoute,
   AdminVerificationRoute: AdminVerificationRoute,
   AdminWaitlistRoute: AdminWaitlistRoute,
@@ -1152,6 +1192,7 @@ interface CleanerRouteChildren {
   CleanerReportsRoute: typeof CleanerReportsRoute
   CleanerReputationRoute: typeof CleanerReputationRoute
   CleanerSavedRoute: typeof CleanerSavedRoute
+  CleanerTeamRoute: typeof CleanerTeamRoute
   CleanerVerificationRoute: typeof CleanerVerificationRoute
   CleanerIndexRoute: typeof CleanerIndexRoute
 }
@@ -1170,6 +1211,7 @@ const CleanerRouteChildren: CleanerRouteChildren = {
   CleanerReportsRoute: CleanerReportsRoute,
   CleanerReputationRoute: CleanerReputationRoute,
   CleanerSavedRoute: CleanerSavedRoute,
+  CleanerTeamRoute: CleanerTeamRoute,
   CleanerVerificationRoute: CleanerVerificationRoute,
   CleanerIndexRoute: CleanerIndexRoute,
 }

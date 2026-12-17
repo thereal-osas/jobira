@@ -1,13 +1,14 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
-import { ArrowRight, Briefcase, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, Sparkles, User } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Briefcase, Building2, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, Sparkles, User } from "lucide-react";
 import { Logo } from "@/components/jobira/logo";
 import { ThemeButton } from "@/components/jobira/shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
-import { ApiError, type AccountFamily } from "@/lib/api";
+import { ApiError, companiesApi, type AccountFamily } from "@/lib/api";
+import { HIRING_FAMILIES, WORKING_FAMILIES, WORKSPACE_WORDS, workspaceTypeFor } from "@/lib/account-families";
 import { portalPathForRole } from "@/lib/route-guards";
 
 export const Route = createFileRoute("/register")({
@@ -27,6 +28,8 @@ function RegisterPage() {
 
   const [accountType, setAccountType] = useState<"client" | "cleaner">("client");
   const [hiringFor, setHiringFor] = useState<AccountFamily>("household");
+  const [workingAs, setWorkingAs] = useState<AccountFamily>("solo");
+  const [workspaceName, setWorkspaceName] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,9 +37,15 @@ function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // While this form is signing someone up it decides where they go next.
+  const signingUp = useRef(false);
+
+  const family = accountType === "cleaner" ? workingAs : hiringFor;
+  const workspaceType = workspaceTypeFor(family);
+  const words = workspaceType ? WORKSPACE_WORDS[workspaceType] : null;
 
   useEffect(() => {
-    if (isAuthenticated && user) {
+    if (isAuthenticated && user && !signingUp.current) {
       void navigate({ to: portalPathForRole(user.role) });
     }
   }, [isAuthenticated, user, navigate]);
@@ -45,7 +54,7 @@ function RegisterPage() {
     e.preventDefault();
     setError(null);
 
-    if (!fullName.trim() || !email.trim() || !password) {
+    if (!fullName.trim() || !email.trim() || !password || (words && !workspaceName.trim())) {
       setError("Please fill in all required fields.");
       return;
     }
@@ -61,16 +70,30 @@ function RegisterPage() {
     }
 
     setIsSubmitting(true);
+    signingUp.current = true;
     try {
       const response = await register({
         full_name: fullName.trim(),
         email: email.trim(),
         password,
-        account_family: accountType === "cleaner" ? "solo" : hiringFor,
+        account_family: family,
       });
 
-      void navigate({ to: portalPathForRole(response.user.role) });
+      const portal = portalPathForRole(response.user.role);
+
+      if (workspaceType) {
+        try {
+          await companiesApi.create({ name: workspaceName.trim(), description: "", account_type: workspaceType });
+        } catch {
+          // The account exists, so carry on: that page asks for the name again.
+          void navigate({ to: portal === "/cleaner" ? "/cleaner/team" : "/client/company" });
+          return;
+        }
+      }
+
+      void navigate({ to: portal });
     } catch (err: unknown) {
+      signingUp.current = false;
       if (err instanceof ApiError) {
         if (err.status === 409) {
           setError("An account with this email address already exists. Please log in instead.");
@@ -157,27 +180,12 @@ function RegisterPage() {
               </button>
             </div>
 
-            {accountType === "client" && (
-              <fieldset className="mt-4">
-                <legend className="text-xs font-semibold">Who are you hiring for?</legend>
-                <div className="mt-1.5 grid grid-cols-2 gap-3">
-                  {([
-                    ["household", "My home"],
-                    ["business_client", "A business or rental property"],
-                  ] as const).map(([value, label]) => (
-                    <label
-                      key={value}
-                      className={`flex cursor-pointer items-center justify-center rounded-lg border p-2.5 text-center text-xs font-semibold focus-within:ring-2 focus-within:ring-ring ${
-                        hiringFor === value ? "border-primary bg-primary/5" : "border-border text-muted-foreground hover:border-primary/50"
-                      }`}
-                    >
-                      <input type="radio" name="hiring-for" className="sr-only" checked={hiringFor === value} onChange={() => setHiringFor(value)} />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+            {accountType === "client" ? (
+              <FamilyChoice legend="Who are you hiring for?" name="hiring-for" options={HIRING_FAMILIES} value={hiringFor} onChange={setHiringFor} />
+            ) : (
+              <FamilyChoice legend="How do you work?" name="working-as" options={WORKING_FAMILIES} value={workingAs} onChange={setWorkingAs} />
             )}
+            <p className="mt-2 text-[0.7rem] text-muted-foreground">This can&apos;t be changed later, so pick the one that fits you best.</p>
 
             {error && (
               <div
@@ -189,9 +197,35 @@ function RegisterPage() {
             )}
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              {words && (
+                <div>
+                  <Label htmlFor="register-workspace" className="text-xs font-semibold">
+                    {words.nameLabel}
+                  </Label>
+                  <div className="relative mt-1.5">
+                    <Building2 className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      id="register-workspace"
+                      type="text"
+                      required
+                      maxLength={200}
+                      autoComplete="organization"
+                      value={workspaceName}
+                      onChange={(e) => setWorkspaceName(e.target.value)}
+                      placeholder={words.namePlaceholder}
+                      className="pl-9"
+                      disabled={isSubmitting || authLoading}
+                    />
+                  </div>
+                  <p className="mt-1 text-[0.7rem] text-muted-foreground">
+                    You&apos;ll manage the {words.noun} from this account{workspaceType === "recruiter" ? "." : " and can add people once you're in."}
+                  </p>
+                </div>
+              )}
+
               <div>
                 <Label htmlFor="register-name" className="text-xs font-semibold">
-                  Full name
+                  {words ? "Your full name" : "Full name"}
                 </Label>
                 <div className="relative mt-1.5">
                   <User className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -321,5 +355,39 @@ function RegisterPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+function FamilyChoice({
+  legend,
+  name,
+  options,
+  value,
+  onChange,
+}: {
+  legend: string;
+  name: string;
+  options: typeof HIRING_FAMILIES;
+  value: AccountFamily;
+  onChange: (value: AccountFamily) => void;
+}) {
+  return (
+    <fieldset className="mt-4">
+      <legend className="text-xs font-semibold">{legend}</legend>
+      <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+        {options.map((option) => (
+          <label
+            key={option.value}
+            className={`flex cursor-pointer flex-col rounded-lg border p-3 text-left text-xs font-semibold focus-within:ring-2 focus-within:ring-ring ${
+              value === option.value ? "border-primary bg-primary/5" : "border-border text-muted-foreground hover:border-primary/50"
+            }`}
+          >
+            <input type="radio" name={name} className="sr-only" checked={value === option.value} onChange={() => onChange(option.value)} />
+            {option.label}
+            <span className="mt-0.5 text-[0.7rem] font-normal text-muted-foreground">{option.hint}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

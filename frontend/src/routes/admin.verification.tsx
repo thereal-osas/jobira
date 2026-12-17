@@ -21,10 +21,6 @@ export const Route = createFileRoute("/admin/verification")({
 type Tab = "pending" | "all";
 type Decision = "approved" | "rejected";
 
-function isSafeLink(url: string) {
-  return /^https:\/\//i.test(url);
-}
-
 function VerificationQueue() {
   const [tab, setTab] = useState<Tab>("pending");
   const [reviewing, setReviewing] = useState<{ request: VerificationRequest; decision: Decision } | null>(null);
@@ -39,7 +35,7 @@ function VerificationQueue() {
 
   return (
     <>
-      <PortalTitle title="Verification" description="Check each document, then approve or reject it. The cleaner sees your decision and note." />
+      <PortalTitle title="Verification" description="Check each document, then approve or reject it. Approving an ID check verifies the professional. Right to work, DBS and insurance are optional and add points." />
       <FilterTabs
         label="Verification requests"
         value={tab}
@@ -72,20 +68,7 @@ function VerificationQueue() {
                   <StatusPill status={request.status} />
                 </div>
 
-                {isSafeLink(request.document_url) ? (
-                  <a
-                    href={request.document_url}
-                    target="_blank"
-                    rel="noopener noreferrer nofollow"
-                    className="inline-flex items-center gap-1 truncate text-sm font-semibold text-primary underline-offset-2 hover:underline"
-                  >
-                    Open document <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
-                ) : !request.document_url ? (
-                  <p className="text-xs text-warning">Uploaded to private storage. It can't be opened from here yet, so view it in the storage bucket before deciding.</p>
-                ) : (
-                  <p className="break-all text-xs text-warning">Not an https link, so it isn't opened from here: {request.document_url}</p>
-                )}
+                <OpenDocument requestId={request.id} />
 
                 {request.admin_notes && <p className="rounded-md bg-secondary/60 p-2 text-xs">Note: {request.admin_notes}</p>}
                 {request.reviewed_at && (
@@ -129,34 +112,16 @@ function VerificationQueue() {
 function ReviewDialog({ request, decision, onClose, onDone }: { request: VerificationRequest; decision: Decision; onClose: () => void; onDone: (text: string) => void }) {
   const queryClient = useQueryClient();
   const notesId = useId();
-  const badgeId = useId();
   const [notes, setNotes] = useState("");
-  const [updateBadge, setUpdateBadge] = useState(decision === "approved");
-  const [badgeError, setBadgeError] = useState<string | null>(null);
+  const isId = request.verification_type === "id_check";
 
   const review = useMutation({
-    mutationFn: async () => {
-      await adminApi.reviewVerification(request.id, decision, notes.trim());
-
-      if (!updateBadge) return "";
-
-      try {
-        await adminApi.setProfileVerification(request.user_id, decision === "approved" ? "verified" : "rejected");
-        return decision === "approved" ? " Their profile now shows as verified." : " Their profile is marked not verified.";
-      } catch (error) {
-        setBadgeError(
-          isApiErrorStatus(error, 404)
-            ? "The request was reviewed, but this user has no cleaner profile yet, so there's no badge to update."
-            : `The request was reviewed, but the profile badge wasn't updated: ${errorMessage(error)}`,
-        );
-        throw error;
-      }
-    },
+    mutationFn: () => adminApi.reviewVerification(request.id, decision, notes.trim()),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "verifications"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
     },
-    onSuccess: (badgeText) => onDone(`Request #${request.id} ${decision}.${badgeText}`),
+    onSuccess: () => onDone(`Request #${request.id} ${decision}.${decision === "approved" && isId ? " They're now verified." : ""}`),
   });
 
   const label = decision === "approved" ? "Approve" : "Reject";
@@ -170,18 +135,16 @@ function ReviewDialog({ request, decision, onClose, onDone }: { request: Verific
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            {badgeError ? "Close" : "Cancel"}
+            Cancel
           </Button>
-          {!badgeError && (
-            <Button
-              variant={decision === "rejected" ? "destructive" : "default"}
-              onClick={() => review.mutate()}
-              disabled={review.isPending || (decision === "rejected" && !notes.trim())}
-            >
-              {review.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              {label}
-            </Button>
-          )}
+          <Button
+            variant={decision === "rejected" ? "destructive" : "default"}
+            onClick={() => review.mutate()}
+            disabled={review.isPending || (decision === "rejected" && !notes.trim())}
+          >
+            {review.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {label}
+          </Button>
         </>
       }
     >
@@ -193,15 +156,56 @@ function ReviewDialog({ request, decision, onClose, onDone }: { request: Verific
         >
           <Textarea id={notesId} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} />
         </FormField>
-        <label htmlFor={badgeId} className="flex items-start gap-2 text-sm">
-          <input id={badgeId} type="checkbox" className="mt-1" checked={updateBadge} onChange={(e) => setUpdateBadge(e.target.checked)} />
-          <span>
-            {decision === "approved" ? "Also show the Verified badge on their profile" : "Also mark their profile as not verified"}
-            <span className="block text-xs text-muted-foreground">Which checks earn the badge hasn't been decided yet, so this is your call for each request.</span>
-          </span>
-        </label>
-        {badgeError ? <FormError>{badgeError}</FormError> : review.isError && <FormError>{errorMessage(review.error, "Could not save the review.")}</FormError>}
+        {decision === "approved" && (
+          <p className="text-sm text-muted-foreground">
+            {isId ? "This turns on the Verified badge clients see on their profile." : "This adds points to their profile. Only an approved ID check gives the Verified badge."}
+          </p>
+        )}
+        {review.isError && <FormError>{errorMessage(review.error, "Could not save the review.")}</FormError>}
       </div>
     </Dialog>
+  );
+}
+
+// Gets a short-lived private link, then opens the document in a new tab.
+function OpenDocument({ requestId }: { requestId: number }) {
+  const open = useMutation({
+    mutationFn: (tab: Window | null) => adminApi.openVerificationDocument(requestId).catch((error: unknown) => {
+      tab?.close();
+      throw error;
+    }),
+    onSuccess: (link, tab: Window | null) => {
+      if (tab) tab.location.replace(link.url);
+      else window.location.assign(link.url);
+    },
+  });
+
+  return (
+    <div>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={open.isPending}
+        onClick={() => {
+          // Open the tab during the click, or browsers block it as a pop-up.
+          const tab = window.open("", "_blank");
+          if (tab) tab.opener = null;
+          open.mutate(tab);
+        }}
+      >
+        {open.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
+        Open document
+      </Button>
+      <p className="mt-1 text-[11px] text-muted-foreground">Each time a document is opened, it's recorded against your account.</p>
+      {open.isError && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {isApiErrorStatus(open.error, 503)
+            ? "Document storage isn't set up on this server yet."
+            : isApiErrorStatus(open.error, 404)
+              ? "This document is no longer available."
+              : errorMessage(open.error, "Could not open the document.")}
+        </p>
+      )}
+    </div>
   );
 }

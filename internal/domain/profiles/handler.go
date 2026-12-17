@@ -306,6 +306,11 @@ func (h *Handler) UpdateVerificationStatus(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if errors.Is(err, ErrIdentityCheckRequired) {
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+
 	if errors.Is(err, ErrProfileNotFound) {
 		response.Error(w, http.StatusNotFound, err.Error())
 		return

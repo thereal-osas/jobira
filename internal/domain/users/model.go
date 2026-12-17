@@ -6,6 +6,7 @@ type User struct {
 	Email            string `json:"email"`
 	PublicCode       string `json:"public_code"`
 	Role             string `json:"role"`
+	AccountFamily    string `json:"account_family,omitempty"`
 	AccountStatus    string `json:"account_status"`
 	SuspensionReason string `json:"suspension_reason,omitempty"`
 	SuspendedBy      *uint  `json:"suspended_by,omitempty"`

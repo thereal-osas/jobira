@@ -10,7 +10,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth-context";
-import { billingApi, subscriptionsApi, type SubscriptionPlan, type UserRole } from "@/lib/api";
+import { billingApi, subscriptionsApi, type SubscriptionPlan, type UserPayload, type UserRole } from "@/lib/api";
 import { errorMessage } from "@/lib/api-errors";
 import { formatPence, planAudiences, planFeatures, planTypeLabels, subscriptionState } from "@/lib/billing";
 import { cn } from "@/lib/utils";
@@ -30,22 +30,22 @@ export const Route = createFileRoute("/pricing")({
 type Interval = "monthly" | "annual";
 type Audience = (typeof planAudiences)[number]["roleType"];
 
-// Cleaner accounts buy cleaner plans; client accounts buy the household,
-// company and recruiter plans.
-function canChoose(role: UserRole | undefined, plan: SubscriptionPlan): boolean {
-  if (!role) return true;
-  if (role === "cleaner") return plan.role_type === "cleaner";
-  if (role === "client") return plan.role_type !== "cleaner";
-  return false;
+// The API only sells a plan to the account type it was made for. Accounts from
+// before sign-up asked for a type are matched by role.
+function canChoose(user: UserPayload | null, plan: SubscriptionPlan): boolean {
+  if (!user) return true;
+  return user.account_family ? plan.plan_type === user.account_family : plan.role_type === user.role;
 }
 
 function audienceForRole(role: UserRole | undefined): Audience {
-  return role === "cleaner" ? "cleaner" : "client";
+  return planAudiences.find((a) => a.roleType === role)?.roleType ?? "client";
 }
+
+const tierLabels = { legacy: "", standard: "Standard", premium: "Premium" };
 
 function annualSaving(plan: SubscriptionPlan, plans: SubscriptionPlan[]): number {
   if (plan.billing_interval !== "annual") return 0;
-  const monthly = plans.find((p) => p.plan_type === plan.plan_type && p.role_type === plan.role_type && p.billing_interval === "monthly");
+  const monthly = plans.find((p) => p.plan_type === plan.plan_type && p.role_type === plan.role_type && p.subscription_tier === plan.subscription_tier && p.billing_interval === "monthly");
   return monthly ? monthly.price_pence * 12 - plan.price_pence : 0;
 }
 
@@ -263,8 +263,8 @@ function PricingPage() {
               {visible.map((plan) => {
                 const saving = annualSaving(plan, plans);
                 const isCurrent = currentLive && current?.plan_id === plan.id;
-                const allowed = canChoose(user?.role, plan);
-                const label = planTypeLabels[plan.plan_type] ?? plan.name;
+                const allowed = canChoose(user, plan);
+                const label = [planTypeLabels[plan.plan_type] ?? plan.name, tierLabels[plan.subscription_tier]].filter(Boolean).join(" ");
 
                 return (
                   <PricingCard
@@ -282,7 +282,7 @@ function PricingPage() {
                       isCurrent
                         ? "Your current plan"
                         : !allowed
-                          ? `For ${plan.role_type === "cleaner" ? "professional" : "client"} accounts`
+                          ? `For ${label} accounts`
                           : isAuthenticated
                             ? `Choose ${label}`
                             : "Log in to choose"

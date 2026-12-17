@@ -12,15 +12,16 @@ import (
 // differs between environments.
 type PriceKey struct {
 	PlanType        string
+	Tier            string
 	BillingInterval string
 }
 
 func (k PriceKey) String() string {
-	return k.PlanType + ":" + k.BillingInterval
+	return k.PlanType + ":" + k.Tier + ":" + k.BillingInterval
 }
 
 // ParseStripePriceIDs parses a mapping such as
-// "household:monthly=price_123,household:annual=price_456".
+// "household:standard:monthly=price_123,household:premium:annual=price_456".
 func ParseStripePriceIDs(raw string) (map[PriceKey]string, error) {
 	prices := map[PriceKey]string{}
 
@@ -32,23 +33,24 @@ func ParseStripePriceIDs(raw string) (map[PriceKey]string, error) {
 
 		key, priceID, ok := strings.Cut(entry, "=")
 		if !ok {
-			return nil, fmt.Errorf("invalid entry %q: expected plan_type:interval=price_id", entry)
+			return nil, fmt.Errorf("invalid entry %q: expected plan_type:tier:interval=price_id", entry)
 		}
 
-		planType, interval, ok := strings.Cut(strings.TrimSpace(key), ":")
+		parts := strings.Split(key, ":")
+		for i := range parts {
+			parts[i] = strings.TrimSpace(parts[i])
+		}
 		priceID = strings.TrimSpace(priceID)
-		planType = strings.TrimSpace(planType)
-		interval = strings.TrimSpace(interval)
 
-		if !ok || planType == "" || interval == "" || priceID == "" {
-			return nil, fmt.Errorf("invalid entry %q: expected plan_type:interval=price_id", entry)
+		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" || priceID == "" {
+			return nil, fmt.Errorf("invalid entry %q: expected plan_type:tier:interval=price_id", entry)
 		}
 
 		if !strings.HasPrefix(priceID, "price_") {
 			return nil, fmt.Errorf("invalid entry %q: Stripe price IDs start with price_", entry)
 		}
 
-		priceKey := PriceKey{PlanType: planType, BillingInterval: interval}
+		priceKey := PriceKey{PlanType: parts[0], Tier: parts[1], BillingInterval: parts[2]}
 
 		if _, exists := prices[priceKey]; exists {
 			return nil, fmt.Errorf("duplicate entry for %s", priceKey)
@@ -65,7 +67,7 @@ func ParseStripePriceIDs(raw string) (map[PriceKey]string, error) {
 }
 
 // SyncStripePriceIDs writes each price ID to the active plan with the
-// matching plan type and billing interval. It fails without writing
+// matching plan type, tier and billing interval. It fails without writing
 // anything if any key matches no active plan.
 func SyncStripePriceIDs(
 	ctx context.Context,
@@ -95,7 +97,8 @@ func SyncStripePriceIDs(
 			stripe_price_id = $1,
 			updated_at = NOW()
 		WHERE plan_type = $2
-		AND billing_interval = $3
+		AND subscription_tier = $3
+		AND billing_interval = $4
 		AND is_active = true
 	`
 
@@ -107,6 +110,7 @@ func SyncStripePriceIDs(
 			query,
 			prices[key],
 			key.PlanType,
+			key.Tier,
 			key.BillingInterval,
 		)
 		if err != nil {

@@ -681,6 +681,125 @@ func TestHandler_UpdateMemberRole_Success(
 	}
 }
 
+// A new team has no plan yet, which isn't a server error.
+func TestHandler_GetDashboard_NoPlan(
+	t *testing.T,
+) {
+	repo := &mockRepository{
+		getMemberFn: func(
+			ctx context.Context,
+			companyID uint,
+			userID uint,
+		) (*CompanyMember, error) {
+			return &CompanyMember{
+				CompanyID: companyID,
+				UserID:    userID,
+				Role:      "owner",
+				Status:    "active",
+			}, nil
+		},
+
+		getByIDFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (*Company, error) {
+			return &Company{
+				ID:          companyID,
+				OwnerID:     5,
+				AccountType: "company",
+				Name:        "Jobira Cleaning Ltd",
+			}, nil
+		},
+
+		listMembersFn: func(
+			ctx context.Context,
+			companyID uint,
+		) ([]CompanyMember, error) {
+			return []CompanyMember{
+				{
+					UserID: 5,
+					Role:   "owner",
+					Status: "active",
+				},
+				{
+					UserID: 8,
+					Role:   "cleaner",
+					Status: "active",
+				},
+			}, nil
+		},
+
+		countActiveCleanerSeatsFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 1, nil
+		},
+		getCleanerSeatLimitFn: func(
+			ctx context.Context,
+			companyID uint,
+		) (int, error) {
+			return 0, ErrSeatPlanNotFound
+		},
+
+		countMembersByRolesAndStatusFn: func(
+			ctx context.Context,
+			companyID uint,
+			role string,
+			status string,
+		) (int, error) {
+			switch {
+			case role == "cleaner" &&
+				status == "active":
+				return 1, nil
+
+			case role == "cleaner" &&
+				status == "inactive":
+				return 0, nil
+
+			case role == "admin":
+				return 0, nil
+			}
+
+			return 0, nil
+		},
+	}
+
+	handler := NewHandler(
+		NewService(repo),
+	)
+
+	req := companyRequestWithUser(
+		http.MethodGet,
+		"/companies/10/dashboard",
+		nil,
+		5,
+	)
+
+	req = companyRequestWithParams(
+		req,
+		map[string]string{
+			"companyID": "10",
+		},
+	)
+
+	recorder :=
+		httptest.NewRecorder()
+
+	handler.GetDashboard(
+		recorder,
+		req,
+	)
+
+	if recorder.Code != http.StatusPaymentRequired {
+		t.Fatalf(
+			"expected status 402, got %d: %s",
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+}
+
 func TestHandler_GetDashboard_Success(
 	t *testing.T,
 ) {

@@ -456,6 +456,18 @@ func (h *Handler) GetDashboard(
 		return
 	}
 
+	if errors.Is(
+		err,
+		ErrSeatPlanNotFound,
+	) {
+		response.Error(
+			w,
+			http.StatusPaymentRequired,
+			err.Error(),
+		)
+		return
+	}
+
 	if err != nil {
 		response.Error(
 			w,
