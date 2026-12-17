@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/rodrigueghenda/jobira/internal/domain/geolocation"
 )
 
 type SQLRepository struct {
@@ -541,6 +543,9 @@ ORDER BY cr.cleaner_id ASC
 		); err != nil {
 			return nil, err
 		}
+
+		entry.Location = geolocation.PublicPlace(entry.Location)
+		entry.PostcodeArea = geolocation.PublicPlace(entry.PostcodeArea)
 
 		entries = append(
 			entries,

@@ -37,5 +37,5 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response.JSON(w, http.StatusOK, jobs)
+	response.JSON(w, http.StatusOK, publicJobs(jobs))
 }

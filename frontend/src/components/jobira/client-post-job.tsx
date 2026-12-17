@@ -290,7 +290,7 @@ export function ClientPostJobPage() {
                   <Input id={ids.location} className="pl-9" value={form.location} onChange={(e) => update("location", e.target.value)} placeholder="e.g. Flat 2, 10 High Street, M1 1AE" aria-describedby={`${ids.location}-hint`} />
                 </div>
                 <p id={`${ids.location}-hint`} className="mt-1 text-xs text-muted-foreground">
-                  Include the UK postcode so nearby professionals can be matched by distance.
+                  Include the UK postcode so nearby professionals can be matched. Only the area (like M1) is shown publicly; the full address goes to the person you book.
                 </p>
               </div>
               <div className="grid gap-5 sm:grid-cols-2">

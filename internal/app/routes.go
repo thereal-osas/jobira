@@ -142,6 +142,7 @@ func (a *App) registerRoutes() {
 	authRepo := auth.NewSQLRepository(a.DB)
 	authService := auth.NewService(authRepo, jwtIssuer)
 	authHandler := auth.NewHandler(authService)
+	authHandler.SetClientIP(a.clientIP)
 	auth.RegisterRoutes(a.R, authHandler)
 
 	userHandler := usersdomain.NewHandler(userService)
@@ -798,8 +799,11 @@ func (a *App) registerRoutes() {
 			if err != nil {
 				log.Print("Amazon Translate configuration unavailable")
 			} else {
-				translationProvider = chatdomain.NewAmazonTranslationProvider(
-					translate.NewFromConfig(translationConfig),
+				translationProvider = chatdomain.NewDailyCapProvider(
+					chatdomain.NewAmazonTranslationProvider(
+						translate.NewFromConfig(translationConfig),
+					),
+					a.Cfg.TranslateDailyCharacters,
 				)
 			}
 		}

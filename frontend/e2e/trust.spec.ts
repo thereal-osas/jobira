@@ -19,11 +19,11 @@ test.describe("verification, reports, profiles and moderation", () => {
     await page.route("**/verifications/uploads/ticket", (route) =>
       route.fulfill({
         headers,
-        json: { upload_id: uploadId, upload_url: "https://storage.example.invalid/id.pdf", content_type: "application/pdf", expires_at: new Date(Date.now() + 300_000).toISOString() },
+        json: { upload_id: uploadId, upload_url: "https://jobira-e2e.s3.eu-west-2.amazonaws.com/id.pdf", content_type: "application/pdf", expires_at: new Date(Date.now() + 300_000).toISOString() },
       }),
     );
     let uploaded = false;
-    await page.route("https://storage.example.invalid/**", (route) => {
+    await page.route("https://jobira-e2e.s3.eu-west-2.amazonaws.com/**", (route) => {
       uploaded = route.request().method() === "PUT";
       return route.fulfill({ headers, status: 200 });
     });

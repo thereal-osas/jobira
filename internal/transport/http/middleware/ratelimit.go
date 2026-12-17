@@ -130,6 +130,23 @@ func SplitRateLimit(match func(*http.Request) bool, matched *RateLimiter, rest *
 	}
 }
 
+// RateLimitOnly applies a limiter to the requests that match and lets the rest
+// through.
+func RateLimitOnly(match func(*http.Request) bool, limiter *RateLimiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		limited := limiter.Middleware(next)
+
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if match(r) {
+				limited.ServeHTTP(w, r)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func (rl *RateLimiter) cleanup() {
 	for {
 		time.Sleep(time.Minute)

@@ -10,7 +10,7 @@ export function portalPathForRole(role: string | undefined): "/admin" | "/cleane
 // Only allow same-origin relative paths as post-login redirects.
 export function safeRedirectPath(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  if (!value.startsWith("/") || value.startsWith("//")) return undefined;
+  if (!/^\/(?![/\\])/.test(value)) return undefined;
   return value;
 }
 

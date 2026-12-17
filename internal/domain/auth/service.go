@@ -2,7 +2,11 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"net/mail"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	jwtsecurity "github.com/rodrigueghenda/jobira/internal/security/jwt"
 	"github.com/rodrigueghenda/jobira/internal/security/password"
@@ -27,6 +31,21 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest) (*AuthRespo
 
 	if req.FullName == "" || req.Email == "" || req.Password == "" {
 		return nil, ErrInvalidInput
+	}
+
+	if address, err := mail.ParseAddress(req.Email); err != nil ||
+		address.Address != req.Email ||
+		len(req.Email) > 254 {
+		return nil, ErrInvalidEmail
+	}
+
+	if utf8.RuneCountInString(req.FullName) > 100 || strings.ContainsFunc(req.FullName, unicode.IsControl) {
+		return nil, ErrInvalidName
+	}
+
+	// bcrypt can't use more than 72 bytes.
+	if utf8.RuneCountInString(req.Password) < 8 || len(req.Password) > 72 {
+		return nil, ErrPasswordLength
 	}
 
 	family, role, err := resolveRegistrationFamily(req.AccountFamily)
@@ -78,6 +97,11 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*AuthResponse, e
 	}
 
 	user, err := s.repo.GetUserByEmail(ctx, req.Email)
+	if errors.Is(err, ErrInvalidCredentials) {
+		// Take as long as a wrong password would, so response times don't
+		// reveal which emails have an account.
+		password.CompareDummy(req.Password)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/rodrigueghenda/jobira/internal/adminaudit"
+	"github.com/rodrigueghenda/jobira/internal/domain/geolocation"
 	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"strconv"
 	"strings"
@@ -718,7 +719,8 @@ func (r *SQLRepository) GetFullHistory(ctx context.Context, userID uint) ([]JobH
 				b.completed_at,
 				b.updated_at,
 				a.created_at
-			)
+			),
+			b.id IS NOT NULL
 		FROM applications a
 		INNER JOIN jobs j ON j.id = a.job_id
 		LEFT JOIN bookings b
@@ -746,6 +748,7 @@ func (r *SQLRepository) GetFullHistory(ctx context.Context, userID uint) ([]JobH
 
 	for rows.Next() {
 		var item JobHistoryItem
+		var booked bool
 
 		if err := rows.Scan(
 			&item.ApplicationID,
@@ -754,8 +757,14 @@ func (r *SQLRepository) GetFullHistory(ctx context.Context, userID uint) ([]JobH
 			&item.Status,
 			&item.Location,
 			&item.CreatedAt,
+			&booked,
 		); err != nil {
 			return nil, err
+		}
+
+		// Applying isn't enough to see where the client lives.
+		if !booked {
+			item.Location = geolocation.PublicArea(item.Location)
 		}
 
 		history = append(history, item)

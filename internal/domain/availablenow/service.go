@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/rodrigueghenda/jobira/internal/domain/geolocation"
 )
 
 const (
@@ -181,11 +183,21 @@ func (s *Service) Search(ctx context.Context, search AvailableNowSearchRequest) 
 		return nil, ErrInvalidInput
 	}
 
-	return s.repo.ListAvailableCleaners(
+	cleaners, err := s.repo.ListAvailableCleaners(
 		ctx,
 		search,
 		time.Now().UTC(),
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	// Anyone can open this list, so it shows areas, not addresses.
+	for i := range cleaners {
+		cleaners[i].Location = geolocation.PublicPlace(cleaners[i].Location)
+	}
+
+	return cleaners, nil
 }
 
 func normaliseJobTypes(

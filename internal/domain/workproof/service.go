@@ -2,6 +2,7 @@ package wokrproof
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -53,6 +54,16 @@ func (s *Service) Create(ctx context.Context, bookingID uint, cleanerID uint, re
 	if req.PhotoURL == "" {
 		return nil,
 			ErrInvalidInput
+	}
+
+	// Links are shown to other people, so only accept normal web addresses.
+	if photo, err := url.Parse(req.PhotoURL); err != nil ||
+		photo.Scheme != "https" ||
+		photo.Host == "" ||
+		photo.User != nil ||
+		len(req.PhotoURL) > 2048 {
+		return nil,
+			ErrInvalidPhotoURL
 	}
 
 	if len(req.Caption) > 500 {

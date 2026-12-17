@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/smtp"
+	"strings"
 )
 
 type SMTPConfig struct {
@@ -20,6 +21,11 @@ type SMTPSender struct {
 
 func NewSMTPSender(cfg SMTPConfig) *SMTPSender {
 	return &SMTPSender{cfg: cfg}
+}
+
+// headerSafe removes line breaks, which could otherwise add extra headers.
+func headerSafe(value string) string {
+	return strings.NewReplacer("\r", "", "\n", "").Replace(value)
 }
 
 func (s *SMTPSender) Send(ctx context.Context, message EmailMessage) error {
@@ -41,9 +47,9 @@ func (s *SMTPSender) Send(ctx context.Context, message EmailMessage) error {
 	)
 
 	rawMessage := []byte(
-		"From: " + s.cfg.From + "\r\n" +
-			"To: " + message.To + "\r\n" +
-			"Subject: " + message.Subject + "\r\n" +
+		"From: " + headerSafe(s.cfg.From) + "\r\n" +
+			"To: " + headerSafe(message.To) + "\r\n" +
+			"Subject: " + headerSafe(message.Subject) + "\r\n" +
 			"MIME-Version: 1.0\r\n" +
 			"Content-Type: text/plain; charset=\"UTF-8\"\r\n" +
 			"\r\n" +

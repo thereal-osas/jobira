@@ -115,7 +115,7 @@ func TestLoad_ProductionWithJWTSecret(
 	clearConfigEnv(t)
 
 	t.Setenv("APP_ENV", "production")
-	t.Setenv("JWT_SECRET", "production-secret")
+	t.Setenv("JWT_SECRET", "production-secret-of-32-characters")
 	t.Setenv("SMTP_HOST", "smtp.example.com")
 	t.Setenv("SMTP_PORT", "587")
 	t.Setenv("SMTP_FROM", "noreply@jobira.co.uk")
@@ -134,7 +134,7 @@ func TestLoad_ProductionWithJWTSecret(
 		)
 	}
 
-	if cfg.JWTSecret != "production-secret" {
+	if cfg.JWTSecret != "production-secret-of-32-characters" {
 		t.Fatalf(
 			"unexpected JWT secret %q",
 			cfg.JWTSecret,
@@ -146,7 +146,7 @@ func TestLoad_ProductionWithoutSMTPHost_Panics(
 	t *testing.T,
 ) {
 	t.Setenv("APP_ENV", "production")
-	t.Setenv("JWT_SECRET", "production-secret")
+	t.Setenv("JWT_SECRET", "production-secret-of-32-characters")
 	t.Setenv("SMTP_PORT", "587")
 	t.Setenv("SMTP_FROM", "noreply@jobira.co.uk")
 
@@ -165,7 +165,7 @@ func TestLoad_ProductionWithoutSMTPPort_Panics(
 	t *testing.T,
 ) {
 	t.Setenv("APP_ENV", "production")
-	t.Setenv("JWT_SECRET", "production-secret")
+	t.Setenv("JWT_SECRET", "production-secret-of-32-characters")
 	t.Setenv("SMTP_HOST", "smtp.example.com")
 	t.Setenv("SMTP_FROM", "noreply@jobira.co.uk")
 
@@ -184,7 +184,7 @@ func TestLoad_ProductionWithoutSMTPFrom_Panics(
 	t *testing.T,
 ) {
 	t.Setenv("APP_ENV", "production")
-	t.Setenv("JWT_SECRET", "production-secret")
+	t.Setenv("JWT_SECRET", "production-secret-of-32-characters")
 	t.Setenv("SMTP_HOST", "smtp.example.com")
 	t.Setenv("SMTP_PORT", "587")
 
@@ -244,7 +244,7 @@ func TestLoad_ProductionWithoutRequiredStripeConfig_Panics(
 	for missing := range requiredStripe {
 		t.Run(missing, func(t *testing.T) {
 			t.Setenv("APP_ENV", "production")
-			t.Setenv("JWT_SECRET", "production-secret")
+			t.Setenv("JWT_SECRET", "production-secret-of-32-characters")
 
 			t.Setenv("SMTP_HOST", "smtp.example.com")
 			t.Setenv("SMTP_PORT", "587")
@@ -466,7 +466,7 @@ func TestLoad_InvalidLaunchMode_Panics(t *testing.T) {
 func TestLoad_ProductionWaitlistModeWithoutStripe(t *testing.T) {
 	clearConfigEnv(t)
 	t.Setenv("APP_ENV", "production")
-	t.Setenv("JWT_SECRET", "super-secret")
+	t.Setenv("JWT_SECRET", "super-secret-of-at-least-32-characters")
 	t.Setenv("LAUNCH_MODE", "waitlist")
 	t.Setenv("SMTP_HOST", "smtp.example.com")
 	t.Setenv("SMTP_PORT", "587")
@@ -482,7 +482,7 @@ func TestLoad_ProductionWaitlistModeWithoutStripe(t *testing.T) {
 func TestLoad_ProductionLiveModeStillRequiresStripe(t *testing.T) {
 	clearConfigEnv(t)
 	t.Setenv("APP_ENV", "production")
-	t.Setenv("JWT_SECRET", "super-secret")
+	t.Setenv("JWT_SECRET", "super-secret-of-at-least-32-characters")
 	t.Setenv("SMTP_HOST", "smtp.example.com")
 	t.Setenv("SMTP_PORT", "587")
 	t.Setenv("SMTP_FROM", "hello@example.com")
@@ -494,4 +494,31 @@ func TestLoad_ProductionLiveModeStillRequiresStripe(t *testing.T) {
 	}()
 
 	Load()
+}
+
+func TestLoad_ProductionRejectsUnsafeSettings(t *testing.T) {
+	for name, setting := range map[string][2]string{
+		"short JWT secret": {"JWT_SECRET", "too-short"},
+		"http origin":      {"CORS_ALLOWED_ORIGINS", "http://jobira.co.uk"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clearConfigEnv(t)
+			t.Setenv("APP_ENV", "production")
+			t.Setenv("LAUNCH_MODE", "waitlist")
+			t.Setenv("JWT_SECRET", "production-secret-of-32-characters")
+			t.Setenv("SMTP_HOST", "smtp.example.com")
+			t.Setenv("SMTP_PORT", "587")
+			t.Setenv("SMTP_FROM", "noreply@jobira.co.uk")
+			t.Setenv("CORS_ALLOWED_ORIGINS", "https://jobira.co.uk")
+			Load()
+
+			t.Setenv(setting[0], setting[1])
+			defer func() {
+				if recover() == nil {
+					t.Fatal("expected Load to refuse this setting")
+				}
+			}()
+			Load()
+		})
+	}
 }

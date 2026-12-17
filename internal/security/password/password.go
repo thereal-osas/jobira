@@ -1,6 +1,10 @@
 package password
 
-import "golang.org/x/crypto/bcrypt"
+import (
+	"sync"
+
+	"golang.org/x/crypto/bcrypt"
+)
 
 func Hash(raw string) (string, error) {
 	hashed, err := bcrypt.GenerateFromPassword([]byte(raw), bcrypt.DefaultCost)
@@ -9,6 +13,16 @@ func Hash(raw string) (string, error) {
 	}
 
 	return string(hashed), nil
+}
+
+var dummyHash = sync.OnceValue(func() []byte {
+	hashed, _ := bcrypt.GenerateFromPassword([]byte("no account uses this"), bcrypt.DefaultCost)
+	return hashed
+})
+
+// CompareDummy does the work of Compare for an account that doesn't exist.
+func CompareDummy(plainPassword string) {
+	_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(plainPassword))
 }
 
 func Compare(hashedPassword, plainPassword string) error {

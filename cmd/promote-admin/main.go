@@ -82,8 +82,8 @@ func createAdmin(ctx context.Context, database *sql.DB, email, fullName, rawPass
 		log.Fatal("-name is required with -create")
 	}
 
-	if len(rawPassword) < 8 {
-		log.Fatal("set ADMIN_PASSWORD to the new admin's password (at least 8 characters)")
+	if len(rawPassword) < 12 || len(rawPassword) > 72 {
+		log.Fatal("set ADMIN_PASSWORD to the new admin's password (12 to 72 characters)")
 	}
 
 	hash, err := password.Hash(rawPassword)

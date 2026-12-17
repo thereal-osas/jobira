@@ -1,10 +1,18 @@
 package wokrproof
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	ErrInvalidInput = errors.New(
 		"invalid input",
+	)
+
+	ErrInvalidPhotoURL = fmt.Errorf(
+		"%w: the photo link must start with https://",
+		ErrInvalidInput,
 	)
 
 	ErrBookingNotFound = errors.New(

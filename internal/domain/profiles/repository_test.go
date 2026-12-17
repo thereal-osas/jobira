@@ -934,22 +934,24 @@ func TestSQLRepository_GetFullHistory_Success(t *testing.T) {
 	).
 		WithArgs(uint(10)).
 		WillReturnRows(
-			sqlmock.NewRows(historyColumns()).
+			sqlmock.NewRows(append(historyColumns(), "booked")).
 				AddRow(
 					1,
 					20,
 					"Office clean",
 					"completed",
-					"London",
+					"10 High Street, M1 1AE",
 					now,
+					true,
 				).
 				AddRow(
 					2,
 					21,
 					"Airbnb clean",
-					"cancelled",
-					"London",
+					"pending",
+					"10 High Street, M1 1AE",
 					now,
+					false,
 				),
 		)
 
@@ -966,6 +968,11 @@ func TestSQLRepository_GetFullHistory_Success(t *testing.T) {
 			"expected two history items, got %d",
 			len(history),
 		)
+	}
+
+	// Only a booking shows the address, applying does not.
+	if history[0].Location != "10 High Street, M1 1AE" || history[1].Location != "M1" {
+		t.Fatalf("got %q and %q", history[0].Location, history[1].Location)
 	}
 }
 

@@ -60,8 +60,8 @@ Settings for waitlist mode:
 | `LAUNCH_MODE` | `waitlist` |
 | `TEAM_EMAILS` | `you@jobira.co.uk,dev@jobira.co.uk` (comma-separated) |
 | `DATABASE_URL` | from your database host |
-| `JWT_SECRET` | a long random value (e.g. `openssl rand -hex 32`); keep it the same at launch so sign-ins survive |
-| `CORS_ALLOWED_ORIGINS` | extra frontend addresses, comma-separated. `https://jobira.co.uk`, `https://www.jobira.co.uk` and the Vercel preview are always allowed. `JOBIRA_CORS_ORIGINS` works the same way |
+| `JWT_SECRET` | at least 32 random characters, or the API will not start (e.g. `openssl rand -hex 32`); keep it the same at launch so sign-ins survive |
+| `CORS_ALLOWED_ORIGINS` | extra frontend addresses, comma-separated, each starting with `https://`. `https://jobira.co.uk`, `https://www.jobira.co.uk` and the Vercel preview are always allowed. `JOBIRA_CORS_ORIGINS` works the same way |
 | `FRONTEND_URL` | the same address; used for referral links in emails |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | your email provider (Postmark, SendGrid, Amazon SES) on your own domain with SPF, DKIM and DMARC |
 | `TRUSTED_PROXIES` | your host's load balancer range, if it has one. On Railway: `100.64.0.0/10` |
@@ -90,7 +90,7 @@ account into one. Create the admin directly, from your machine, against the
 production database:
 
 ```bash
-DATABASE_URL='postgres://...' ADMIN_PASSWORD='a strong password' \
+DATABASE_URL='postgres://...' ADMIN_PASSWORD='12 or more characters' \
   go run ./cmd/promote-admin -create -email you@jobira.co.uk -name "Your Name"
 ```
 

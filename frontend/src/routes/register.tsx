@@ -59,8 +59,8 @@ function RegisterPage() {
       return;
     }
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters long.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters long.");
       return;
     }
 
@@ -277,7 +277,7 @@ function RegisterPage() {
                       autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Min. 6 chars"
+                      placeholder="Min. 8 chars"
                       className="pl-9 pr-9"
                       disabled={isSubmitting || authLoading}
                     />

@@ -84,6 +84,11 @@ func NormaliseService(raw string) string {
 	return truncate(strings.ToLower(strings.Join(strings.Fields(raw), " ")), maxServiceLength)
 }
 
+// plainWordsPattern is what may be quoted back in an email. Anyone can enter
+// any address, so links or odd characters must not reach someone else's inbox
+// under Jobira's name.
+var plainWordsPattern = regexp.MustCompile(`^[\p{L}\p{M}][\p{L}\p{M}0-9 '’&-]{0,39}$`)
+
 // serviceLabels turns the service keys the frontend sends into words for
 // emails. Anything else is the person's own wording and is used as is.
 var serviceLabels = map[string]string{
@@ -103,7 +108,12 @@ func serviceLabel(service string) string {
 		return label
 	}
 
-	return strings.ReplaceAll(service, "_", " ")
+	label := strings.ReplaceAll(service, "_", " ")
+	if !plainWordsPattern.MatchString(label) {
+		return ""
+	}
+
+	return label
 }
 
 func truncate(value string, max int) string {
@@ -305,7 +315,7 @@ func (s *Service) sendWelcome(signup *Signup, status *Status) {
 
 func WelcomeEmail(to string, fullName string, status *Status, shareURL string) emaildomain.EmailMessage {
 	greeting := "Hi"
-	if name := strings.Fields(fullName); len(name) > 0 {
+	if name := strings.Fields(fullName); len(name) > 0 && plainWordsPattern.MatchString(name[0]) {
 		greeting = "Hi " + name[0]
 	}
 
@@ -315,16 +325,16 @@ func WelcomeEmail(to string, fullName string, status *Status, shareURL string) e
 
 	switch status.Role {
 	case "cleaner":
-		if status.Service != "" {
-			fmt.Fprintf(&body, "We'll email you as soon as Jobira opens for %s professionals in your area, so you can set up your profile before clients arrive.\n\n", serviceLabel(status.Service))
+		if label := serviceLabel(status.Service); label != "" {
+			fmt.Fprintf(&body, "We'll email you as soon as Jobira opens for %s professionals in your area, so you can set up your profile before clients arrive.\n\n", label)
 		} else {
 			body.WriteString("We'll email you as soon as Jobira opens for professionals in your area, so you can set up your profile before clients arrive.\n\n")
 		}
 	case "company":
 		body.WriteString("We'll email you as soon as business accounts open, so you can set up your team before launch.\n\n")
 	default:
-		if status.Service != "" {
-			fmt.Fprintf(&body, "We'll email you as soon as Jobira opens for %s in your area, so you can post your first job straight away.\n\n", serviceLabel(status.Service))
+		if label := serviceLabel(status.Service); label != "" {
+			fmt.Fprintf(&body, "We'll email you as soon as Jobira opens for %s in your area, so you can post your first job straight away.\n\n", label)
 		} else {
 			body.WriteString("We'll email you as soon as Jobira opens in your area, so you can post your first job straight away.\n\n")
 		}

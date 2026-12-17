@@ -47,6 +47,13 @@ type Config struct {
 	RateLimitPerMinute        int
 	WebhookRateLimitPerMinute int
 
+	// AuthRateLimitPerMinute covers sign-in, sign-up, joining the waitlist and
+	// starting a file upload.
+	AuthRateLimitPerMinute int
+
+	// TranslateDailyCharacters caps paid chat translation per day.
+	TranslateDailyCharacters int
+
 	// BookingReminderInterval is how often the booking reminder
 	// processor runs. Zero disables it.
 	BookingReminderInterval time.Duration
@@ -60,6 +67,8 @@ type Config struct {
 	// is "waitlist". Lower-cased.
 	TeamEmails []string
 }
+
+const minJWTSecretLength = 32
 
 // Launch modes for LAUNCH_MODE.
 const (
@@ -163,6 +172,9 @@ func Load() Config {
 	rateLimitPerMinute := parsePositiveInt("RATE_LIMIT_PER_MINUTE", 100)
 	webhookRateLimitPerMinute := parsePositiveInt("WEBHOOK_RATE_LIMIT_PER_MINUTE", 300)
 
+	authRateLimitPerMinute := parsePositiveInt("AUTH_RATE_LIMIT_PER_MINUTE", 20)
+	translateDailyCharacters := parsePositiveInt("TRANSLATE_DAILY_CHARACTERS", 100_000)
+
 	bookingReminderInterval, err := parseOptionalDuration(
 		os.Getenv("BOOKING_REMINDER_INTERVAL"),
 	)
@@ -187,6 +199,17 @@ func Load() Config {
 	teamEmails := splitCSV(strings.ToLower(os.Getenv("TEAM_EMAILS")))
 
 	if appEnv == "production" {
+		// A short secret can be guessed offline from any sign-in token.
+		if len(jwtSecret) < minJWTSecretLength {
+			panic(fmt.Sprintf("JWT_SECRET must be at least %d characters in production", minJWTSecretLength))
+		}
+
+		for _, origin := range corsAllowedOrigins {
+			if !strings.HasPrefix(origin, "https://") {
+				panic(fmt.Sprintf("CORS_ALLOWED_ORIGINS: %q must start with https:// in production", origin))
+			}
+		}
+
 		requiredSMTP := map[string]string{
 			"SMTP_HOST": smtpHost,
 			"SMTP_PORT": smtpPort,
@@ -258,6 +281,8 @@ func Load() Config {
 
 		RateLimitPerMinute:        rateLimitPerMinute,
 		WebhookRateLimitPerMinute: webhookRateLimitPerMinute,
+		AuthRateLimitPerMinute:    authRateLimitPerMinute,
+		TranslateDailyCharacters:  translateDailyCharacters,
 
 		BookingReminderInterval: bookingReminderInterval,
 

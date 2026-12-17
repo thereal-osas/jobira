@@ -16,7 +16,8 @@ everything. Launching later is one setting, not a new deployment.
 - [Part 2: Vercel (website)](#part-2-vercel-website)
 - [Part 3: Connect the domain](#part-3-connect-the-domain)
 - [Part 4: Create the first admin](#part-4-create-the-first-admin)
-- [Part 5: Check everything before sharing](#part-5-check-everything-before-sharing)
+- [Part 5: Lock it down](#part-5-lock-it-down)
+- [Part 6: Check everything before sharing](#part-6-check-everything-before-sharing)
 - [After it's live](#after-its-live)
 - [If something goes wrong](#if-something-goes-wrong)
 - [Run it on your own computer](#run-it-on-your-own-computer)
@@ -90,10 +91,12 @@ CLIENT_IP_HEADER=X-Real-IP
 - `TRUSTED_PROXIES` and `CLIENT_IP_HEADER` let the API tell visitors apart on
   Railway. Without them everyone shares one request limit, and a busy day would
   block real sign-ups.
+- Every address in `CORS_ALLOWED_ORIGINS` must start with `https://`.
 - Stripe isn't needed until launch.
 
 To make a `JWT_SECRET`, run one of these and paste the result. Keep it private,
-and keep it the same at launch so people stay signed in.
+and keep it the same at launch so people stay signed in. The API refuses to
+start with one shorter than 32 characters.
 
 ```bash
 # Mac, Linux or Git Bash
@@ -190,14 +193,14 @@ Admins can't sign up on the website. Create the first one from your computer:
 ```powershell
 # Windows PowerShell
 $env:DATABASE_URL = 'paste DATABASE_PUBLIC_URL here'
-$env:ADMIN_PASSWORD = 'a long, unique password'
+$env:ADMIN_PASSWORD = 'a long, unique password (12+ characters)'
 go run ./cmd/promote-admin -create -email you@example.com -name "Your Name"
 Remove-Item Env:DATABASE_URL, Env:ADMIN_PASSWORD
 ```
 
 ```bash
 # Mac, Linux or Git Bash
-DATABASE_URL='paste DATABASE_PUBLIC_URL here' ADMIN_PASSWORD='a long, unique password' \
+DATABASE_URL='paste DATABASE_PUBLIC_URL here' ADMIN_PASSWORD='a long, unique password (12+ characters)' \
   go run ./cmd/promote-admin -create -email you@example.com -name "Your Name"
 ```
 
@@ -211,7 +214,28 @@ To let a few others check verification documents, sign in and go to
 **Admin team → Add an admin**. They can only open the document checks, nothing
 else.
 
-## Part 5: Check everything before sharing
+## Part 5: Lock it down
+
+The code can't do these for you. They take about ten minutes.
+
+**Set spending limits**, so an attack or a mistake can't run up a bill:
+
+| Where | What to set |
+|---|---|
+| Railway | **Workspace → Usage**: an email alert, and a hard limit. At the hard limit Railway stops your services, so leave some room. |
+| Vercel | **Settings → Billing → Spend Management**: an amount, with notifications and the option to pause the site. |
+| AWS (when you add file uploads) | **Billing → Budgets**: a monthly budget with email alerts. AWS budgets only warn; they don't stop spending. |
+| Email provider | A monthly sending limit, if it has one. |
+
+**Protect the accounts:**
+
+- [ ] Two-factor sign-in is on for GitHub, Railway, Vercel, the email provider, the domain provider, AWS and Stripe.
+- [ ] Only people who need it can open each one.
+- [ ] On GitHub, **Settings → Code security** has Dependabot alerts and secret scanning on, where your plan offers them.
+- [ ] The database's public access is off (Part 4, step 4).
+- [ ] The API runs as **one** replica on Railway. Request limits are counted per copy.
+
+## Part 6: Check everything before sharing
 
 - [ ] `https://jobira.co.uk`, `/jobs` and `/pricing` all go to the waiting list.
 - [ ] You can join the waiting list with a real email address.
@@ -219,7 +243,9 @@ else.
 - [ ] Signing up at `/register` with an email that isn't in `TEAM_EMAILS` is refused.
 - [ ] The admin can sign in and sees the new entry under **Admin → Waitlist**.
 
-If all five pass, share `https://jobira.co.uk/coming-soon`.
+- [ ] `http://jobira.co.uk` and `http://api.jobira.co.uk/ready` both switch to `https://`.
+
+If all six pass, share `https://jobira.co.uk/coming-soon`.
 
 ## After it's live
 
@@ -258,6 +284,9 @@ first.
 | The site still calls the old API address | Redeploy on Vercel after changing `VITE_API_URL`. |
 | Refreshing a page on Vercel gives a 404 | Set the Root Directory to `frontend`, then redeploy. |
 | Vercel blocks a deployment because of the commit author | For private repositories, that person needs to be a member of the Vercel team. |
+| The API stops with `JWT_SECRET must be at least 32 characters` | Make a longer one as in Part 1, step 3. |
+| The browser console mentions Content Security Policy | `VITE_API_URL` was wrong when the site was built. Fix it and redeploy on Vercel. |
+| "Too many wrong passwords" | Wait 15 minutes. It pauses after 10 wrong tries. |
 | No emails arrive | Check Railway is on Pro, then check the `SMTP_...` values and your provider's log. |
 | `429 Too Many Requests` for ordinary visitors | Check `TRUSTED_PROXIES` and `CLIENT_IP_HEADER` are set as in Part 1. |
 

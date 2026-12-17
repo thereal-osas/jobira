@@ -176,7 +176,7 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response.JSON(w, http.StatusOK, foundJob)
+	response.JSON(w, http.StatusOK, publicJob(*foundJob))
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -208,7 +208,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response.JSON(w, http.StatusOK, jobs)
+	response.JSON(w, http.StatusOK, publicJobs(jobs))
 }
 
 func (h *Handler) ListMine(w http.ResponseWriter, r *http.Request) {
@@ -433,5 +433,5 @@ func (h *Handler) GetPublicByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response.JSON(w, http.StatusOK, foundJob)
+	response.JSON(w, http.StatusOK, publicJob(*foundJob))
 }

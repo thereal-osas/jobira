@@ -375,7 +375,7 @@ func (s *Service) Search(ctx context.Context, req SearchProfilesRequest) ([]Sear
 		score := calculateMatchScore(profile, req)
 
 		results = append(results, SearchProfilesResult{
-			CleanerProfile: profile,
+			CleanerProfile: hideHomeAddress(profile),
 			MatchScore:     score,
 		})
 	}

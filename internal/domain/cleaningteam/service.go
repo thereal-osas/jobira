@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sort"
 	"strings"
+
+	"github.com/rodrigueghenda/jobira/internal/domain/geolocation"
 )
 
 var (
@@ -100,7 +102,7 @@ func buildCleaningTeamMember(data TeamMemberData) CleaningTeamMember {
 
 		Services: services,
 
-		Location: data.Location,
+		Location: geolocation.PublicPlace(data.Location),
 
 		AvailabilityStatus: data.AvailabilityStatus,
 

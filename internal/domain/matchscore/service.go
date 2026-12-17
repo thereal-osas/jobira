@@ -244,7 +244,7 @@ func calculateJobMatch(candidate JobCandidateData) MatchedJob {
 
 		Title:       candidate.Title,
 		Description: candidate.Description,
-		Location:    candidate.JobLocation,
+		Location:    geolocation.PublicArea(candidate.JobLocation),
 		JobType:     candidate.JobType,
 		ListingType: candidate.ListingType,
 		Budget:      candidate.Budget,
