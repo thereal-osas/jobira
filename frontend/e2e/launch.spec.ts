@@ -16,6 +16,21 @@ test.describe("pre-launch (waitlist mode)", () => {
     await expect(page).toHaveURL(/\/login$/);
   });
 
+  test("visitors can read the terms, privacy and cookie policies @mobile", async ({ page }) => {
+    await page.goto("/coming-soon");
+    const form = page.locator("form");
+    await form.getByRole("link", { name: "Privacy Policy" }).click();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(page.getByRole("heading", { name: "Waiting List Privacy Policy" })).toBeVisible();
+
+    await page.getByRole("navigation", { name: "Legal" }).getByRole("link", { name: "Terms and Conditions" }).click();
+    await expect(page.getByRole("heading", { name: "Waiting List Terms" })).toBeVisible();
+
+    await page.getByRole("navigation", { name: "Legal" }).getByRole("link", { name: "Cookie Policy" }).click();
+    await expect(page.getByRole("heading", { name: "Cookie Policy" })).toBeVisible();
+    await expect(page.getByText("jobira_waitlist_code (local storage)")).toBeVisible();
+  });
+
   test("the API is closed to visitors but the waitlist works", async ({ request }) => {
     const api = process.env.E2E_API_URL ?? "http://localhost:8080";
     expect((await request.get(`${api}/jobs`)).status()).toBe(403);

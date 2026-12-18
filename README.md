@@ -32,13 +32,13 @@ You need:
 | A Vercel account on the **Pro** plan | Vercel's free plan is for non-commercial sites only. |
 | Access to this repository's GitHub account | Its owner has to allow Railway and Vercel to read the repository. |
 | An email provider (Postmark, SendGrid, Amazon SES or similar) | It gives you the `SMTP_...` values below. Verify your domain with them first so emails don't land in spam. The API won't start without these values. |
-| Access to the domain's DNS settings | To point `jobira.co.uk` and `api.jobira.co.uk` at the right place. |
+| Access to the domain's DNS settings | To point `jobira.uk` and `api.jobira.uk` at the right place. |
 | [Go](https://go.dev/dl/) and a copy of this repository on your computer | Only for creating the first admin in Part 4. |
 
 Both services deploy the **`master`** branch here, so merge the work you want to
 publish into `master` first.
 
-The examples use `jobira.co.uk` for the website and `api.jobira.co.uk` for the
+The examples use `jobira.uk` for the website and `api.jobira.uk` for the
 API. Swap in your own addresses if they differ.
 
 ## Part 1: Railway (database and API)
@@ -71,14 +71,14 @@ TEAM_EMAILS=first@example.com,second@example.com
 DATABASE_URL=${{Postgres.DATABASE_URL}}
 JWT_SECRET=paste-a-long-random-value
 
-FRONTEND_URL=https://jobira.co.uk
-CORS_ALLOWED_ORIGINS=https://jobira.co.uk,https://www.jobira.co.uk
+FRONTEND_URL=https://jobira.uk
+CORS_ALLOWED_ORIGINS=https://jobira.uk,https://www.jobira.uk
 
 SMTP_HOST=from-your-email-provider
 SMTP_PORT=587
 SMTP_USERNAME=from-your-email-provider
 SMTP_PASSWORD=from-your-email-provider
-SMTP_FROM=hello@jobira.co.uk
+SMTP_FROM=hello@jobira.uk
 
 TRUSTED_PROXIES=100.64.0.0/10
 CLIENT_IP_HEADER=X-Real-IP
@@ -92,6 +92,8 @@ CLIENT_IP_HEADER=X-Real-IP
   Railway. Without them everyone shares one request limit, and a busy day would
   block real sign-ups.
 - Every address in `CORS_ALLOWED_ORIGINS` must start with `https://`.
+- Use `SMTP_PORT=587`. Port 465 doesn't work with this API.
+- `SMTP_FROM` is the email address only, without a name in front.
 - Stripe isn't needed until launch.
 
 To make a `JWT_SECRET`, run one of these and paste the result. Keep it private,
@@ -164,18 +166,18 @@ Vercel for it to take effect.
 **API**
 
 1. In Railway, open the API service's **Settings → Networking → Custom Domain**
-   and add `api.jobira.co.uk`.
+   and add `api.jobira.uk`.
 2. Add the DNS records Railway shows you at your domain provider.
 3. Wait until Railway shows the domain as connected, then open
-   `https://api.jobira.co.uk/ready`.
+   `https://api.jobira.uk/ready`.
 
 **Website**
 
-1. In Vercel, open **Settings → Domains** and add `jobira.co.uk` and
-   `www.jobira.co.uk`.
+1. In Vercel, open **Settings → Domains** and add `jobira.uk` and
+   `www.jobira.uk`.
 2. Add the DNS records Vercel shows you.
 3. In **Settings → Environment Variables**, change `VITE_API_URL` to
-   `https://api.jobira.co.uk`.
+   `https://api.jobira.uk`.
 4. Open **Deployments**, pick the latest one and choose **Redeploy**.
 
 DNS changes usually work within minutes but can take up to a day or two.
@@ -204,7 +206,7 @@ DATABASE_URL='paste DATABASE_PUBLIC_URL here' ADMIN_PASSWORD='a long, unique pas
   go run ./cmd/promote-admin -create -email you@example.com -name "Your Name"
 ```
 
-3. Sign in at `https://jobira.co.uk/login`.
+3. Sign in at `https://jobira.uk/login`.
 4. Turn the database's public access off again in Railway.
 
 This creates a **super admin**, who can do everything. Use an email address that
@@ -237,25 +239,42 @@ The code can't do these for you. They take about ten minutes.
 
 ## Part 6: Check everything before sharing
 
-- [ ] `https://jobira.co.uk`, `/jobs` and `/pricing` all go to the waiting list.
+- [ ] `https://jobira.uk`, `/jobs` and `/pricing` all go to the waiting list.
 - [ ] You can join the waiting list with a real email address.
 - [ ] The welcome email arrives, and its referral link opens the waiting list.
 - [ ] Signing up at `/register` with an email that isn't in `TEAM_EMAILS` is refused.
 - [ ] The admin can sign in and sees the new entry under **Admin → Waitlist**.
+- [ ] `http://jobira.uk` and `http://api.jobira.uk/ready` both switch to `https://`.
+- [ ] `/privacy`, `/terms` and `/cookies` show no yellow "to be confirmed" notes. Fill those in
+      `frontend/src/lib/legal.ts`, then redeploy on Vercel.
 
-- [ ] `http://jobira.co.uk` and `http://api.jobira.co.uk/ready` both switch to `https://`.
-
-If all six pass, share `https://jobira.co.uk/coming-soon`.
+If all seven pass, share `https://jobira.uk/coming-soon`.
 
 ## After it's live
 
 **Publishing changes.** Merge into `master`. Railway and Vercel redeploy by
 themselves, and visitors still only see the waiting list.
 
-**Downloading the list.** Go to **Admin → Waitlist → Export CSV**.
+**Downloading the list.** Go to **Admin → Waitlist → Export CSV**. Only email people
+whose consent column says Yes.
+
+**When someone asks to leave or to stop emails.** The policies tell people to
+email `hello@jobira.uk`. Find them under **Admin → Waitlist** and choose
+**Remove** or **Stop emails** on their row. If you also keep a copy of the list
+in an email tool, remove or unsubscribe them there too.
 
 **Adding a team member.** Add their email to `TEAM_EMAILS` on Railway. They can
 then sign up at `/register`.
+
+**Changing email provider.** Nothing in the code changes, and the waiting list
+isn't affected:
+
+1. Verify `jobira.uk` with the new provider by adding the DNS records it gives
+   you. Keep the old provider's records for now. A domain can only have one SPF
+   record, so if both need one, combine them.
+2. Replace the `SMTP_...` values on Railway and let it redeploy.
+3. Join the waiting list with a spare address and check the email arrives.
+4. Remove the old provider's DNS records and close that account.
 
 **Verification documents.** Uploading IDs needs a private Amazon S3 bucket. The
 waiting list doesn't use it, but set it up before launch:

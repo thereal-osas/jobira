@@ -12,4 +12,6 @@ type Repository interface {
 	List(ctx context.Context, filters ListFilters) ([]Signup, int, error)
 	ListAll(ctx context.Context) ([]Signup, error)
 	GetStats(ctx context.Context) (*Stats, error)
+	Remove(ctx context.Context, signupID, adminID uint) error
+	StopMarketing(ctx context.Context, signupID, adminID uint) error
 }

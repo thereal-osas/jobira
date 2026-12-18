@@ -22,18 +22,18 @@ func TestJobiraCORSAcceptance(t *testing.T) {
 		allowed          bool
 		downstream       bool
 	}{
-		{"01_production", "https://jobira.co.uk", "GET", "", "", 200, true, true},
-		{"02_www", "https://www.jobira.co.uk", "GET", "", "", 200, true, true},
+		{"01_production", "https://jobira.uk", "GET", "", "", 200, true, true},
+		{"02_www", "https://www.jobira.uk", "GET", "", "", 200, true, true},
 		{"03_vercel", "https://jobira-two.vercel.app", "GET", "", "", 200, true, true},
 		{"04_local_configured", "http://localhost:3000", "GET", "", "", 200, true, true},
 		{"05_unknown_origin", "https://unknown.example", "GET", "", "", 200, false, true},
-		{"06_spoofed_domain", "https://jobira.co.uk.example", "GET", "", "", 200, false, true},
+		{"06_spoofed_domain", "https://jobira.uk.example", "GET", "", "", 200, false, true},
 		{"07_no_origin", "", "GET", "", "", 200, false, true},
-		{"08_authenticated_preflight", "https://jobira.co.uk", "OPTIONS", "POST", "Authorization, Content-Type", 204, true, false},
-		{"09_patch_preflight", "https://jobira.co.uk", "OPTIONS", "PATCH", "Authorization", 204, true, false},
+		{"08_authenticated_preflight", "https://jobira.uk", "OPTIONS", "POST", "Authorization, Content-Type", 204, true, false},
+		{"09_patch_preflight", "https://jobira.uk", "OPTIONS", "PATCH", "Authorization", 204, true, false},
 		{"10_unknown_preflight", "https://unknown.example", "OPTIONS", "POST", "", 403, false, false},
-		{"11_invalid_method", "https://jobira.co.uk", "OPTIONS", "TRACE", "", 403, false, false},
-		{"12_invalid_header", "https://jobira.co.uk", "OPTIONS", "POST", "X-Unknown", 403, false, false},
+		{"11_invalid_method", "https://jobira.uk", "OPTIONS", "TRACE", "", 403, false, false},
+		{"12_invalid_header", "https://jobira.uk", "OPTIONS", "POST", "X-Unknown", 403, false, false},
 	}
 
 	for _, tc := range cases {

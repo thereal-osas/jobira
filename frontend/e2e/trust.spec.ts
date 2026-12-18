@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCall, loginAs, PASSWORD, seedVerifiedUpload, testUsers } from "./helpers";
+import { apiCall, apiUrl, loginAs, PASSWORD, seedVerifiedUpload, testUsers } from "./helpers";
 
 // Report texts include the run ID because the database outlives a test run.
 const cleanerReport = () => `E2E cleaner report ${testUsers().run}`;
@@ -198,6 +198,31 @@ test.describe("admin tools", () => {
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export CSV" }).click();
     expect((await download).suggestedFilename()).toMatch(/^jobira-waitlist-.*\.csv$/);
+  });
+
+  test("admin stops emails for, then removes, someone who asks", async ({ page }) => {
+    const email = `e2e-leave-${testUsers().run}@test.jobira`;
+    const joined = await fetch(`${apiUrl}/waitlist`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, role: "client", marketing_consent: true }),
+    });
+    expect(joined.status).toBe(201);
+
+    await loginAs(page, "admin");
+    await page.goto("/admin/waitlist");
+    await page.getByLabel("Search the waitlist").fill(email);
+    const row = page.locator("tr", { hasText: email });
+    await expect(row).toContainText("Yes");
+
+    await row.getByRole("button", { name: `Stop news and updates for ${email}` }).click();
+    await expect(page.getByText(`${email} won't get news and updates any more.`)).toBeVisible();
+    await expect(row).toContainText("No");
+
+    await row.getByRole("button", { name: `Remove ${email} from the waitlist` }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(page.getByText(`${email} was removed from the waitlist.`)).toBeVisible();
+    await expect(page.locator("tr", { hasText: email })).toHaveCount(0);
   });
 
   test("plans and reputation pages load", async ({ page }) => {

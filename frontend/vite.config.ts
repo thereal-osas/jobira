@@ -14,8 +14,8 @@ function contentSecurityPolicy(apiUrl: string): Plugin {
   const policy = [
     "default-src 'self'",
     "script-src 'self'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     "img-src 'self' data: blob: https:",
     `connect-src 'self' ${new URL(apiUrl).origin} https://*.amazonaws.com`,
     "object-src 'none'",
@@ -39,6 +39,10 @@ export default defineConfig(({ mode }) => ({
     react(),
     tailwindcss(),
   ],
+  build: {
+    // Keep fonts as files: the content policy doesn't allow embedded fonts.
+    assetsInlineLimit: (file: string) => (file.endsWith(".woff2") ? false : undefined),
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

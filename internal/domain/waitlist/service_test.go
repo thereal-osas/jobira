@@ -87,6 +87,28 @@ func (m *mockRepository) GetStats(ctx context.Context) (*Stats, error) {
 	return &Stats{Total: len(m.signups), TopAreas: []AreaCount{}}, nil
 }
 
+func (m *mockRepository) Remove(ctx context.Context, signupID, adminID uint) error {
+	for i, s := range m.signups {
+		if s.ID == signupID {
+			m.signups = append(m.signups[:i], m.signups[i+1:]...)
+			return nil
+		}
+	}
+
+	return ErrNotFound
+}
+
+func (m *mockRepository) StopMarketing(ctx context.Context, signupID, adminID uint) error {
+	for i := range m.signups {
+		if m.signups[i].ID == signupID {
+			m.signups[i].MarketingConsent = false
+			return nil
+		}
+	}
+
+	return ErrNotFound
+}
+
 type mockEmail struct {
 	sent []emaildomain.EmailMessage
 }

@@ -2736,6 +2736,9 @@ export const adminApi = {
 
   listWaitlist: (filters?: { role?: string; service?: string; search?: string; limit?: number; offset?: number }) =>
     request<WaitlistList>(`/admin/waitlist${toQuery(filters)}`, { method: "GET" }),
+  // A person asked to leave the list, or to stop getting news and updates.
+  removeFromWaitlist: (id: number) => request<void>(`/admin/waitlist/${id}/remove`, { method: "POST" }),
+  stopWaitlistMarketing: (id: number) => request<void>(`/admin/waitlist/${id}/stop-marketing`, { method: "POST" }),
   // Returns CSV, so this uses fetch directly to keep the body as a Blob.
   exportWaitlist: async (): Promise<Blob> => {
     const response = await fetch(`${API_BASE_URL}/admin/waitlist/export`, {

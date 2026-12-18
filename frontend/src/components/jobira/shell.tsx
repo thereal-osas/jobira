@@ -139,7 +139,10 @@ export function Footer() {
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
           <Link to="/jobs">Find work</Link><Link to="/job-pulse">Job Pulse</Link><Link to="/professionals">Professionals</Link><Link to="/reputation">Reputation</Link><Link to="/pricing">Pricing</Link><Link to="/client">Client area</Link><Link to="/coming-soon">Join the waitlist</Link>
         </div>
-        <p className="text-xs text-muted-foreground">© 2026 Jobira</p>
+        <div className="text-xs text-muted-foreground">
+          <p className="flex flex-wrap gap-x-4 gap-y-1"><Link to="/terms">Terms and Conditions</Link><Link to="/privacy">Privacy Policy</Link><Link to="/cookies">Cookie Policy</Link><a href="mailto:hello@jobira.uk">Contact us</a></p>
+          <p className="mt-2">© 2026 Jobira. Contact: hello@jobira.uk</p>
+        </div>
       </div>
     </footer>
   );

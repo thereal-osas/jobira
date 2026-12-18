@@ -12,7 +12,7 @@ export interface LaunchStatus {
 
 // Pages anyone can open before launch. Sign-up only succeeds for team
 // emails; the API turns everyone else away.
-const OPEN_BEFORE_LAUNCH = ["/coming-soon", "/login", "/register"];
+const OPEN_BEFORE_LAUNCH = ["/coming-soon", "/login", "/register", "/privacy", "/terms", "/cookies"];
 
 export function isOpenBeforeLaunch(pathname: string): boolean {
   const path = pathname.replace(/\/+$/, "") || "/";

@@ -24,5 +24,10 @@ func RegisterRoutes(
 
 		r.Get("/", handler.List)
 		r.Get("/export", handler.Export)
+		// A POST, not a DELETE: admin DELETE requests are refused across the
+		// API. This is the one exception, for people who ask to leave the list,
+		// and each use is recorded in the admin audit log.
+		r.Post("/{id}/remove", handler.Remove)
+		r.Post("/{id}/stop-marketing", handler.StopMarketing)
 	})
 }

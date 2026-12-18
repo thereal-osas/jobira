@@ -4,8 +4,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-display: "Sora", sans-serif;
-  --font-sans: "Manrope", sans-serif;
+  --font-display: "Sora Variable", sans-serif;
+  --font-sans: "Manrope Variable", sans-serif;
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);

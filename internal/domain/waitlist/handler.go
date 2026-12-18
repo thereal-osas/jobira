@@ -1,6 +1,7 @@
 package waitlist
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rodrigueghenda/jobira/internal/security/identity"
 	"github.com/rodrigueghenda/jobira/internal/transport/http/response"
 )
 
@@ -168,4 +170,38 @@ func csvSafe(value string) string {
 	}
 
 	return value
+}
+
+// Remove takes someone off the waitlist at their request.
+func (h *Handler) Remove(w http.ResponseWriter, r *http.Request) {
+	h.handleRequest(w, r, h.service.Remove)
+}
+
+// StopMarketing stops news and updates for someone, at their request.
+func (h *Handler) StopMarketing(w http.ResponseWriter, r *http.Request) {
+	h.handleRequest(w, r, h.service.StopMarketing)
+}
+
+func (h *Handler) handleRequest(w http.ResponseWriter, r *http.Request, apply func(context.Context, uint, uint) error) {
+	admin, err := identity.FromContext(r.Context())
+	if err != nil || admin.UserID == 0 {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	id, err := strconv.ParseUint(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id == 0 {
+		response.Error(w, http.StatusBadRequest, "invalid waitlist entry")
+		return
+	}
+
+	switch err := apply(r.Context(), uint(id), admin.UserID); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, ErrNotFound):
+		response.Error(w, http.StatusNotFound, err.Error())
+	default:
+		log.Printf("waitlist: request for entry %d failed: %v", id, err)
+		response.Error(w, http.StatusInternalServerError, "could not update the waitlist")
+	}
 }

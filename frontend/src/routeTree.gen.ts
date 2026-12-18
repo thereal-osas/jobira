@@ -14,15 +14,18 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as CleanerRouteImport } from './routes/cleaner'
 import { Route as ClientRouteImport } from './routes/client'
 import { Route as ComingSoonRouteImport } from './routes/coming-soon'
+import { Route as CookiesRouteImport } from './routes/cookies'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as JobPulseRouteImport } from './routes/job-pulse'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PostJobRouteImport } from './routes/post-job'
 import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ProfessionalsRouteImport } from './routes/professionals'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ReputationRouteImport } from './routes/reputation'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminBookingsRouteImport } from './routes/admin.bookings'
 import { Route as AdminJobsRouteImport } from './routes/admin.jobs'
@@ -93,6 +96,11 @@ const ComingSoonRoute = ComingSoonRouteImport.update({
   path: '/coming-soon',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CookiesRoute = CookiesRouteImport.update({
+  id: '/cookies',
+  path: '/cookies',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -123,6 +131,11 @@ const PricingRoute = PricingRouteImport.update({
   path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfessionalsRoute = ProfessionalsRouteImport.update({
   id: '/professionals',
   path: '/professionals',
@@ -136,6 +149,11 @@ const RegisterRoute = RegisterRouteImport.update({
 const ReputationRoute = ReputationRouteImport.update({
   id: '/reputation',
   path: '/reputation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -365,15 +383,18 @@ export interface FileRoutesByFullPath {
   '/cleaner': typeof CleanerRouteWithChildren
   '/client': typeof ClientRouteWithChildren
   '/coming-soon': typeof ComingSoonRoute
+  '/cookies': typeof CookiesRoute
   '/dashboard': typeof DashboardRoute
   '/job-pulse': typeof JobPulseRoute
   '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
   '/post-job': typeof PostJobRoute
   '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/professionals': typeof ProfessionalsRoute
   '/register': typeof RegisterRoute
   '/reputation': typeof ReputationRoute
+  '/terms': typeof TermsRoute
   '/admin/bookings': typeof AdminBookingsRoute
   '/admin/jobs': typeof AdminJobsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
@@ -422,15 +443,18 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/coming-soon': typeof ComingSoonRoute
+  '/cookies': typeof CookiesRoute
   '/dashboard': typeof DashboardRoute
   '/job-pulse': typeof JobPulseRoute
   '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
   '/post-job': typeof PostJobRoute
   '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/professionals': typeof ProfessionalsRoute
   '/register': typeof RegisterRoute
   '/reputation': typeof ReputationRoute
+  '/terms': typeof TermsRoute
   '/admin/bookings': typeof AdminBookingsRoute
   '/admin/jobs': typeof AdminJobsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
@@ -483,15 +507,18 @@ export interface FileRoutesById {
   '/cleaner': typeof CleanerRouteWithChildren
   '/client': typeof ClientRouteWithChildren
   '/coming-soon': typeof ComingSoonRoute
+  '/cookies': typeof CookiesRoute
   '/dashboard': typeof DashboardRoute
   '/job-pulse': typeof JobPulseRoute
   '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
   '/post-job': typeof PostJobRoute
   '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/professionals': typeof ProfessionalsRoute
   '/register': typeof RegisterRoute
   '/reputation': typeof ReputationRoute
+  '/terms': typeof TermsRoute
   '/admin/bookings': typeof AdminBookingsRoute
   '/admin/jobs': typeof AdminJobsRoute
   '/admin/notifications': typeof AdminNotificationsRoute
@@ -545,15 +572,18 @@ export interface FileRouteTypes {
     | '/cleaner'
     | '/client'
     | '/coming-soon'
+    | '/cookies'
     | '/dashboard'
     | '/job-pulse'
     | '/jobs'
     | '/login'
     | '/post-job'
     | '/pricing'
+    | '/privacy'
     | '/professionals'
     | '/register'
     | '/reputation'
+    | '/terms'
     | '/admin/bookings'
     | '/admin/jobs'
     | '/admin/notifications'
@@ -602,15 +632,18 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/coming-soon'
+    | '/cookies'
     | '/dashboard'
     | '/job-pulse'
     | '/jobs'
     | '/login'
     | '/post-job'
     | '/pricing'
+    | '/privacy'
     | '/professionals'
     | '/register'
     | '/reputation'
+    | '/terms'
     | '/admin/bookings'
     | '/admin/jobs'
     | '/admin/notifications'
@@ -662,15 +695,18 @@ export interface FileRouteTypes {
     | '/cleaner'
     | '/client'
     | '/coming-soon'
+    | '/cookies'
     | '/dashboard'
     | '/job-pulse'
     | '/jobs'
     | '/login'
     | '/post-job'
     | '/pricing'
+    | '/privacy'
     | '/professionals'
     | '/register'
     | '/reputation'
+    | '/terms'
     | '/admin/bookings'
     | '/admin/jobs'
     | '/admin/notifications'
@@ -723,15 +759,18 @@ export interface RootRouteChildren {
   CleanerRoute: typeof CleanerRouteWithChildren
   ClientRoute: typeof ClientRouteWithChildren
   ComingSoonRoute: typeof ComingSoonRoute
+  CookiesRoute: typeof CookiesRoute
   DashboardRoute: typeof DashboardRoute
   JobPulseRoute: typeof JobPulseRoute
   JobsRoute: typeof JobsRoute
   LoginRoute: typeof LoginRoute
   PostJobRoute: typeof PostJobRoute
   PricingRoute: typeof PricingRoute
+  PrivacyRoute: typeof PrivacyRoute
   ProfessionalsRoute: typeof ProfessionalsRoute
   RegisterRoute: typeof RegisterRoute
   ReputationRoute: typeof ReputationRoute
+  TermsRoute: typeof TermsRoute
   BillingCancelRoute: typeof BillingCancelRoute
   BillingSuccessRoute: typeof BillingSuccessRoute
   ProfessionalsCleanerIdRoute: typeof ProfessionalsCleanerIdRoute
@@ -772,6 +811,13 @@ declare module '@tanstack/react-router' {
       path: '/coming-soon'
       fullPath: '/coming-soon'
       preLoaderRoute: typeof ComingSoonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cookies': {
+      id: '/cookies'
+      path: '/cookies'
+      fullPath: '/cookies'
+      preLoaderRoute: typeof CookiesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dashboard': {
@@ -816,6 +862,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/professionals': {
       id: '/professionals'
       path: '/professionals'
@@ -835,6 +888,13 @@ declare module '@tanstack/react-router' {
       path: '/reputation'
       fullPath: '/reputation'
       preLoaderRoute: typeof ReputationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -1262,15 +1322,18 @@ const rootRouteChildren: RootRouteChildren = {
   CleanerRoute: CleanerRouteWithChildren,
   ClientRoute: ClientRouteWithChildren,
   ComingSoonRoute: ComingSoonRoute,
+  CookiesRoute: CookiesRoute,
   DashboardRoute: DashboardRoute,
   JobPulseRoute: JobPulseRoute,
   JobsRoute: JobsRoute,
   LoginRoute: LoginRoute,
   PostJobRoute: PostJobRoute,
   PricingRoute: PricingRoute,
+  PrivacyRoute: PrivacyRoute,
   ProfessionalsRoute: ProfessionalsRoute,
   RegisterRoute: RegisterRoute,
   ReputationRoute: ReputationRoute,
+  TermsRoute: TermsRoute,
   BillingCancelRoute: BillingCancelRoute,
   BillingSuccessRoute: BillingSuccessRoute,
   ProfessionalsCleanerIdRoute: ProfessionalsCleanerIdRoute,

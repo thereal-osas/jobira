@@ -1,14 +1,14 @@
 import { useDeferredValue, useId, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Building2, Download, Loader2, MailCheck, Share2, UserCheck, Users } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2, Download, Loader2, MailCheck, MailX, Share2, Trash2, UserCheck, Users } from "lucide-react";
 import { MetricGrid, PortalTitle } from "@/components/jobira/portal-shell";
-import { Notice, selectClassName, type NoticeValue } from "@/components/jobira/dialog";
+import { Dialog, FormError, Notice, selectClassName, type NoticeValue } from "@/components/jobira/dialog";
 import { ErrorState, StatePanel } from "@/components/jobira/state-panel";
 import { DataTable, Pager, SearchField, StatusPill } from "@/components/jobira/trust";
 import { formatDate } from "@/lib/trust";
 import { Button } from "@/components/ui/button";
-import { adminApi } from "@/lib/api";
+import { adminApi, type WaitlistSignup } from "@/lib/api";
 import { errorMessage } from "@/lib/api-errors";
 import { SERVICES, serviceLabel } from "@/lib/services";
 
@@ -30,6 +30,8 @@ function WaitlistPage() {
   const [service, setService] = useState("");
   const [offset, setOffset] = useState(0);
   const [notice, setNotice] = useState<NoticeValue | null>(null);
+  const [removing, setRemoving] = useState<WaitlistSignup | null>(null);
+  const queryClient = useQueryClient();
   const deferredSearch = useDeferredValue(search.trim());
 
   const filters = { role, service, search: deferredSearch, limit: PAGE_SIZE, offset };
@@ -48,6 +50,26 @@ function WaitlistPage() {
     onError: (error) => setNotice({ tone: "error", text: errorMessage(error, "Could not export the waitlist.") }),
   });
 
+  // People can ask to leave the list or to stop news and updates (see the
+  // Privacy Policy). Both are recorded in the admin audit log.
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["admin", "waitlist"] });
+  const remove = useMutation({
+    mutationFn: (signup: WaitlistSignup) => adminApi.removeFromWaitlist(signup.id),
+    onSuccess: (_, signup) => {
+      setRemoving(null);
+      setNotice({ tone: "success", text: `${signup.email} was removed from the waitlist.` });
+      refresh();
+    },
+  });
+  const stopMarketing = useMutation({
+    mutationFn: (signup: WaitlistSignup) => adminApi.stopWaitlistMarketing(signup.id),
+    onSuccess: (_, signup) => {
+      setNotice({ tone: "success", text: `${signup.email} won't get news and updates any more.` });
+      refresh();
+    },
+    onError: (error) => setNotice({ tone: "error", text: errorMessage(error, "Could not update their email preferences.") }),
+  });
+
   const stats = waitlist.data?.stats;
   const pct = (n: number) => (stats && stats.total > 0 ? `${Math.round((n / stats.total) * 100)}%` : "—");
 
@@ -55,7 +77,7 @@ function WaitlistPage() {
     <>
       <PortalTitle
         title="Waitlist"
-        description="People who signed up before launch. Only email those who opted in to updates (the consent column)."
+        description="People who signed up before launch. Only email those who opted in to updates (the consent column). If someone asks to leave or to stop emails, use the buttons on their row."
         action={
           <Button variant="outline" onClick={() => exportCsv.mutate()} disabled={exportCsv.isPending}>
             {exportCsv.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -184,7 +206,10 @@ function WaitlistPage() {
                   <th scope="col">Source</th>
                   <th scope="col">Referrals</th>
                   <th scope="col">Consent</th>
-                  <th scope="col" className="pr-4">Joined</th>
+                  <th scope="col">Joined</th>
+                  <th scope="col" className="pr-4">
+                    <span className="sr-only">Requests</span>
+                  </th>
                 </tr>
               }
             >
@@ -210,7 +235,19 @@ function WaitlistPage() {
                   </td>
                   <td className="py-3">{signup.referral_count}</td>
                   <td className="py-3">{signup.marketing_consent ? "Yes" : "No"}</td>
-                  <td className="py-3 pr-4">{formatDate(signup.created_at)}</td>
+                  <td className="py-3">{formatDate(signup.created_at)}</td>
+                  <td className="py-3 pr-4">
+                    <div className="flex justify-end gap-1">
+                      {signup.marketing_consent && (
+                        <Button size="sm" variant="ghost" disabled={stopMarketing.isPending} onClick={() => stopMarketing.mutate(signup)} aria-label={`Stop news and updates for ${signup.email}`}>
+                          <MailX className="h-4 w-4" /> Stop emails
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setRemoving(signup)} aria-label={`Remove ${signup.email} from the waitlist`}>
+                        <Trash2 className="h-4 w-4" /> Remove
+                      </Button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </DataTable>
@@ -218,6 +255,44 @@ function WaitlistPage() {
           </>
         )}
       </section>
+
+      {removing && (
+        <Dialog
+          title="Remove from the waitlist?"
+          size="md"
+          onClose={() => {
+            setRemoving(null);
+            remove.reset();
+          }}
+          footer={
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setRemoving(null);
+                  remove.reset();
+                }}
+              >
+                Cancel
+              </Button>
+              <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(removing)}>
+                {remove.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Remove
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-muted-foreground">
+            Only do this when <strong className="text-foreground">{removing.email}</strong> has asked to leave the list or to have their details
+            deleted. Their details are deleted and can't be brought back. People they referred stay on the list.
+          </p>
+          {remove.isError && (
+            <div className="mt-3">
+              <FormError>{errorMessage(remove.error, "Could not remove them from the waitlist.")}</FormError>
+            </div>
+          )}
+        </Dialog>
+      )}
     </>
   );
 }

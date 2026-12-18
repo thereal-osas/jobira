@@ -58,10 +58,10 @@ Settings for waitlist mode:
 |---|---|
 | `APP_ENV` | `production` |
 | `LAUNCH_MODE` | `waitlist` |
-| `TEAM_EMAILS` | `you@jobira.co.uk,dev@jobira.co.uk` (comma-separated) |
+| `TEAM_EMAILS` | `you@jobira.uk,dev@jobira.uk` (comma-separated) |
 | `DATABASE_URL` | from your database host |
 | `JWT_SECRET` | at least 32 random characters, or the API will not start (e.g. `openssl rand -hex 32`); keep it the same at launch so sign-ins survive |
-| `CORS_ALLOWED_ORIGINS` | extra frontend addresses, comma-separated, each starting with `https://`. `https://jobira.co.uk`, `https://www.jobira.co.uk` and the Vercel preview are always allowed. `JOBIRA_CORS_ORIGINS` works the same way |
+| `CORS_ALLOWED_ORIGINS` | extra frontend addresses, comma-separated, each starting with `https://`. `https://jobira.uk`, `https://www.jobira.uk` and the Vercel preview are always allowed. `JOBIRA_CORS_ORIGINS` works the same way |
 | `FRONTEND_URL` | the same address; used for referral links in emails |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | your email provider (Postmark, SendGrid, Amazon SES) on your own domain with SPF, DKIM and DMARC |
 | `TRUSTED_PROXIES` | your host's load balancer range, if it has one. On Railway: `100.64.0.0/10` |
@@ -79,7 +79,7 @@ or any static host that serves `index.html` for every path.
 
 | Setting | Value |
 |---|---|
-| `VITE_API_URL` | the API address, e.g. `https://api.jobira.co.uk` |
+| `VITE_API_URL` | the API address, e.g. `https://api.jobira.uk` |
 
 Build command `npm run build`, output folder `dist`.
 
@@ -91,7 +91,7 @@ production database:
 
 ```bash
 DATABASE_URL='postgres://...' ADMIN_PASSWORD='12 or more characters' \
-  go run ./cmd/promote-admin -create -email you@jobira.co.uk -name "Your Name"
+  go run ./cmd/promote-admin -create -email you@jobira.uk -name "Your Name"
 ```
 
 Then sign in at `/login`. This is a super admin, who sees everything, including

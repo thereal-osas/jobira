@@ -15,8 +15,8 @@ func jobiraCORS(next http.Handler) http.Handler {
 // origins, JOBIRA_CORS_ORIGINS, and the origins from CORS_ALLOWED_ORIGINS.
 func corsWithOrigins(configured []string) func(http.Handler) http.Handler {
 	allowed := map[string]bool{
-		"https://jobira.co.uk":          true,
-		"https://www.jobira.co.uk":      true,
+		"https://jobira.uk":             true,
+		"https://www.jobira.uk":         true,
 		"https://jobira-two.vercel.app": true,
 	}
 

@@ -1,10 +1,11 @@
 import { useId, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Check, ChevronDown, Copy, Loader2, Mail, Share2 } from "lucide-react";
 import { Logo } from "@/components/jobira/logo";
 import { ThemeButton } from "@/components/jobira/shell";
 import { FormError } from "@/components/jobira/dialog";
+import { LegalFooter } from "@/components/jobira/legal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { waitlistApi, type WaitlistRole, type WaitlistStatus } from "@/lib/api";
@@ -124,6 +125,7 @@ function ComingSoonPage() {
           <ChevronDown className="h-4 w-4 animate-bounce text-muted-foreground" aria-hidden="true" />
         </div>
       </section>
+      <LegalFooter />
     </main>
   );
 }
@@ -275,6 +277,17 @@ function WaitlistForm({ search, onJoined }: { search: Search; onJoined: (status:
         Join the waitlist <ArrowRight />
       </Button>
       <p className="text-center text-[11px] text-muted-foreground">We'll email you when Jobira opens in your area. No spam, and we never sell your details.</p>
+      <p className="text-center text-[11px] text-muted-foreground">
+        By joining, you agree to the{" "}
+        <Link to="/terms" className="underline underline-offset-2 hover:text-foreground">
+          Waiting List Terms
+        </Link>{" "}
+        and confirm you've read our{" "}
+        <Link to="/privacy" className="underline underline-offset-2 hover:text-foreground">
+          Privacy Policy
+        </Link>
+        .
+      </p>
     </form>
   );
 }
